@@ -53,10 +53,17 @@ public final class VMLibraryController: ObservableObject {
             } else {
                 self.virtualMachines = []
             }
+
+            let conflictingIdentifiers = Self.conflictingIdentifiers(in: virtualMachines)
+            if conflictingIdentifiers != conflictingMachineIdentifiers { conflictingMachineIdentifiers = conflictingIdentifiers }
         }
     }
     
     @Published public private(set) var virtualMachines: [VBVirtualMachine] = []
+
+    /// Identifiers that more than one virtual machine in the library has, which happens when a bundle is copied outside of VirtualBuddy.
+    /// Those virtual machines can't be told apart by anything that finds a virtual machine by its identifier.
+    @Published public private(set) var conflictingMachineIdentifiers = Set<UUID>()
 
     /// Virtual machines that are currently being duplicated.
     @Published public private(set) var duplicatingMachineIdentifiers = Set<VBVirtualMachine.ID>()
@@ -82,6 +89,12 @@ public final class VMLibraryController: ObservableObject {
     private let filePresenter: DirectoryObserver
     private let updateSignal = PassthroughSubject<URL, Never>()
 
+    /// Virtual machines that are shown in the library but stored outside the library directory.
+    private let externalMachines: ExternalVirtualMachineStore
+
+    /// Observes changes to the bundles of virtual machines stored outside the library directory, by bundle path.
+    private var externalBundleObservers = [String: DirectoryObserver]()
+
     private static let observedFileExtensions: Set<String> = [
         VBVirtualMachine.bundleExtension,
         "plist",
@@ -94,6 +107,7 @@ public final class VMLibraryController: ObservableObject {
         self.settingsContainer = settingsContainer
         self.settings = settingsContainer.settings
         self.libraryURL = settingsContainer.settings.libraryURL
+        self.externalMachines = ExternalVirtualMachineStore(defaults: settingsContainer.defaults)
         self.filePresenter = DirectoryObserver(
             presentedItemURL: settingsContainer.settings.libraryURL,
             fileExtensions: Self.observedFileExtensions,
@@ -108,6 +122,11 @@ public final class VMLibraryController: ObservableObject {
     private var settings: VBSettings {
         didSet {
             self.libraryURL = settings.libraryURL
+
+            /// A change of library directory has already loaded the machines again.
+            if settings.showExternalVirtualMachinesInLibrary != oldValue.showExternalVirtualMachinesInLibrary, settings.libraryURL == oldValue.libraryURL {
+                reload()
+            }
         }
     }
 
@@ -212,9 +231,7 @@ public final class VMLibraryController: ObservableObject {
         
         var machines = [VBVirtualMachine]()
 
-        while let url = enumerator.nextObject() as? URL {
-            guard url.pathExtension == VBVirtualMachine.bundleExtension else { continue }
-            
+        func loadMachine(at url: URL) {
             do {
                 let machine = try VBVirtualMachine(bundleURL: url, createIfNeeded: false)
 
@@ -230,6 +247,19 @@ public final class VMLibraryController: ObservableObject {
                 assertionFailure("Failed to construct VM model: \(error)")
             }
         }
+
+        while let url = enumerator.nextObject() as? URL {
+            guard url.pathExtension == VBVirtualMachine.bundleExtension else { continue }
+
+            loadMachine(at: url)
+        }
+
+        /// Virtual machines stored outside the library directory stay remembered while the user chooses not to see them.
+        let externalBundleURLs = showsExternalVirtualMachines ? externalMachines.resolveAvailableBundleURLs(excludingContentsOf: libraryURL) : []
+
+        externalBundleURLs.forEach(loadMachine(at:))
+
+        observeExternalBundles(at: externalBundleURLs)
 
         let sortedMachines = machines.sorted(by: { $0.bundleURL.creationDate > $1.bundleURL.creationDate })
 
@@ -505,6 +535,12 @@ public extension VMLibraryController {
             duplicate = try await copy()
         }
 
+        /// The copy of a virtual machine stored outside the library directory is created next to it,
+        /// so it needs to be added in order to show up in the library.
+        if isExternal(vm) {
+            externalMachines.add(copyURL)
+        }
+
         reload()
 
         recentlyDuplicatedMachineIdentifier = duplicate.id
@@ -519,6 +555,8 @@ public extension VMLibraryController {
 
         try await NSWorkspace.shared.recycle([vm.bundleURL])
 
+        externalMachines.remove(vm.bundleURL)
+
         reload()
     }
 
@@ -530,6 +568,11 @@ public extension VMLibraryController {
         let newURL = try urlForRenaming(vm, to: newName)
 
         try fileManager.moveItem(at: vm.bundleURL, to: newURL)
+
+        if isExternal(vm) {
+            externalMachines.remove(vm.bundleURL)
+            externalMachines.add(newURL)
+        }
 
         reload(animated: false)
     }
@@ -556,6 +599,153 @@ public extension VMLibraryController {
 }
 
 extension NSWorkspace: @retroactive @unchecked Sendable { }
+
+// MARK: - Identifier Conflicts
+
+public extension VMLibraryController {
+    /// Whether another virtual machine in the library has the same identifier as this one.
+    func hasIdentifierConflict(_ vm: VBVirtualMachine) -> Bool {
+        conflictingMachineIdentifiers.contains(vm.uuid)
+    }
+
+    /// The other virtual machines in the library that have the same identifier as this one, which doesn't have to be in the library itself.
+    func identifierConflicts(for vm: VBVirtualMachine) -> [VBVirtualMachine] {
+        let path = ExternalVirtualMachineStore.canonicalPath(for: vm.bundleURL)
+
+        return virtualMachines.filter { $0.uuid == vm.uuid && ExternalVirtualMachineStore.canonicalPath(for: $0.bundleURL) != path }
+    }
+
+    /// Gives a virtual machine a new identifier, so that it can be told apart from the ones it was copied from or to.
+    ///
+    /// Nothing about the guest changes. Whatever found the virtual machine by its previous identifier no longer does.
+    /// The virtual machine doesn't have to be in the library.
+    ///
+    /// - Returns: The virtual machine with its new identifier.
+    @discardableResult
+    func assignNewIdentifier(to vm: VBVirtualMachine) throws -> VBVirtualMachine {
+        try assignNewIdentifier(to: vm) { try VBVirtualMachine.carryApprovedSettings(from: $0, to: $1) }
+    }
+}
+
+extension VMLibraryController {
+    /// - Parameter keepApprovals: Approves again, for the virtual machine with its new identifier, the settings that are approved for it with its current one.
+    @discardableResult
+    func assignNewIdentifier(to vm: VBVirtualMachine, keepApprovals: VMBundleDuplicator.ApprovalCarrier) throws -> VBVirtualMachine {
+        /// A virtual machine that's open would save its previous identifier again along with its other metadata.
+        guard !isExecuting(vm), activeController(for: vm.id) == nil else {
+            throw Failure("\"\(vm.name)\" is open. Close its window, then try again.")
+        }
+        guard !isBeingDuplicated(vm) else {
+            throw Failure("\"\(vm.name)\" is being duplicated. Wait for that to finish, then try again.")
+        }
+
+        let current = try VBVirtualMachine(bundleURL: vm.bundleURL, isNewInstall: false, createIfNeeded: false)
+
+        var updated = current
+        updated.uuid = UUID()
+        try updated.saveMetadata()
+
+        logger.notice("Assigned new identifier \(updated.uuid, privacy: .public) to \(vm.bundleURL.lastPathComponent.quoted), replacing \(current.uuid, privacy: .public)")
+
+        /// Approvals cover the identifier, so the settings that were approved for this bundle are approved again under the new one.
+        /// A bundle that was copied outside of VirtualBuddy has no approvals of its own, so it gains none from this.
+        /// Without them the virtual machine only asks for its settings to be reviewed, which is not worth failing for.
+        do {
+            try keepApprovals(current, updated)
+        } catch {
+            logger.error("Unable to keep approved settings for \(vm.bundleURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
+
+        reload(animated: false)
+
+        return updated
+    }
+}
+
+private extension VMLibraryController {
+    static func conflictingIdentifiers(in machines: [VBVirtualMachine]) -> Set<UUID> {
+        var seen = Set<UUID>()
+        var shared = Set<UUID>()
+
+        for machine in machines where !seen.insert(machine.uuid).inserted {
+            shared.insert(machine.uuid)
+        }
+
+        return shared
+    }
+}
+
+// MARK: - External Virtual Machines
+
+public extension VMLibraryController {
+    /// Whether virtual machines opened from outside the library directory show up in the library, which is the user's choice.
+    var showsExternalVirtualMachines: Bool { settings.showExternalVirtualMachinesInLibrary }
+
+    /// Whether the virtual machine is shown in the library but stored outside the library directory.
+    func isExternal(_ vm: VBVirtualMachine) -> Bool {
+        !ExternalVirtualMachineStore.isBundle(at: vm.bundleURL, inLibraryAt: libraryURL)
+    }
+
+    /// Makes a virtual machine that's stored outside the library directory show up in the library, without moving or copying it.
+    /// Does nothing if the virtual machine is stored in the library directory, or if the user chose not to see
+    /// virtual machines from outside the library directory in the library.
+    ///
+    /// - Returns: The virtual machine as loaded by the library, or `nil` if it's not available in the library.
+    @discardableResult
+    func addExternalVirtualMachine(at bundleURL: URL) -> VBVirtualMachine? {
+        let path = ExternalVirtualMachineStore.canonicalPath(for: bundleURL)
+
+        if showsExternalVirtualMachines, !ExternalVirtualMachineStore.isBundle(at: bundleURL, inLibraryAt: libraryURL), !externalMachines.contains(bundleURL) {
+            logger.notice("Adding external virtual machine at \(path.quoted)")
+
+            externalMachines.add(bundleURL)
+
+            reload()
+        }
+
+        return virtualMachines.first { ExternalVirtualMachineStore.canonicalPath(for: $0.bundleURL) == path }
+    }
+
+    /// Stops showing a virtual machine that's stored outside the library directory, leaving its files untouched.
+    func removeExternalVirtualMachine(_ vm: VBVirtualMachine) throws {
+        guard isExternal(vm) else {
+            throw Failure("\"\(vm.name)\" is stored in the library directory. Move it to the trash to remove it from the library.")
+        }
+        guard !isExecuting(vm) else {
+            throw Failure("\"\(vm.name)\" is in use. Use Save & Close or shut it down before removing it from the library.")
+        }
+        guard !isBeingDuplicated(vm) else {
+            throw Failure("\"\(vm.name)\" is being duplicated. Wait for that to finish before removing it from the library.")
+        }
+
+        logger.notice("Removing external virtual machine at \(vm.bundleURL.path.quoted)")
+
+        externalMachines.remove(vm.bundleURL)
+
+        reload()
+    }
+}
+
+private extension VMLibraryController {
+    /// Starts observing the specified bundles for changes and stops observing all others.
+    func observeExternalBundles(at bundleURLs: [URL]) {
+        let paths = Set(bundleURLs.map(\.path))
+
+        for (path, observer) in externalBundleObservers where !paths.contains(path) {
+            observer.invalidate()
+            externalBundleObservers[path] = nil
+        }
+
+        for bundleURL in bundleURLs where externalBundleObservers[bundleURL.path] == nil {
+            externalBundleObservers[bundleURL.path] = DirectoryObserver(
+                presentedItemURL: bundleURL,
+                fileExtensions: Self.observedFileExtensions,
+                label: "External",
+                signal: updateSignal
+            )
+        }
+    }
+}
 
 // MARK: - Booted VM Tracking
 
@@ -659,8 +849,8 @@ extension URL {
 
 private extension VMLibraryController {
     func observeRemovableVolumeNotifications() {
-        /// Only observe when library lives in a removable volume.
-        guard isLibraryInRemovableVolume else { return }
+        /// Only observe when the library or a virtual machine stored outside of it could be in a volume that comes and goes.
+        guard isLibraryInRemovableVolume || (showsExternalVirtualMachines && !externalMachines.references.isEmpty) else { return }
 
         guard volumeNotificationsTask == nil || volumeNotificationsTask?.isCancelled == true else { return }
 
@@ -695,19 +885,20 @@ private extension VMLibraryController {
     func handleVolumeNotification(_ notification: Notification) {
         let isMount = notification.name == NSWorkspace.didMountNotification
 
-        if isMount {
-            /// Don't care about mount notifications unless we're currently waiting for the volume to mount.
-            guard state.isVolumeNotMounted else { return }
-        }
-
         guard let volumeURL = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
 
-        /// Cheap way to check if mounted volume is our library volume.
-        guard libraryURL.path.hasPrefix(volumeURL.path) else { return }
+        /// Cheap way to check if the volume is our library volume.
+        /// Don't care about it being mounted unless we're currently waiting for the volume to mount.
+        let affectsLibrary = libraryURL.path.hasPrefix(volumeURL.path) && (!isMount || state.isVolumeNotMounted)
 
-        logger.notice("Library volume mounted: \(volumeURL.path.quoted)")
+        /// Virtual machines stored outside the library directory come and go with their volumes.
+        let affectsExternalMachines = showsExternalVirtualMachines && externalMachines.hasReferences(inVolumeAt: volumeURL)
 
-        /// Try to load machines again now that library is mounted.
+        guard affectsLibrary || affectsExternalMachines else { return }
+
+        logger.notice("Volume \(isMount ? "mounted" : "unmounted", privacy: .public): \(volumeURL.path.quoted)")
+
+        /// Load machines again now that what's available has changed.
         loadMachines()
     }
 }

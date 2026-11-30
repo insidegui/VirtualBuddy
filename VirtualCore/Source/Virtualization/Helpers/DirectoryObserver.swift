@@ -24,6 +24,27 @@ final class DirectoryObserver: NSObject, NSFilePresenter {
         NSFileCoordinator.addFilePresenter(self)
     }
 
+    /// Stops observing. Must be called before discarding an observer.
+    func invalidate() {
+        NSFileCoordinator.removeFilePresenter(self)
+    }
+
+    func presentedItemDidMove(to newURL: URL) {
+        logger.debug("Presented item moved: \(newURL.path)")
+
+        presentedItemURL = newURL
+
+        sendSignalIfNeeded(for: newURL)
+    }
+
+    func accommodatePresentedItemDeletion() async throws {
+        guard let presentedItemURL else { return }
+
+        logger.debug("Presented item deleted: \(presentedItemURL.path)")
+
+        sendSignalIfNeeded(for: presentedItemURL)
+    }
+
     private func sendSignalIfNeeded(for url: URL) {
         guard fileExtensions.contains(url.pathExtension) else { return }
 

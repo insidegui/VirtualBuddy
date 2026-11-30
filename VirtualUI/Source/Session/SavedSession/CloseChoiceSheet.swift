@@ -185,61 +185,6 @@ private struct ChoiceCard: View {
     }
 }
 
-// MARK: - Presentation
-
-/// Lets the view hosted in a sheet finish the sheet it's in.
-private final class SheetFinishBox<Output> {
-    var finish: ((Output?) -> Void)?
-}
-
-@MainActor
-extension SavedSessionPrompts {
-    /// Presents a SwiftUI view as a sheet on the window, or in a window of its own when there's no window to attach to.
-    /// - Returns: What the view finished with. Closing the view without finishing returns `nil`.
-    static func presentSheet<Output, Content: View>(
-        from window: NSWindow?,
-        @ViewBuilder content: (_ finish: @escaping (Output?) -> Void) -> Content
-    ) async -> Output? {
-        await withCheckedContinuation { continuation in
-            let box = SheetFinishBox<Output>()
-            let hosting = NSHostingController(rootView: content { box.finish?($0) })
-            hosting.sizingOptions = [.preferredContentSize]
-
-            let sheetWindow = NSWindow(contentViewController: hosting)
-            sheetWindow.styleMask = [.titled, .fullSizeContentView]
-            sheetWindow.titlebarAppearsTransparent = true
-            sheetWindow.isReleasedWhenClosed = false
-
-            let parent = window.flatMap { $0.isVisible ? $0 : nil }
-
-            var isFinished = false
-
-            box.finish = { output in
-                guard !isFinished else { return }
-                isFinished = true
-                box.finish = nil
-
-                if let parent {
-                    parent.endSheet(sheetWindow)
-                }
-                sheetWindow.orderOut(nil)
-                sheetWindow.contentViewController = nil
-
-                continuation.resume(returning: output)
-            }
-
-            if let parent {
-                parent.beginSheet(sheetWindow)
-            } else {
-                sheetWindow.level = .floating
-                sheetWindow.center()
-                sheetWindow.makeKeyAndOrderFront(nil)
-                NSApp.activate()
-            }
-        }
-    }
-}
-
 #if DEBUG
 #Preview("Close") {
     CloseChoiceSheet(machines: ["macOS 27 Hackable"], isQuitting: false) { _ in }

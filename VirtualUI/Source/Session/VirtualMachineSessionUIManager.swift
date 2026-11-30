@@ -41,7 +41,9 @@ public final class VirtualMachineSessionUIManager: ObservableObject {
     public func sessionForDebugging(_ id: UUID, library: VMLibraryController) async throws -> VirtualMachineSessionUI {
         let matches = library.virtualMachines.filter { $0.uuid == id }
         guard matches.count == 1, let vm = matches.first else {
-            throw Failure(matches.isEmpty ? "The selected VM is missing from the library." : "Multiple VMs have this UUID. Duplicate one with VirtualBuddy and set up its scheme again.")
+            guard let first = matches.first else { throw Failure("The selected VM is missing from the library.") }
+
+            throw Failure(IdentifierConflictText(vm: first, others: Array(matches.dropFirst()), library: library).ambiguityError)
         }
         guard !vm.needsInstall, vm.configuration.systemType == .mac, vm.configuration.guestAdditionsEnabled, vm.guestAppSupport == .full else {
             throw Failure("Xcode debugging requires an installed macOS VM with full Guest App support enabled.")
@@ -248,11 +250,39 @@ private extension VirtualMachineSessionUIManager {
             do {
                 let vm = try VBVirtualMachine(bundleURL: url)
 
-                launch(vm, library: library, options: options)
+                /// A virtual machine that isn't going to show up in the library is only opened, so it doesn't have to be told apart from the ones there.
+                let conflicts = library.showsExternalVirtualMachines ? library.identifierConflicts(for: vm) : []
+
+                if conflicts.isEmpty {
+                    addToLibraryAndLaunch(vm, library: library, options: options)
+                } else {
+                    Task { await openCopy(vm, conflictingWith: conflicts, library: library, options: options) }
+                }
             } catch {
                 let alert = NSAlert(error: error)
                 alert.runModal()
             }
+        }
+    }
+
+    /// A virtual machine opened from outside the library directory shows up in the library from then on, unless the user chose otherwise.
+    func addToLibraryAndLaunch(_ vm: VBVirtualMachine, library: VMLibraryController, options: VMSessionOptions?) {
+        let libraryVM = library.addExternalVirtualMachine(at: vm.bundleURL)
+
+        launch(libraryVM ?? vm, library: library, options: options)
+    }
+
+    /// A copy made outside of VirtualBuddy can't be told apart from the virtual machine it was copied from,
+    /// so it's only opened once the user agrees to it getting an identifier of its own.
+    func openCopy(_ vm: VBVirtualMachine, conflictingWith conflicts: [VBVirtualMachine], library: VMLibraryController, options: VMSessionOptions?) async {
+        guard await IdentifierConflictPrompts.confirmAddingCopy(vm, conflictingWith: conflicts, in: library) else { return }
+
+        do {
+            let updatedVM = try library.assignNewIdentifier(to: vm)
+
+            addToLibraryAndLaunch(updatedVM, library: library, options: options)
+        } catch {
+            NSAlert(error: error).runModal()
         }
     }
 

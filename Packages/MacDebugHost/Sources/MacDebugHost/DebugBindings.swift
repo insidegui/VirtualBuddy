@@ -62,6 +62,24 @@ public final class KeychainDebugBindingStore: DebugBindingStore {
         return record.binding
     }
 
+    /// The schemes the developer created for a destination, wherever they are now.
+    /// A scheme that was deleted in Xcode is still found, as the app is not told about that.
+    public func bindings(forDestination destination: UUID) throws -> [DebugBinding] {
+        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        try check(status)
+
+        // Each record is read through binding(for:), so that a forged one is not taken for a scheme.
+        return try (result as? [[String: Any]] ?? [])
+            .compactMap { ($0[kSecAttrAccount as String] as? String).flatMap(UUID.init(uuidString:)) }
+            .compactMap { try binding(for: $0) }
+            .filter { $0.destination == destination }
+    }
+
     private static func payload(_ binding: DebugBinding) -> Data {
         // The scheme location goes last because it is the only field that can contain a newline.
         Data([String(Record.currentVersion), binding.id.uuidString, binding.destination.uuidString, binding.target,

@@ -102,11 +102,27 @@ struct LibraryItemView: View {
 
     private var isHighlighted: Bool { library.recentlyDuplicatedMachineIdentifier == vm.id }
 
+    /// Whether the virtual machine is stored outside the library directory.
+    private var isExternal: Bool { library.isExternal(vm) }
+
+    /// Whether the virtual machine can't be told apart from another one in the library.
+    private var hasIdentifierConflict: Bool { library.hasIdentifierConflict(vm) }
+
     var body: some View {
         VStack(spacing: 12) {
             ArtworkView(virtualMachine: vm)
                 .overlay(alignment: .bottom) {
                     LibraryThumbnailBadges(systemInformation: vm.guestSystemInformation, savedSession: vm.savedSession)
+                }
+                .overlay(alignment: .topLeading) {
+                    if hasIdentifierConflict {
+                        IdentifierConflictLibraryBadge(vm: vm) { resolveIdentifierConflict() }
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if isExternal {
+                        ExternalLocationLibraryBadge(bundleURL: vm.bundleURL)
+                    }
                 }
                 .overlay {
                     if isDuplicating {
@@ -175,6 +191,16 @@ struct LibraryItemView: View {
 
     @ViewBuilder
     private var contextMenuItems: some View {
+        if hasIdentifierConflict {
+            Button {
+                resolveIdentifierConflict()
+            } label: {
+                Label("Resolve Conflict…", systemImage: "exclamationmark.triangle")
+            }
+
+            Divider()
+        }
+
         Button {
             openCocoaWindow(id: "vm-info-\(vm.uuid.uuidString)") {
                 VMInfoView(initialMachine: vm).environmentObject(library)
@@ -226,12 +252,26 @@ struct LibraryItemView: View {
 
         Divider()
 
+        if isExternal {
+            Button {
+                library.performRemoveFromLibrary(for: vm)
+            } label: {
+                Text("Remove from Library")
+            }
+            .disabled(library.isExecuting(vm) || isDuplicating)
+            .help("Stop showing this virtual machine in the library, leaving its files where they are.")
+        }
+
         Button {
             library.performMoveToTrash(for: vm)
         } label: {
             Text("Move to Trash")
         }
         .disabled(isVMBooted || isDuplicating)
+    }
+
+    private func resolveIdentifierConflict() {
+        Task { await IdentifierConflictPrompts.resolveConflict(for: vm, in: library) }
     }
 
     private var duplicateHelp: String {
@@ -304,6 +344,8 @@ extension View {
 }
 
 private struct LibraryThumbnailBadges: View {
+    static var margin: Double { 3 }
+
     let systemInformation: VBGuestSystemInformation?
     let savedSession: VBSavedSessionDescriptor?
 
@@ -320,7 +362,7 @@ private struct LibraryThumbnailBadges: View {
             }
         }
         .lineLimit(1)
-        .padding(3)
+        .padding(Self.margin)
         .foregroundStyle(.secondary)
     }
 }
@@ -349,6 +391,61 @@ private struct GuestSystemInfoLibraryBadge: View {
         .padding(.vertical, 4)
         .background(.regularMaterial, in: .containerRelative)
         .help(Text("Last reported \(report.receivedAt, format: .dateTime.year().month().day().hour().minute())", bundle: #bundle))
+    }
+}
+
+/// Marks a virtual machine that's shown in the library but stored outside the library directory.
+private struct ExternalLocationLibraryBadge: View {
+    let bundleURL: URL
+
+    private var location: String {
+        (bundleURL.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+    }
+
+    var body: some View {
+        Image(systemName: "externaldrive")
+            .symbolVariant(.fill)
+            .font(.headline.weight(.medium))
+            .padding(.horizontal, 4)
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+            .padding(LibraryThumbnailBadges.margin)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(helpText)
+            .help(helpText)
+    }
+
+    private var helpText: Text {
+        Text("Stored outside the library, in \(location)", bundle: #bundle)
+    }
+}
+
+/// Warns that a virtual machine can't be told apart from another one in the library, and offers to fix it when clicked.
+private struct IdentifierConflictLibraryBadge: View {
+    @EnvironmentObject private var library: VMLibraryController
+
+    let vm: VBVirtualMachine
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "exclamationmark.triangle")
+                .symbolVariant(.fill)
+                .symbolRenderingMode(.multicolor)
+                .font(.headline.weight(.medium))
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(LibraryThumbnailBadges.margin)
+        .accessibilityLabel(Text("Resolve Conflict", bundle: #bundle))
+        .accessibilityHint(helpText)
+        .help(helpText)
+    }
+
+    private var helpText: Text {
+        Text(IdentifierConflictText(vm: vm, others: library.identifierConflicts(for: vm), library: library).warningSummary)
     }
 }
 
@@ -444,6 +541,14 @@ extension VMLibraryController {
             } catch {
                 NSAlert(error: error).runModal()
             }
+        }
+    }
+
+    func performRemoveFromLibrary(for vm: VBVirtualMachine) {
+        do {
+            try removeExternalVirtualMachine(vm)
+        } catch {
+            NSAlert(error: error).runModal()
         }
     }
 }

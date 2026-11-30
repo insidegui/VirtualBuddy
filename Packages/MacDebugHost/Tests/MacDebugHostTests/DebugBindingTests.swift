@@ -38,6 +38,28 @@ struct DebugBindingTests {
         #expect(rejected(app, app + "/Contents/MacOS/Example", developer: "Developer"))
     }
 
+    @Test func schemesAreFoundByTheirDestination() throws {
+        let service = "MacDebugHostTests." + UUID().uuidString
+        let store = KeychainDebugBindingStore(service: service)
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        defer { while SecItemDelete(query as CFDictionary) == errSecSuccess {} }
+
+        let destination = UUID()
+        #expect(try store.bindings(forDestination: destination).isEmpty)
+
+        func binding(for destination: UUID, named name: String) -> DebugBinding {
+            DebugBinding(id: UUID(), destination: destination, target: "APP", scheme: URL(fileURLWithPath: "/Projects/App.xcodeproj/xcuserdata/\(name).xcscheme"))
+        }
+        let first = binding(for: destination, named: "First")
+        let second = binding(for: destination, named: "Second")
+        try store.register(first)
+        try store.register(second)
+        try store.register(binding(for: UUID(), named: "Other"))
+
+        #expect(Set(try store.bindings(forDestination: destination).map(\.id)) == [first.id, second.id])
+        #expect(try store.bindings(forDestination: UUID()).isEmpty)
+    }
+
     @Test func aForgedKeychainRecordIsNotAnApproval() throws {
         let service = "MacDebugHostTests." + UUID().uuidString
         let store = KeychainDebugBindingStore(service: service)

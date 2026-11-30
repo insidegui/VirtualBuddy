@@ -15,7 +15,7 @@ enum SavedSessionPrompts {
     /// - Parameter machines: The names of the virtual machines the answer applies to.
     /// - Returns: `nil` if the user cancelled.
     static func chooseCloseAction(machines: [String], quitting: Bool, from window: NSWindow?) async -> SessionCloseChoice? {
-        let result: CloseChoiceSheet.Result? = await presentSheet(from: window) { finish in
+        let result: CloseChoiceSheet.Result? = await SheetPresenter.present(from: window) { finish in
             CloseChoiceSheet(machines: machines, isQuitting: quitting, onFinish: finish)
         }
 

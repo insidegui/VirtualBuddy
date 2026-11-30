@@ -76,6 +76,10 @@ public struct VBSettings: Hashable, Sendable {
     /// Enables using the new ASIF format for boot disk images (requires macOS 26+ host).
     public var bootDiskImagesUseASIF: Bool
 
+    /// Whether virtual machines opened from outside the library directory show up in the library from then on.
+    /// When off, they're only opened, and the ones that were already showing up are hidden but not forgotten.
+    public var showExternalVirtualMachinesInLibrary: Bool
+
     /// Updated when user changes the library directory.
     /// This helps ``VMLibraryController`` determine whether the library is in a removable volume
     /// so that it can better handle the case where the app is launched before the volume is mounted.
@@ -100,6 +104,7 @@ extension VBSettings {
     static let defaultEnableTSSCheck = true
     static let defaultShowDesktopPictureThumbnails = false
     static let defaultCloseBehavior = VMCloseBehavior.ask
+    static let defaultShowExternalVirtualMachinesInLibrary = true
     static let defaultBootDiskImagesUseASIF: Bool = {
         if #available(macOS 26, *) {
             true
@@ -115,6 +120,7 @@ extension VBSettings {
         self.showDesktopPictureThumbnails = Self.defaultShowDesktopPictureThumbnails
         self.bootDiskImagesUseASIF = Self.defaultBootDiskImagesUseASIF
         self.closeBehavior = Self.defaultCloseBehavior
+        self.showExternalVirtualMachinesInLibrary = Self.defaultShowExternalVirtualMachinesInLibrary
         self.isLibraryInRemovableVolume = false
     }
 
@@ -133,6 +139,7 @@ extension VBSettings {
         static let showDesktopPictureThumbnails = "showDesktopPictureThumbnails"
         static let bootDiskImagesUseASIF = "bootDiskImagesUseASIF"
         static let closeBehavior = "closeBehavior"
+        static let showExternalVirtualMachinesInLibrary = "showExternalVirtualMachinesInLibrary"
         static let isLibraryInRemovableVolume = "isLibraryInRemovableVolume"
     }
 
@@ -140,7 +147,8 @@ extension VBSettings {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.dt.Xcode") != nil
     }) throws {
         defaults.register(defaults: [
-            Keys.enableTSSCheck: Self.defaultEnableTSSCheck
+            Keys.enableTSSCheck: Self.defaultEnableTSSCheck,
+            Keys.showExternalVirtualMachinesInLibrary: Self.defaultShowExternalVirtualMachinesInLibrary
         ])
 
         self.version = defaults.integer(forKey: Keys.version)
@@ -150,6 +158,7 @@ extension VBSettings {
         self.showDesktopPictureThumbnails = defaults.bool(forKey: Keys.showDesktopPictureThumbnails)
         self.bootDiskImagesUseASIF = defaults.bool(forKey: Keys.bootDiskImagesUseASIF)
         self.closeBehavior = defaults.string(forKey: Keys.closeBehavior).flatMap(VMCloseBehavior.init(rawValue:)) ?? Self.defaultCloseBehavior
+        self.showExternalVirtualMachinesInLibrary = defaults.bool(forKey: Keys.showExternalVirtualMachinesInLibrary)
         self.isLibraryInRemovableVolume = defaults.bool(forKey: Keys.isLibraryInRemovableVolume)
 
         if let path = defaults.string(forKey: Keys.libraryPath) {
@@ -199,6 +208,7 @@ extension VBSettings {
         defaults.set(showDesktopPictureThumbnails, forKey: Keys.showDesktopPictureThumbnails)
         defaults.set(bootDiskImagesUseASIF, forKey: Keys.bootDiskImagesUseASIF)
         defaults.set(closeBehavior.rawValue, forKey: Keys.closeBehavior)
+        defaults.set(showExternalVirtualMachinesInLibrary, forKey: Keys.showExternalVirtualMachinesInLibrary)
         defaults.set(isLibraryInRemovableVolume, forKey: Keys.isLibraryInRemovableVolume)
     }
 
