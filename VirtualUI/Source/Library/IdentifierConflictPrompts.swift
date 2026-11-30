@@ -1,5 +1,6 @@
 import SwiftUI
 import VirtualCore
+import MacDebugHost
 
 /// Everything that's presented about virtual machines that can't be told apart because they have the same identifier,
 /// which happens when a bundle is copied outside of VirtualBuddy.
@@ -16,7 +17,7 @@ enum IdentifierConflictPrompts {
         let machines = ([vm] + others).map { library.conflictMachine(for: $0) }
 
         let chosen: VBVirtualMachine? = await SheetPresenter.present(from: NSApp?.keyWindow) { finish in
-            ResolveIdentifierConflictSheet(machines: machines, initialSelection: vm.id, onFinish: finish)
+            ResolveIdentifierConflictSheet(machines: machines, affectedFeatures: affectedFeatures(for: vm), initialSelection: vm.id, onFinish: finish)
         }
 
         guard let chosen else { return }
@@ -26,6 +27,24 @@ enum IdentifierConflictPrompts {
         } catch {
             NSAlert(error: error).runModal()
         }
+    }
+
+    /// What the user has set up that finds virtual machines by the identifier of this one.
+    private static func affectedFeatures(for vm: VBVirtualMachine) -> IdentifierConflictAffectedFeatures {
+        var features = IdentifierConflictAffectedFeatures()
+
+        /// Virtual machines in a conflict have the same identifier, so a scheme created for any of them is found here.
+        /// Not being able to tell is treated as there being none, since Xcode is then unlikely to matter to the user.
+        let developerFeaturesEnabled = (try? VBSettings.current.requireDeveloperFeatures()) != nil
+        if developerFeaturesEnabled, (try? VirtualBuddyDebugging.bindings.bindings(forDestination: vm.uuid))?.isEmpty == false {
+            features.insert(.xcodeSchemes)
+        }
+
+        if CommandLineAccess.isEnabled {
+            features.insert(.scripts)
+        }
+
+        return features
     }
 
     /// Asks whether a virtual machine that's being opened from outside the library can be given a new identifier,
@@ -78,9 +97,8 @@ struct IdentifierConflictText {
 }
 
 private extension VMLibraryController {
-    /// The user knows where their library is, so only virtual machines stored outside of it have their location spelled out.
     func conflictMachine(for vm: VBVirtualMachine) -> IdentifierConflictMachine {
-        IdentifierConflictMachine(vm: vm, location: isExternal(vm) ? vm.containingFolderPath : "In your library")
+        IdentifierConflictMachine(vm: vm, externalFolder: isExternal(vm) ? vm.containingFolderPath : nil)
     }
 }
 

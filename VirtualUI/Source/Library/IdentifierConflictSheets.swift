@@ -5,30 +5,92 @@ import VirtualCore
 struct IdentifierConflictMachine: Identifiable {
     var id: VBVirtualMachine.ID { vm.id }
     var vm: VBVirtualMachine
+    /// The folder the virtual machine is in, when it's stored outside the library.
+    /// The user knows where their library is, so it's never spelled out.
+    var externalFolder: String?
+
     /// Where the virtual machine is stored, which is what tells apart copies that have the same name.
-    var location: String
+    var location: String { externalFolder ?? "In your library" }
+
+    /// How the virtual machine is referred to in a sentence: by its name, or by where it is when others have the same name.
+    func reference(among machines: [IdentifierConflictMachine]) -> String {
+        guard machines.contains(where: { $0.id != id && $0.vm.name == vm.name }) else { return vm.name }
+
+        return externalFolder.map { "the one in \($0)" } ?? "the one in your library"
+    }
+}
+
+/// The features that find a virtual machine by its identifier and that the user has a use for,
+/// so that an identifier conflict is explained in terms of what they actually have set up.
+struct IdentifierConflictAffectedFeatures: OptionSet {
+    let rawValue: Int
+
+    /// Developer features are on and an Xcode scheme was created for the identifier.
+    static let xcodeSchemes = Self(rawValue: 1 << 0)
+    /// `vbctl` is allowed to control the app, so there may be scripts that name a virtual machine by its identifier.
+    static let scripts = Self(rawValue: 1 << 1)
 }
 
 /// Explains that virtual machines in the library can't be told apart and asks which one should get a new identifier.
 struct ResolveIdentifierConflictSheet: View {
     /// The virtual machines that have the same identifier.
     var machines: [IdentifierConflictMachine]
+    var affectedFeatures: IdentifierConflictAffectedFeatures
     /// Finishes with the virtual machine that gets a new identifier, or `nil` if the user cancelled.
     var onFinish: (VBVirtualMachine?) -> Void
 
     @State private var selection: VBVirtualMachine.ID
 
     /// - Parameter initialSelection: The virtual machine the user asked to fix the conflict from.
-    init(machines: [IdentifierConflictMachine], initialSelection: VBVirtualMachine.ID, onFinish: @escaping (VBVirtualMachine?) -> Void) {
+    init(
+        machines: [IdentifierConflictMachine],
+        affectedFeatures: IdentifierConflictAffectedFeatures,
+        initialSelection: VBVirtualMachine.ID,
+        onFinish: @escaping (VBVirtualMachine?) -> Void
+    ) {
         self.machines = machines
+        self.affectedFeatures = affectedFeatures
         self.onFinish = onFinish
         self._selection = State(initialValue: initialSelection)
     }
 
-    private var keepsUsingOthers: String {
-        machines.count == 2
-            ? "Xcode schemes and scripts you’ve already set up keep using the other one."
-            : "Xcode schemes and scripts you’ve already set up keep using the others."
+    /// What the user has already set up goes on finding the virtual machines that keep the identifier.
+    /// `nil` when they have nothing set up that this would matter for.
+    private func keepsUsingOthers(whenSelecting selection: VBVirtualMachine.ID) -> String? {
+        let existingSetup: String
+
+        if affectedFeatures.contains([.xcodeSchemes, .scripts]) {
+            existingSetup = "Xcode schemes and scripts"
+        } else if affectedFeatures.contains(.xcodeSchemes) {
+            existingSetup = "Xcode schemes"
+        } else if affectedFeatures.contains(.scripts) {
+            existingSetup = "Scripts"
+        } else {
+            return nil
+        }
+
+        let others = machines
+            .filter { $0.id != selection }
+            .map { $0.reference(among: machines) }
+            .formatted(.list(type: .and))
+
+        return "\(existingSetup) you’ve already set up keep using \(others)."
+    }
+
+    private var explanation: String {
+        let consequence: String
+
+        if affectedFeatures.contains([.xcodeSchemes, .scripts]) {
+            consequence = "Until each has its own, features like Xcode debugging and vbctl can’t tell which one you mean."
+        } else if affectedFeatures.contains(.xcodeSchemes) {
+            consequence = "Until each has its own, Xcode debugging can’t tell which one you mean."
+        } else if affectedFeatures.contains(.scripts) {
+            consequence = "Until each has its own, vbctl can’t tell which one you mean."
+        } else {
+            consequence = "Until each has its own, VirtualBuddy may mix them up."
+        }
+
+        return "VirtualBuddy tells virtual machines apart by an internal identifier, and a copy made in Finder keeps the one from its original. \(consequence) Nothing inside the virtual machine changes."
     }
 
     var body: some View {
@@ -50,13 +112,27 @@ struct ResolveIdentifierConflictSheet: View {
                     }
                 }
 
-                Text(keepsUsingOthers)
+                if let keepsUsingOthers = keepsUsingOthers(whenSelecting: selection) {
+                    ZStack(alignment: .topLeading) {
+                        /// The sheet keeps the size it's presented with, so room is made for the longest
+                        /// of the sentences, which may take more lines than the one for the current selection.
+                        ForEach(machines) { machine in
+                            Text(self.keepsUsingOthers(whenSelecting: machine.id) ?? "")
+                                .fixedSize(horizontal: false, vertical: true)
+                                .hidden()
+                                .accessibilityHidden(true)
+                        }
+
+                        Text(keepsUsingOthers)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
-            Text("VirtualBuddy tells virtual machines apart by an internal identifier, and a copy made in Finder keeps the one from its original. Until each has its own, features like Xcode debugging and vbctl can’t tell which one you mean. Nothing inside the virtual machine changes.")
+            Text(explanation)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -237,17 +313,40 @@ private struct IdentifierConflictMachineCard: View {
 #Preview("Resolve") {
     ResolveIdentifierConflictSheet(
         machines: [
-            IdentifierConflictMachine(vm: .preview, location: "In your library"),
-            IdentifierConflictMachine(vm: .previewLinux, location: "/Volumes/Rambo/StandaloneVMTest"),
+            IdentifierConflictMachine(vm: .preview),
+            IdentifierConflictMachine(vm: .previewLinux, externalFolder: "/Volumes/Rambo/StandaloneVMTest"),
         ],
+        affectedFeatures: [.xcodeSchemes, .scripts],
+        initialSelection: VBVirtualMachine.previewLinux.id
+    ) { _ in }
+}
+
+#Preview("Resolve - Xcode Only") {
+    ResolveIdentifierConflictSheet(
+        machines: [
+            IdentifierConflictMachine(vm: .preview),
+            IdentifierConflictMachine(vm: .previewBlurHash, externalFolder: "/Volumes/Rambo/StandaloneVMTest"),
+        ],
+        affectedFeatures: .xcodeSchemes,
+        initialSelection: VBVirtualMachine.previewBlurHash.id
+    ) { _ in }
+}
+
+#Preview("Resolve - Nothing Set Up") {
+    ResolveIdentifierConflictSheet(
+        machines: [
+            IdentifierConflictMachine(vm: .preview),
+            IdentifierConflictMachine(vm: .previewLinux),
+        ],
+        affectedFeatures: [],
         initialSelection: VBVirtualMachine.previewLinux.id
     ) { _ in }
 }
 
 #Preview("Add Copy") {
     AddCopyIdentifierConflictSheet(
-        copy: IdentifierConflictMachine(vm: .preview, location: "/Volumes/Rambo/StandaloneVMTest"),
-        existing: [IdentifierConflictMachine(vm: .preview, location: "In your library")]
+        copy: IdentifierConflictMachine(vm: .preview, externalFolder: "/Volumes/Rambo/StandaloneVMTest"),
+        existing: [IdentifierConflictMachine(vm: .preview)]
     ) { _ in }
 }
 #endif
