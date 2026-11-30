@@ -15,7 +15,7 @@ enum IdentifierConflictPrompts {
 
         let machines = ([vm] + others).map { library.conflictMachine(for: $0) }
 
-        let chosen: VBVirtualMachine? = await SavedSessionPrompts.presentSheet(from: NSApp?.keyWindow) { finish in
+        let chosen: VBVirtualMachine? = await SheetPresenter.present(from: NSApp?.keyWindow) { finish in
             ResolveIdentifierConflictSheet(machines: machines, initialSelection: vm.id, onFinish: finish)
         }
 
@@ -31,7 +31,7 @@ enum IdentifierConflictPrompts {
     /// Asks whether a virtual machine that's being opened from outside the library can be given a new identifier,
     /// which it needs in order to be told apart from the ones already in the library.
     static func confirmAddingCopy(_ vm: VBVirtualMachine, conflictingWith existing: [VBVirtualMachine], in library: VMLibraryController) async -> Bool {
-        let confirmed: Bool? = await SavedSessionPrompts.presentSheet(from: NSApp?.keyWindow) { finish in
+        let confirmed: Bool? = await SheetPresenter.present(from: NSApp?.keyWindow) { finish in
             AddCopyIdentifierConflictSheet(
                 copy: library.conflictMachine(for: vm),
                 existing: existing.map { library.conflictMachine(for: $0) },
