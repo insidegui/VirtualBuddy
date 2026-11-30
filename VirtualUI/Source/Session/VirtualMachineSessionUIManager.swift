@@ -248,7 +248,10 @@ private extension VirtualMachineSessionUIManager {
             do {
                 let vm = try VBVirtualMachine(bundleURL: url)
 
-                launch(vm, library: library, options: options)
+                /// A virtual machine opened from outside the library directory shows up in the library from then on.
+                let libraryVM = library.addExternalVirtualMachine(at: vm.bundleURL)
+
+                launch(libraryVM ?? vm, library: library, options: options)
             } catch {
                 let alert = NSAlert(error: error)
                 alert.runModal()
