@@ -445,7 +445,7 @@ private struct IdentifierConflictLibraryBadge: View {
     }
 
     private var helpText: Text {
-        Text(IdentifierConflictText(vm: vm, others: library.identifierConflicts(for: vm)).warningSummary)
+        Text(IdentifierConflictText(vm: vm, others: library.identifierConflicts(for: vm), library: library).warningSummary)
     }
 }
 

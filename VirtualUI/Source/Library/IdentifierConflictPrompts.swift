@@ -1,31 +1,28 @@
 import SwiftUI
 import VirtualCore
 
-/// Every alert about virtual machines that can't be told apart because they have the same identifier,
+/// Everything that's presented about virtual machines that can't be told apart because they have the same identifier,
 /// which happens when a bundle is copied outside of VirtualBuddy.
 @MainActor
 enum IdentifierConflictPrompts {
 
-    /// Explains the conflict a virtual machine in the library has and offers to fix it by giving that virtual machine a new identifier.
+    /// Explains the conflict a virtual machine in the library has and offers to fix it by giving one of the virtual machines a new identifier.
     static func resolveConflict(for vm: VBVirtualMachine, in library: VMLibraryController) async {
         let others = library.identifierConflicts(for: vm)
 
         /// The conflict may have been fixed from the other virtual machine since the user was shown the warning.
         guard !others.isEmpty else { return }
 
-        let text = IdentifierConflictText(vm: vm, others: others)
+        let machines = ([vm] + others).map { library.conflictMachine(for: $0) }
 
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = text.resolveTitle
-        alert.informativeText = text.resolveMessage
-        alert.addButton(withTitle: "Give New Identifier")
-        alert.addButton(withTitle: "Cancel")
+        let chosen: VBVirtualMachine? = await SavedSessionPrompts.presentSheet(from: NSApp?.keyWindow) { finish in
+            ResolveIdentifierConflictSheet(machines: machines, initialSelection: vm.id, onFinish: finish)
+        }
 
-        guard await alert.present(from: NSApp?.keyWindow) == .alertFirstButtonReturn else { return }
+        guard let chosen else { return }
 
         do {
-            try library.assignNewIdentifier(to: vm)
+            try library.assignNewIdentifier(to: chosen)
         } catch {
             NSAlert(error: error).runModal()
         }
@@ -33,55 +30,40 @@ enum IdentifierConflictPrompts {
 
     /// Asks whether a virtual machine that's being opened from outside the library can be given a new identifier,
     /// which it needs in order to be told apart from the ones already in the library.
-    static func confirmAddingCopy(_ vm: VBVirtualMachine, conflictingWith existing: [VBVirtualMachine]) async -> Bool {
-        let text = IdentifierConflictText(vm: vm, others: existing)
+    static func confirmAddingCopy(_ vm: VBVirtualMachine, conflictingWith existing: [VBVirtualMachine], in library: VMLibraryController) async -> Bool {
+        let confirmed: Bool? = await SavedSessionPrompts.presentSheet(from: NSApp?.keyWindow) { finish in
+            AddCopyIdentifierConflictSheet(
+                copy: library.conflictMachine(for: vm),
+                existing: existing.map { library.conflictMachine(for: $0) },
+                onFinish: finish
+            )
+        }
 
-        let alert = NSAlert()
-        alert.messageText = text.addCopyTitle
-        alert.informativeText = text.addCopyMessage
-        alert.addButton(withTitle: "Add and Open")
-        alert.addButton(withTitle: "Cancel")
-
-        return await alert.present(from: NSApp?.keyWindow) == .alertFirstButtonReturn
+        return confirmed == true
     }
 
 }
 
-/// What's said about a virtual machine that has the same identifier as others.
+/// What's said in a single line of text about virtual machines that have the same identifier.
 struct IdentifierConflictText {
-    /// The virtual machine that gets a new identifier.
-    let subject: String
-    /// The virtual machines that keep the identifier.
-    let others: String
-    let isSingleOther: Bool
+    private let subject: String
+    private let others: String
 
-    init(vm: VBVirtualMachine, others: [VBVirtualMachine]) {
+    @MainActor
+    init(vm: VBVirtualMachine, others: [VBVirtualMachine], library: VMLibraryController) {
         /// Copies often keep the name of the original, in which case only where they're stored tells them apart.
-        let needsLocation = others.contains { $0.name == vm.name }
+        func label(for machine: VBVirtualMachine, among all: [VBVirtualMachine]) -> String {
+            guard all.contains(where: { $0.name == machine.name && $0.id != machine.id }) else { return "“\(machine.name)”" }
 
-        self.subject = vm.conflictLabel(includingLocation: needsLocation)
-        self.others = others
-            .map { $0.conflictLabel(includingLocation: needsLocation && $0.name == vm.name) }
-            .formatted(.list(type: .and))
-        self.isSingleOther = others.count == 1
-    }
+            return library.isExternal(machine)
+                ? "“\(machine.name)” in \(machine.containingFolderPath)"
+                : "“\(machine.name)” in your library"
+        }
 
-    private static let cause = "This happens when a virtual machine is copied in Finder instead of duplicated in VirtualBuddy."
+        let all = [vm] + others
 
-    // MARK: Fixing a Conflict in the Library
-
-    var resolveTitle: String { "VirtualBuddy Can’t Tell These Virtual Machines Apart" }
-
-    var resolveMessage: String {
-        """
-        \(subject) and \(others) have the same internal identifier. \(Self.cause)
-
-        Until this is fixed, features that look for a specific virtual machine, such as Xcode debugging and vbctl, can’t tell which one you mean.
-
-        To fix it, VirtualBuddy can give \(subject) a new identifier. Nothing inside the virtual machine changes.
-
-        Xcode schemes and scripts you’ve already set up will stop using \(subject). To have them keep using it, cancel and do this from \(isSingleOther ? "the other virtual machine" : "the other virtual machines") instead.
-        """
+        self.subject = label(for: vm, among: all)
+        self.others = others.map { label(for: $0, among: all) }.formatted(.list(type: .and))
     }
 
     /// Shown where the warning is, before the user asks for the explanation.
@@ -91,29 +73,19 @@ struct IdentifierConflictText {
 
     /// For features that were asked to find one virtual machine and found several.
     var ambiguityError: String {
-        "VirtualBuddy can’t tell \(subject) and \(others) apart, because they have the same internal identifier. To fix this, click the warning on one of them in the VirtualBuddy library, then try again."
+        "VirtualBuddy can’t tell \(subject) and \(others) apart. To fix this, click the warning on one of them in the VirtualBuddy library, then try again."
     }
+}
 
-    // MARK: Opening a Copy
-
-    var addCopyTitle: String { "Add This Virtual Machine as a Separate One?" }
-
-    var addCopyMessage: String {
-        """
-        \(subject) has the same internal identifier as \(others), which \(isSingleOther ? "is" : "are") already in your library. \(Self.cause)
-
-        To open it, VirtualBuddy needs to give it a new identifier so that it can be told apart. Nothing inside the virtual machine changes, and \(others) \(isSingleOther ? "is" : "are") not affected.
-        """
+private extension VMLibraryController {
+    /// The user knows where their library is, so only virtual machines stored outside of it have their location spelled out.
+    func conflictMachine(for vm: VBVirtualMachine) -> IdentifierConflictMachine {
+        IdentifierConflictMachine(vm: vm, location: isExternal(vm) ? vm.containingFolderPath : "In your library")
     }
 }
 
 private extension VBVirtualMachine {
-    /// How the virtual machine is referred to in text about a conflict.
-    func conflictLabel(includingLocation: Bool) -> String {
-        guard includingLocation else { return "“\(name)”" }
-
-        let location = (bundleURL.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
-
-        return "“\(name)” in \(location)"
+    var containingFolderPath: String {
+        (bundleURL.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
     }
 }

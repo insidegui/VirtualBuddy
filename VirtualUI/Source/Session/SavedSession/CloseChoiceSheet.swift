@@ -195,6 +195,8 @@ private final class SheetFinishBox<Output> {
 @MainActor
 extension SavedSessionPrompts {
     /// Presents a SwiftUI view as a sheet on the window, or in a window of its own when there's no window to attach to.
+    ///
+    /// The view is measured once, before it's presented, so it has to keep the size it starts with.
     /// - Returns: What the view finished with. Closing the view without finishing returns `nil`.
     static func presentSheet<Output, Content: View>(
         from window: NSWindow?,
@@ -202,13 +204,21 @@ extension SavedSessionPrompts {
     ) async -> Output? {
         await withCheckedContinuation { continuation in
             let box = SheetFinishBox<Output>()
-            let hosting = NSHostingController(rootView: content { box.finish?($0) })
-            hosting.sizingOptions = [.preferredContentSize]
+            let hostingView = NSHostingView(rootView: content { box.finish?($0) })
 
-            let sheetWindow = NSWindow(contentViewController: hosting)
-            sheetWindow.styleMask = [.titled, .fullSizeContentView]
+            /// The title bar's inset changes as the window turns into a sheet. A hosting view that takes the inset into account
+            /// and resizes its window to fit asks for another constraints pass every time that happens, in the middle of the
+            /// sheet's animation, until AppKit gives up by raising an exception.
+            /// So the view ignores the inset, and the window is sized once instead of following the view's constraints.
+            hostingView.safeAreaRegions = []
+            let contentSize = hostingView.fittingSize
+            hostingView.sizingOptions = []
+
+            let sheetWindow = NSWindow(contentRect: NSRect(origin: .zero, size: contentSize), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
             sheetWindow.titlebarAppearsTransparent = true
             sheetWindow.isReleasedWhenClosed = false
+            sheetWindow.contentView = hostingView
+            sheetWindow.setContentSize(contentSize)
 
             let parent = window.flatMap { $0.isVisible ? $0 : nil }
 
@@ -223,7 +233,7 @@ extension SavedSessionPrompts {
                     parent.endSheet(sheetWindow)
                 }
                 sheetWindow.orderOut(nil)
-                sheetWindow.contentViewController = nil
+                sheetWindow.contentView = nil
 
                 continuation.resume(returning: output)
             }
