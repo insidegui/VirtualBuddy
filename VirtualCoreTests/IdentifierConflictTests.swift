@@ -68,7 +68,7 @@ struct IdentifierConflictTests {
         _ = try makeVM(named: "Second")
         let library = try makeLibrary()
 
-        #expect(library.sharedMachineIdentifiers.isEmpty)
+        #expect(library.conflictingMachineIdentifiers.isEmpty)
         #expect(!library.hasIdentifierConflict(try loaded("First", in: library)))
         #expect(library.identifierConflicts(for: try loaded("First", in: library)).isEmpty)
     }
@@ -80,7 +80,7 @@ struct IdentifierConflictTests {
         _ = try makeVM(named: "Unrelated")
         let library = try makeLibrary()
 
-        #expect(library.sharedMachineIdentifiers == [original.uuid])
+        #expect(library.conflictingMachineIdentifiers == [original.uuid])
         #expect(library.hasIdentifierConflict(try loaded("Original", in: library)))
         #expect(library.hasIdentifierConflict(try loaded("Copy", in: library)))
         #expect(!library.hasIdentifierConflict(try loaded("Unrelated", in: library)))
@@ -94,7 +94,7 @@ struct IdentifierConflictTests {
         let copy = try copyOutsideOfVirtualBuddy(original, to: rootURL.appendingPathComponent("External/Original.vbvm"))
         let library = try makeLibrary()
 
-        #expect(library.sharedMachineIdentifiers.isEmpty)
+        #expect(library.conflictingMachineIdentifiers.isEmpty)
         #expect(library.identifierConflicts(for: copy).map(\.bundleURL.lastPathComponent) == ["Original.vbvm"])
     }
 
@@ -107,7 +107,7 @@ struct IdentifierConflictTests {
         let updated = try assignNewIdentifier(to: try loaded("Copy", in: library), in: library)
 
         #expect(updated.uuid != original.uuid)
-        #expect(library.sharedMachineIdentifiers.isEmpty)
+        #expect(library.conflictingMachineIdentifiers.isEmpty)
         #expect(try loaded("Copy", in: library).uuid == updated.uuid)
         #expect(try loaded("Original", in: library).uuid == original.uuid)
 
@@ -126,7 +126,7 @@ struct IdentifierConflictTests {
 
         #expect(added.uuid == updated.uuid)
         #expect(library.virtualMachines.count == 2)
-        #expect(library.sharedMachineIdentifiers.isEmpty)
+        #expect(library.conflictingMachineIdentifiers.isEmpty)
     }
 
     @Test func virtualMachineKeepsItsApprovedSettingsWithItsNewIdentifier() throws {

@@ -166,6 +166,52 @@ struct ExternalVirtualMachineTests {
         #expect(fixture.makeLibrary().virtualMachines.isEmpty)
     }
 
+    @Test func externalVirtualMachineIsOnlyOpenedWhenTheUserChoseNotToSeeItInTheLibrary() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let externalBundleURL = try fixture.makeExternalBundle(named: "External")
+        let container = fixture.makeSettingsContainer()
+        container.settings.showExternalVirtualMachinesInLibrary = false
+        let library = VMLibraryController(settingsContainer: container)
+
+        #expect(!library.showsExternalVirtualMachines)
+        #expect(library.addExternalVirtualMachine(at: externalBundleURL) == nil)
+        #expect(library.virtualMachines.isEmpty)
+        #expect(fixture.makeStore().references.isEmpty)
+    }
+
+    @Test func externalVirtualMachinesAreHiddenButRememberedWhileTheUserChoosesNotToSeeThem() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.makeBundle(at: fixture.libraryURL.appendingPathComponent("Internal.vbvm"))
+        let externalBundleURL = try fixture.makeExternalBundle(named: "External")
+        let container = fixture.makeSettingsContainer()
+        let library = VMLibraryController(settingsContainer: container)
+        library.addExternalVirtualMachine(at: externalBundleURL)
+
+        container.settings.showExternalVirtualMachinesInLibrary = false
+
+        #expect(library.virtualMachines.map(\.name) == ["Internal"])
+        #expect(fixture.makeStore().contains(externalBundleURL))
+
+        container.settings.showExternalVirtualMachinesInLibrary = true
+
+        #expect(Set(library.virtualMachines.map(\.name)) == ["Internal", "External"])
+    }
+
+    @Test func externalVirtualMachinesShowUpInTheLibraryUnlessTheUserChoosesOtherwise() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+
+        #expect(try VBSettings(with: fixture.defaults).showExternalVirtualMachinesInLibrary)
+
+        var settings = try VBSettings(with: fixture.defaults)
+        settings.showExternalVirtualMachinesInLibrary = false
+        try settings.write(to: fixture.defaults)
+
+        #expect(try !VBSettings(with: fixture.defaults).showExternalVirtualMachinesInLibrary)
+    }
+
     @Test func renamedExternalVirtualMachineStaysInTheLibrary() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -237,10 +283,14 @@ private struct Fixture {
         ExternalVirtualMachineStore(defaults: defaults)
     }
 
-    func makeLibrary() -> VMLibraryController {
+    func makeSettingsContainer() -> VBSettingsContainer {
         let container = VBSettingsContainer(with: defaults)
         container.settings.libraryURL = libraryURL
-        return VMLibraryController(settingsContainer: container)
+        return container
+    }
+
+    func makeLibrary() -> VMLibraryController {
+        VMLibraryController(settingsContainer: makeSettingsContainer())
     }
 
     func canonicalPath(_ url: URL) -> String {

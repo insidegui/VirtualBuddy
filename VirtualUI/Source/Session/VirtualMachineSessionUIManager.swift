@@ -250,7 +250,8 @@ private extension VirtualMachineSessionUIManager {
             do {
                 let vm = try VBVirtualMachine(bundleURL: url)
 
-                let conflicts = library.identifierConflicts(for: vm)
+                /// A virtual machine that isn't going to show up in the library is only opened, so it doesn't have to be told apart from the ones there.
+                let conflicts = library.showsExternalVirtualMachines ? library.identifierConflicts(for: vm) : []
 
                 if conflicts.isEmpty {
                     addToLibraryAndLaunch(vm, library: library, options: options)
@@ -264,7 +265,7 @@ private extension VirtualMachineSessionUIManager {
         }
     }
 
-    /// A virtual machine opened from outside the library directory shows up in the library from then on.
+    /// A virtual machine opened from outside the library directory shows up in the library from then on, unless the user chose otherwise.
     func addToLibraryAndLaunch(_ vm: VBVirtualMachine, library: VMLibraryController, options: VMSessionOptions?) {
         let libraryVM = library.addExternalVirtualMachine(at: vm.bundleURL)
 

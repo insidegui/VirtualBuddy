@@ -26,6 +26,11 @@ struct GeneralSettingsView: View {
                 SettingsCaption("VirtualBuddy saves your virtual machines and downloaded installer images here.")
             }
 
+            SettingsRow("Other locations:") {
+                Toggle("Show virtual machines from other locations", isOn: $settings.showExternalVirtualMachinesInLibrary)
+                SettingsCaption("Virtual machines opened from outside the library location stay where they are and also show up in the library.")
+            }
+
             SettingsDivider()
 
             SettingsRow("When closing a VM:") {

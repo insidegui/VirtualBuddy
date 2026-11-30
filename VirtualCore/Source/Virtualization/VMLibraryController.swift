@@ -122,6 +122,11 @@ public final class VMLibraryController: ObservableObject {
     private var settings: VBSettings {
         didSet {
             self.libraryURL = settings.libraryURL
+
+            /// A change of library directory has already loaded the machines again.
+            if settings.showExternalVirtualMachinesInLibrary != oldValue.showExternalVirtualMachinesInLibrary, settings.libraryURL == oldValue.libraryURL {
+                reload()
+            }
         }
     }
 
@@ -249,7 +254,8 @@ public final class VMLibraryController: ObservableObject {
             loadMachine(at: url)
         }
 
-        let externalBundleURLs = externalMachines.resolveAvailableBundleURLs(excludingContentsOf: libraryURL)
+        /// Virtual machines stored outside the library directory stay remembered while the user chooses not to see them.
+        let externalBundleURLs = showsExternalVirtualMachines ? externalMachines.resolveAvailableBundleURLs(excludingContentsOf: libraryURL) : []
 
         externalBundleURLs.forEach(loadMachine(at:))
 
@@ -672,20 +678,24 @@ private extension VMLibraryController {
 // MARK: - External Virtual Machines
 
 public extension VMLibraryController {
+    /// Whether virtual machines opened from outside the library directory show up in the library, which is the user's choice.
+    var showsExternalVirtualMachines: Bool { settings.showExternalVirtualMachinesInLibrary }
+
     /// Whether the virtual machine is shown in the library but stored outside the library directory.
     func isExternal(_ vm: VBVirtualMachine) -> Bool {
         !ExternalVirtualMachineStore.isBundle(at: vm.bundleURL, inLibraryAt: libraryURL)
     }
 
     /// Makes a virtual machine that's stored outside the library directory show up in the library, without moving or copying it.
-    /// Does nothing if the virtual machine is stored in the library directory.
+    /// Does nothing if the virtual machine is stored in the library directory, or if the user chose not to see
+    /// virtual machines from outside the library directory in the library.
     ///
     /// - Returns: The virtual machine as loaded by the library, or `nil` if it's not available in the library.
     @discardableResult
     func addExternalVirtualMachine(at bundleURL: URL) -> VBVirtualMachine? {
         let path = ExternalVirtualMachineStore.canonicalPath(for: bundleURL)
 
-        if !ExternalVirtualMachineStore.isBundle(at: bundleURL, inLibraryAt: libraryURL), !externalMachines.contains(bundleURL) {
+        if showsExternalVirtualMachines, !ExternalVirtualMachineStore.isBundle(at: bundleURL, inLibraryAt: libraryURL), !externalMachines.contains(bundleURL) {
             logger.notice("Adding external virtual machine at \(path.quoted)")
 
             externalMachines.add(bundleURL)
@@ -840,7 +850,7 @@ extension URL {
 private extension VMLibraryController {
     func observeRemovableVolumeNotifications() {
         /// Only observe when the library or a virtual machine stored outside of it could be in a volume that comes and goes.
-        guard isLibraryInRemovableVolume || !externalMachines.references.isEmpty else { return }
+        guard isLibraryInRemovableVolume || (showsExternalVirtualMachines && !externalMachines.references.isEmpty) else { return }
 
         guard volumeNotificationsTask == nil || volumeNotificationsTask?.isCancelled == true else { return }
 
@@ -882,7 +892,7 @@ private extension VMLibraryController {
         let affectsLibrary = libraryURL.path.hasPrefix(volumeURL.path) && (!isMount || state.isVolumeNotMounted)
 
         /// Virtual machines stored outside the library directory come and go with their volumes.
-        let affectsExternalMachines = externalMachines.hasReferences(inVolumeAt: volumeURL)
+        let affectsExternalMachines = showsExternalVirtualMachines && externalMachines.hasReferences(inVolumeAt: volumeURL)
 
         guard affectsLibrary || affectsExternalMachines else { return }
 
