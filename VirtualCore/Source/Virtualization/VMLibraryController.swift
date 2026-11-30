@@ -53,10 +53,17 @@ public final class VMLibraryController: ObservableObject {
             } else {
                 self.virtualMachines = []
             }
+
+            let conflictingIdentifiers = Self.conflictingIdentifiers(in: virtualMachines)
+            if conflictingIdentifiers != conflictingMachineIdentifiers { conflictingMachineIdentifiers = conflictingIdentifiers }
         }
     }
     
     @Published public private(set) var virtualMachines: [VBVirtualMachine] = []
+
+    /// Identifiers that more than one virtual machine in the library has, which happens when a bundle is copied outside of VirtualBuddy.
+    /// Those virtual machines can't be told apart by anything that finds a virtual machine by its identifier.
+    @Published public private(set) var conflictingMachineIdentifiers = Set<UUID>()
 
     /// Virtual machines that are currently being duplicated.
     @Published public private(set) var duplicatingMachineIdentifiers = Set<VBVirtualMachine.ID>()
@@ -586,6 +593,81 @@ public extension VMLibraryController {
 }
 
 extension NSWorkspace: @retroactive @unchecked Sendable { }
+
+// MARK: - Identifier Conflicts
+
+public extension VMLibraryController {
+    /// Whether another virtual machine in the library has the same identifier as this one.
+    func hasIdentifierConflict(_ vm: VBVirtualMachine) -> Bool {
+        conflictingMachineIdentifiers.contains(vm.uuid)
+    }
+
+    /// The other virtual machines in the library that have the same identifier as this one, which doesn't have to be in the library itself.
+    func identifierConflicts(for vm: VBVirtualMachine) -> [VBVirtualMachine] {
+        let path = ExternalVirtualMachineStore.canonicalPath(for: vm.bundleURL)
+
+        return virtualMachines.filter { $0.uuid == vm.uuid && ExternalVirtualMachineStore.canonicalPath(for: $0.bundleURL) != path }
+    }
+
+    /// Gives a virtual machine a new identifier, so that it can be told apart from the ones it was copied from or to.
+    ///
+    /// Nothing about the guest changes. Whatever found the virtual machine by its previous identifier no longer does.
+    /// The virtual machine doesn't have to be in the library.
+    ///
+    /// - Returns: The virtual machine with its new identifier.
+    @discardableResult
+    func assignNewIdentifier(to vm: VBVirtualMachine) throws -> VBVirtualMachine {
+        try assignNewIdentifier(to: vm) { try VBVirtualMachine.carryApprovedSettings(from: $0, to: $1) }
+    }
+}
+
+extension VMLibraryController {
+    /// - Parameter keepApprovals: Approves again, for the virtual machine with its new identifier, the settings that are approved for it with its current one.
+    @discardableResult
+    func assignNewIdentifier(to vm: VBVirtualMachine, keepApprovals: VMBundleDuplicator.ApprovalCarrier) throws -> VBVirtualMachine {
+        /// A virtual machine that's open would save its previous identifier again along with its other metadata.
+        guard !isExecuting(vm), activeController(for: vm.id) == nil else {
+            throw Failure("\"\(vm.name)\" is open. Close its window, then try again.")
+        }
+        guard !isBeingDuplicated(vm) else {
+            throw Failure("\"\(vm.name)\" is being duplicated. Wait for that to finish, then try again.")
+        }
+
+        let current = try VBVirtualMachine(bundleURL: vm.bundleURL, isNewInstall: false, createIfNeeded: false)
+
+        var updated = current
+        updated.uuid = UUID()
+        try updated.saveMetadata()
+
+        logger.notice("Assigned new identifier \(updated.uuid, privacy: .public) to \(vm.bundleURL.lastPathComponent.quoted), replacing \(current.uuid, privacy: .public)")
+
+        /// Approvals cover the identifier, so the settings that were approved for this bundle are approved again under the new one.
+        /// A bundle that was copied outside of VirtualBuddy has no approvals of its own, so it gains none from this.
+        /// Without them the virtual machine only asks for its settings to be reviewed, which is not worth failing for.
+        do {
+            try keepApprovals(current, updated)
+        } catch {
+            logger.error("Unable to keep approved settings for \(vm.bundleURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
+
+        reload(animated: false)
+
+        return updated
+    }
+}
+
+private extension VMLibraryController {
+    static func conflictingIdentifiers(in machines: [VBVirtualMachine]) -> Set<UUID> {
+        var seen = Set<UUID>()
+        var shared = Set<UUID>()
+
+        for machine in machines where !seen.insert(machine.uuid).inserted {
+            shared.insert(machine.uuid)
+        }
+
+        return shared
+    }
+}
 
 // MARK: - External Virtual Machines
 

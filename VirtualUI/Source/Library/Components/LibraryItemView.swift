@@ -105,11 +105,19 @@ struct LibraryItemView: View {
     /// Whether the virtual machine is stored outside the library directory.
     private var isExternal: Bool { library.isExternal(vm) }
 
+    /// Whether the virtual machine can't be told apart from another one in the library.
+    private var hasIdentifierConflict: Bool { library.hasIdentifierConflict(vm) }
+
     var body: some View {
         VStack(spacing: 12) {
             ArtworkView(virtualMachine: vm)
                 .overlay(alignment: .bottom) {
                     LibraryThumbnailBadges(systemInformation: vm.guestSystemInformation, savedSession: vm.savedSession)
+                }
+                .overlay(alignment: .topLeading) {
+                    if hasIdentifierConflict {
+                        IdentifierConflictLibraryBadge(vm: vm) { resolveIdentifierConflict() }
+                    }
                 }
                 .overlay(alignment: .topTrailing) {
                     if isExternal {
@@ -183,6 +191,16 @@ struct LibraryItemView: View {
 
     @ViewBuilder
     private var contextMenuItems: some View {
+        if hasIdentifierConflict {
+            Button {
+                resolveIdentifierConflict()
+            } label: {
+                Label("Resolve Conflict…", systemImage: "exclamationmark.triangle")
+            }
+
+            Divider()
+        }
+
         Button {
             openCocoaWindow(id: "vm-info-\(vm.uuid.uuidString)") {
                 VMInfoView(initialMachine: vm).environmentObject(library)
@@ -250,6 +268,10 @@ struct LibraryItemView: View {
             Text("Move to Trash")
         }
         .disabled(isVMBooted || isDuplicating)
+    }
+
+    private func resolveIdentifierConflict() {
+        Task { await IdentifierConflictPrompts.resolveConflict(for: vm, in: library) }
     }
 
     private var duplicateHelp: String {
@@ -395,6 +417,35 @@ private struct ExternalLocationLibraryBadge: View {
 
     private var helpText: Text {
         Text("Stored outside the library, in \(location)", bundle: #bundle)
+    }
+}
+
+/// Warns that a virtual machine can't be told apart from another one in the library, and offers to fix it when clicked.
+private struct IdentifierConflictLibraryBadge: View {
+    @EnvironmentObject private var library: VMLibraryController
+
+    let vm: VBVirtualMachine
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "exclamationmark.triangle")
+                .symbolVariant(.fill)
+                .symbolRenderingMode(.multicolor)
+                .font(.headline.weight(.medium))
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(LibraryThumbnailBadges.margin)
+        .accessibilityLabel(Text("Resolve Conflict", bundle: #bundle))
+        .accessibilityHint(helpText)
+        .help(helpText)
+    }
+
+    private var helpText: Text {
+        Text(IdentifierConflictText(vm: vm, others: library.identifierConflicts(for: vm)).warningSummary)
     }
 }
 
