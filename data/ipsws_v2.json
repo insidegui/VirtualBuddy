@@ -22,13 +22,13 @@
       "osVersion" : "26.0.0",
       "title" : "Device Support Update Required"
     },
-        {
-            "id": "device_support_macOS27",
-            "instructions": "Installing this version requires a Mac running macOS 26 or later with compatible Device Support.\n\nThis requirement only applies to installing a new macOS 27 virtual machine from scratch. If you have an existing macOS virtual machine, you can upgrade it to macOS 27 in System Settings → General → Software Update inside the virtual machine.\n\nYou can find instructions for how to enable macOS beta updates inside a virtual machine [in the VirtualBuddy repository](https://github.com/insidegui/VirtualBuddy/discussions/194).",
-            "mobileDeviceMinVersion": "1853.0.0",
-            "osVersion": "27.0.0",
-            "title": "A Mac running macOS 26 or later with compatible device support is required"
-        }
+    {
+      "id" : "device_support_macOS27",
+      "instructions" : "Installing this version requires a Mac running macOS 26 or later with compatible Device Support.\n\nThis requirement only applies to installing a new macOS 27 virtual machine from scratch. If you have an existing macOS virtual machine, you can upgrade it to macOS 27 in System Settings → General → Software Update inside the virtual machine.\n\nYou can find instructions for how to enable macOS beta updates inside a virtual machine [in the VirtualBuddy repository](https:\/\/github.com\/insidegui\/VirtualBuddy\/discussions\/194).",
+      "mobileDeviceMinVersion" : "1853.0.0",
+      "osVersion" : "27.0.0",
+      "title" : "A Mac running macOS 26 or later with compatible device support is required"
+    }
   ],
   "features" : [
     {
@@ -313,6 +313,18 @@
     }
   ],
   "restoreImages" : [
+    {
+      "build" : "26C5056a",
+      "channel" : "devbeta",
+      "downloadSize" : 27096492498,
+      "group" : "goldengate",
+      "id" : "26C5056a",
+      "mobileDeviceMinVersion" : "1853.0.0",
+      "name" : "macOS 27.3 Developer Beta 3",
+      "requirements" : "min_host_26_virtual_installation",
+      "url" : "https:\/\/updates.cdn-apple.com\/2026FallSeed\/f235859d-6f2c-4aed-91df-c5e8e15602fd\/UniversalMac_27.3_26C5056a_Restore.ipsw",
+      "version" : "27.3.0"
+    },
     {
       "build" : "26C5047e",
       "channel" : "devbeta",
