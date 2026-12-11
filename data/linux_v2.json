@@ -285,17 +285,29 @@
       "url" : "https:\/\/cdimage.kali.org\/kali-2025.2\/kali-linux-2025.2-installer-arm64.iso",
       "version" : "2025.2.0"
     },
-        {
-            "build": "12.11",
-            "channel": "regular",
-            "downloadSize": 3993284608,
-            "group": "debian",
-            "id": "12.11",
-            "mobileDeviceMinVersion": "0.0.0",
-            "name": "Debian 12.11",
-            "requirements": "min_host_13",
-            "url": "https://cdimage.debian.org/debian-cd/current/arm64/iso-dvd/debian-12.11.0-arm64-DVD-1.iso",
-            "version": "12.11"
-        }
+    {
+      "build": "13.8",
+      "channel": "regular",
+      "downloadSize": 3993284608,
+      "group": "debian",
+      "id": "13.8",
+      "mobileDeviceMinVersion": "0.0.0",
+      "name": "Debian 13.8",
+      "requirements": "min_host_13",
+      "url": "https://cdimage.debian.org/debian-cd/current/arm64/iso-dvd/debian-13.8.0-arm64-DVD-1.iso",
+      "version": "13.8"
+    },
+    {
+      "build": "12.15",
+      "channel": "regular",
+      "downloadSize": 3993284608,
+      "group": "debian",
+      "id": "12.15",
+      "mobileDeviceMinVersion": "0.0.0",
+      "name": "Debian 12.15",
+      "requirements": "min_host_13",
+      "url": "https://cdimage.debian.org/cdimage/archive/12.15.0/arm64/iso-dvd/debian-12.15.0-arm64-DVD-1.iso",
+      "version": "12.15"
+    }
   ]
 }
