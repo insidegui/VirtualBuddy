@@ -163,6 +163,15 @@ public struct VMInstallationWizard: View {
                         Button("Custom Link") {
                             viewModel.selectInstallMethod(.remoteManual)
                         }
+
+                        if canCreateFromBaseImage {
+                            Divider()
+                                .frame(height: 22)
+
+                            Button("Base Image") {
+                                createFromBaseImage()
+                            }
+                        }
                     }
                 default:
                     EmptyView()
@@ -181,6 +190,23 @@ public struct VMInstallationWizard: View {
             if viewModel.showNextButton {
                 nextButton
             }
+        }
+    }
+
+    /// A base image already has a system installed, so a virtual machine created from one has nothing left to do here.
+    /// It's only offered before this installation has a virtual machine of its own, which would otherwise be left behind.
+    private var canCreateFromBaseImage: Bool {
+        VBBaseImage.isSupportedByHost
+            && viewModel.data.systemType == .mac
+            && viewModel.machine == nil
+            && !library.baseImages.isEmpty
+    }
+
+    private func createFromBaseImage() {
+        Task {
+            guard await BaseImagePrompts.createVirtualMachine(from: library.baseImages, in: library) != nil else { return }
+
+            closeWindow()
         }
     }
 

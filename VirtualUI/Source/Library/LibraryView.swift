@@ -67,6 +67,16 @@ public struct LibraryView: View {
     @ToolbarContentBuilder
     private var toolbarContents: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            /// Only there for those who use base images, so that the library looks the same as ever for everyone else.
+            if VBBaseImage.isSupportedByHost, !library.baseImages.isEmpty {
+                Button {
+                    BaseImagePrompts.openBaseImagesWindow(library: library)
+                } label: {
+                    Image(systemName: "square.stack.3d.up")
+                }
+                .help("Base images")
+            }
+
             Button {
                 openCocoaWindow {
                     VMInstallationWizard(library: library)

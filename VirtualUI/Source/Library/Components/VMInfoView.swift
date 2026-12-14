@@ -10,9 +10,21 @@ struct VMInfoView: View {
         library.virtualMachines.first { $0.uuid == initialMachine.uuid } ?? initialMachine
     }
 
+    /// The base image that the virtual machine was created from, by the name it has now if it can be found.
+    private var baseImage: VMInfoContent.BaseImage? {
+        guard let reference = machine.baseImageReference else { return nil }
+
+        guard let baseImage = library.baseImage(for: machine) else {
+            return VMInfoContent.BaseImage(name: reference.name, isMissing: true)
+        }
+
+        return VMInfoContent.BaseImage(name: baseImage.name, isMissing: false)
+    }
+
     var body: some View {
         VMInfoContent(name: machine.name, bundleURL: machine.bundleURL,
-                      systemType: machine.configuration.systemType, report: machine.guestSystemInformation)
+                      systemType: machine.configuration.systemType, report: machine.guestSystemInformation,
+                      baseImage: baseImage)
     }
 }
 
@@ -21,11 +33,34 @@ private struct VMInfoContent: View {
     let bundleURL: URL
     let systemType: VBGuestType
     let report: VBGuestSystemInformation?
+    var baseImage: BaseImage?
+
+    struct BaseImage {
+        var name: String
+        /// The virtual machine can't start until its base image is back where it can be found.
+        var isMissing: Bool
+    }
 
     var body: some View {
         Form {
             Section {
                 LabeledContent { Text(name) } label: { Text("Name", bundle: #bundle) }
+
+                if let baseImage {
+                    LabeledContent {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(baseImage.name)
+
+                            if baseImage.isMissing {
+                                Text("Not Found", bundle: #bundle)
+                                    .font(.callout)
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                    } label: {
+                        Text("Base Image", bundle: #bundle)
+                    }
+                }
             }
             if let report {
                 GuestSystemInfoSection(information: report.information)
@@ -177,6 +212,18 @@ struct SIPStatusText: View {
     VMInfoContent(name: "macOS Development", bundleURL: URL(fileURLWithPath: "/Users/johndoe/Library/Application Support/VirtualBuddy/New VM.vbvm"),
                   systemType: .mac, report: report)
     .frame(width: 500, height: 680)
+}
+
+#Preview("Created from Base Image") {
+    VMInfoContent(name: "CI Runner", bundleURL: URL(fileURLWithPath: "/Users/johndoe/Library/Application Support/VirtualBuddy/CI Runner.vbvm"),
+                  systemType: .mac, report: nil, baseImage: .init(name: "macOS 27 Clean", isMissing: false))
+    .frame(width: 500, height: 400)
+}
+
+#Preview("Base Image Not Found") {
+    VMInfoContent(name: "CI Runner", bundleURL: URL(fileURLWithPath: "/Users/johndoe/Library/Application Support/VirtualBuddy/CI Runner.vbvm"),
+                  systemType: .mac, report: nil, baseImage: .init(name: "macOS 27 Clean", isMissing: true))
+    .frame(width: 500, height: 400)
 }
 
 #Preview("No Guest Information") {
