@@ -314,6 +314,18 @@
   ],
   "restoreImages" : [
     {
+      "build" : "26C62",
+      "channel" : "regular",
+      "downloadSize" : 25967679363,
+      "group" : "goldengate",
+      "id" : "26C62",
+      "mobileDeviceMinVersion" : "1853.0.0",
+      "name" : "macOS 27.3",
+      "requirements" : "min_host_26_virtual_installation",
+      "url" : "https:\/\/updates.cdn-apple.com\/2026FallFCS\/4686dae0-e307-41d0-91de-505318423d84\/UniversalMac_27.3_26C62_Restore.ipsw",
+      "version" : "27.3.0"
+    },
+    {
       "build" : "26C60",
       "channel" : "devbeta",
       "downloadSize" : 25970289534,
