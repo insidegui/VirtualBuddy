@@ -59,6 +59,11 @@ public final class TargetDebugRun {
         // Terminate debugserver's options before any developer-supplied arguments.
         process.arguments = ["--fd=0", "--kill-on-error"] + environment + ["--", app.executable.path] + options.arguments
         process.standardInput = input
+        // Break the guest’s responsibility chain at debugserver so TCC evaluates the
+        // debugged app’s own identity and permissions, as it does for a local LLDB run.
+        if process.responds(to: NSSelectorFromString("setSpawnedProcessDisclaimed:")) {
+            process.setValue(true, forKey: "spawnedProcessDisclaimed")
+        }
         try process.run()
         child = process
         defer { cancel() }
