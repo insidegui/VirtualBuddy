@@ -314,6 +314,18 @@
   ],
   "restoreImages" : [
     {
+      "build" : "26D5036g",
+      "channel" : "devbeta",
+      "downloadSize" : 27115472819,
+      "group" : "goldengate",
+      "id" : "26D5036g",
+      "mobileDeviceMinVersion" : "1853.0.0",
+      "name" : "macOS 27.4 Developer Beta 1",
+      "requirements" : "min_host_26_virtual_installation",
+      "url" : "https:\/\/updates.cdn-apple.com\/2026WinterSeed\/06090ef8-24f2-4eb8-8120-a45843c0d857\/UniversalMac_27.4_26D5036g_Restore.ipsw",
+      "version" : "27.4.0"
+    },
+    {
       "build" : "26C62",
       "channel" : "regular",
       "downloadSize" : 25967679363,
