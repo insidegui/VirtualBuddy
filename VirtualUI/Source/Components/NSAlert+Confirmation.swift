@@ -13,7 +13,8 @@ public extension NSAlert {
                                      message: String,
                                      continueButtonTitle: String = "Continue",
                                      cancelButtonTitle: String = "Cancel",
-                                     continueButtonIsDefault: Bool = false) async -> Bool
+                                     continueButtonIsDefault: Bool = false,
+                                     continueButtonIsDestructive: Bool = false) async -> Bool
     {
         let alert = NSAlert()
 
@@ -25,7 +26,10 @@ public extension NSAlert {
             alert.addButton(withTitle: cancelButtonTitle)
         } else {
             alert.addButton(withTitle: cancelButtonTitle)
-            alert.addButton(withTitle: continueButtonTitle)
+            let continueButton = alert.addButton(withTitle: continueButtonTitle)
+            if continueButtonIsDestructive {
+                continueButton.hasDestructiveAction = true
+            }
         }
 
         let response: NSApplication.ModalResponse

@@ -56,6 +56,10 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `share list\|add\|remove <vm> [<path>] [--read-only]` | Manages shared folders. |
 | `network status\|reconnect <vm>`, `network bridge <vm> <interface>` | Manages the network. |
 | `usb list <vm>`, `usb attach\|detach <vm> <device>` | Attaches USB devices connected to your Mac. Requires macOS 27. |
+| `base list` | Lists the base images in the library. |
+| `base create <vm> [--name <name>]` | Creates a base image from a macOS virtual machine that's shut down. Requires macOS 27. |
+| `create <name> --base <base> [--start]` | Creates a virtual machine from a base image. Requires macOS 27. |
+| `reset <vm>` | Resets a virtual machine to the base image it was created from, deleting everything it changed. |
 
 Changing the display, shared folders, network and USB devices applies to a running virtual machine. `vbctl help <command>` describes each command in full.
 
@@ -77,6 +81,19 @@ vbctl tunnel add Sequoia guest:/tmp/agent.sock host:/Users/me/.agent.sock
 - If it does, and there's nowhere for it to wait, nothing is changed and `vbctl` exits with code 8. Add the tunnel in the virtual machine's settings instead.
 
 Turning a tunnel off and removing it never need a review. Turning one on follows the review level.
+
+### Base images
+
+A base image is a sealed copy of a virtual machine's disk. Virtual machines created from it share that disk and only store what they change, so they're created immediately and take up little space. A base image is referred to the same way as a virtual machine: by its name, its UUID or the path of its bundle.
+
+```sh
+vbctl base create Sequoia --name "Sequoia Clean"     # the virtual machine is left as it is
+vbctl create "CI Runner" --base "Sequoia Clean" --start
+vbctl stop "CI Runner" --wait
+vbctl reset "CI Runner"                              # back to how the base image left it
+```
+
+Every virtual machine created from a base image starts out with the same accounts, apps and settings, so sign out of iCloud and other services in the guest before creating the base image. `reset` can't be undone: it deletes everything the virtual machine changed, including its saved state.
 
 ### Scripts
 

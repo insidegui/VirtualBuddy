@@ -31,11 +31,14 @@ public extension VBStorageDeviceContainer {
         get throws {
             let device = try bootDevice
 
-            guard case .managedImage(let image) = device.backing else {
+            switch device.backing {
+            case .managedImage(let image):
+                return image
+            case .linkedImage(let linked):
+                return linked.overlay
+            case .customImage:
                 throw Failure("The boot device must use a disk image managed by VirtualBuddy")
             }
-
-            return image
         }
     }
 
@@ -51,6 +54,9 @@ public extension VBStorageDeviceContainer {
             return diskImageURL(for: image)
         case .customImage(let customURL):
             return customURL
+        case .linkedImage(let linked):
+            /// The overlay is the part of the disk that belongs to the virtual machine, the base image is resolved separately.
+            return diskImageURL(for: linked.overlay)
         }
     }
 }

@@ -111,6 +111,15 @@ final class ControlRequestHandler {
             return .usb(try usbDevices(of: try machine(vm)))
         case .usbSetAttached(let vm, let device, let attached):
             return .usb(try await setUSBDevice(device, attached: attached, in: try machine(vm)))
+
+        case .baseList:
+            return .baseImages(library.baseImages.map(described))
+        case .baseCreate(let vm, let name):
+            return .baseImage(try await createBaseImage(from: try machine(vm), named: name, report: report))
+        case .create(let name, let base, let start):
+            return try await createMachine(named: name, from: base, start: start, timeout: timeout, report: report)
+        case .reset(let vm):
+            return try await reset(try machine(vm))
         }
     }
 
@@ -194,7 +203,8 @@ final class ControlRequestHandler {
             state: state,
             detail: controller?.state.controlDetail,
             guest: guest,
-            osVersion: model.guestSystemInformation?.information.osVersion
+            osVersion: model.guestSystemInformation?.information.osVersion,
+            baseImage: baseImageName(of: vm)
         )
     }
 
@@ -693,9 +703,117 @@ final class ControlRequestHandler {
 
         return usb.devices.map(ControlUSBDevice.init)
     }
+
+    // MARK: - Base Images
+
+    private func requireBaseImageSupport() throws {
+        guard VBBaseImage.isSupportedByHost else {
+            throw ControlError(.unsupported, "Base images require macOS 27 or later.")
+        }
+    }
+
+    private func baseImage(_ reference: String) throws -> VBBaseImage {
+        try BaseImageReference.resolve(reference, in: library.baseImages, name: \.name, uuid: \.id, path: \.bundleURL.path)
+    }
+
+    /// The name that the virtual machine's base image has now, or the one it had when the virtual machine was created if it can't be found.
+    private func baseImageName(of vm: VBVirtualMachine) -> String? {
+        guard let reference = vm.baseImageReference else { return nil }
+        return library.baseImages.first { $0.id == reference.id }?.name ?? reference.name
+    }
+
+    private func described(_ baseImage: VBBaseImage) -> ControlBaseImage {
+        ControlBaseImage(
+            name: baseImage.name,
+            uuid: baseImage.id,
+            path: baseImage.bundleURL.path,
+            system: baseImage.metadata.systemType.rawValue,
+            osVersion: baseImage.metadata.guestSystemVersion,
+            created: baseImage.metadata.creationDate,
+            source: baseImage.metadata.sourceName,
+            diskBytes: baseImage.metadata.disk.size,
+            allocatedBytes: baseImage.allocatedByteCount,
+            virtualMachines: library.virtualMachines(linkedTo: baseImage)
+                .map(\.name)
+                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        )
+    }
+
+    /// Both of these change what's on the virtual machine's disk, or copy it, which can't happen while something is using it.
+    private func requireStopped(_ vm: VBVirtualMachine, _ consequence: String) throws {
+        guard let controller = automation.controller(for: vm), controller.state.isActive else { return }
+        throw invalidState(vm, controller, consequence)
+    }
+
+    private func baseImageOperation<T>(_ work: () async throws -> T) async throws -> T {
+        do {
+            return try await work()
+        } catch let error as BaseImageError {
+            throw ControlError(error)
+        }
+    }
+
+    private func createBaseImage(from vm: VBVirtualMachine, named name: String?, report: Report) async throws -> ControlBaseImage {
+        try requireBaseImageSupport()
+        try requireStopped(vm, "and it has to be shut down before a base image can be created from it")
+
+        if let issue = library.baseImageCreationIssue(for: vm) {
+            throw ControlError(.invalidState, issue)
+        }
+
+        await report("Creating a base image from \(vm.name.wrappedInSmartQuotes)…")
+
+        let baseImage = try await baseImageOperation {
+            try await library.createBaseImage(from: vm, named: name ?? vm.name)
+        }
+
+        return described(baseImage)
+    }
+
+    private func createMachine(named name: String, from reference: String, start: Bool, timeout: Double?, report: Report) async throws -> ControlPayload {
+        try requireBaseImageSupport()
+        let baseImage = try baseImage(reference)
+
+        let vm = try await baseImageOperation {
+            try await library.createVirtualMachine(from: baseImage, named: name)
+        }
+
+        guard start else { return .machine(detail(for: vm)) }
+
+        return try await self.start(vm, options: ControlStartOptions(), timeout: timeout, report: report)
+    }
+
+    private func reset(_ vm: VBVirtualMachine) async throws -> ControlPayload {
+        let name = vm.name.wrappedInSmartQuotes
+
+        guard let baseImageName = baseImageName(of: vm) else {
+            throw ControlError(.invalidState, "\(name) wasn't created from a base image, so there's nothing to reset it to.")
+        }
+
+        try requireStopped(vm, "and it has to be shut down before it can be reset")
+
+        try await baseImageOperation {
+            try await library.resetToBaseImage(vm)
+        }
+
+        return .message("Reset \(name) to the base image \(baseImageName.wrappedInSmartQuotes).")
+    }
 }
 
 // MARK: - Descriptions
+
+private extension ControlError {
+    /// What went wrong with a base image, as the code that scripts tell failures apart by.
+    init(_ error: BaseImageError) {
+        let code: Code = switch error {
+        case .requiresNewerSystem: .unsupported
+        case .baseImageNotFound: .notFound
+        case .notEligible, .inUse, .notLinked: .invalidState
+        case .diskImageMissing, .baseImageChanged, .createdByNewerVersion, .overlayMissing, .nameInUse: .failure
+        }
+        self.init(code, error.localizedDescription)
+    }
+}
 
 private extension ControlMachine {
     var isActive: Bool {

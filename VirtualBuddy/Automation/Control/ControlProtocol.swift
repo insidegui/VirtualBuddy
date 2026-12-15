@@ -58,6 +58,11 @@ enum ControlCommand: Codable, Sendable {
 
     case usbList(vm: String)
     case usbSetAttached(vm: String, device: String, attached: Bool)
+
+    case baseList
+    case baseCreate(vm: String, name: String?)
+    case create(name: String, base: String, start: Bool)
+    case reset(vm: String)
 }
 
 struct ControlStartOptions: Codable, Sendable {
@@ -144,6 +149,8 @@ enum ControlPayload: Codable, Sendable {
     case shares([ControlShare])
     case network(ControlNetwork)
     case usb([ControlUSBDevice])
+    case baseImages([ControlBaseImage])
+    case baseImage(ControlBaseImage)
 }
 
 struct ControlMachine: Codable, Sendable {
@@ -157,6 +164,8 @@ struct ControlMachine: Codable, Sendable {
     /// `nil` when the guest can't run the guest app.
     var guest: String?
     var osVersion: String?
+    /// The base image that the virtual machine was created from, for the ones that were.
+    var baseImage: String?
 }
 
 struct ControlMachineDetail: Codable, Sendable {
@@ -270,6 +279,23 @@ struct ControlUSBDevice: Codable, Sendable {
     var error: String?
 }
 
+struct ControlBaseImage: Codable, Sendable {
+    var name: String
+    var uuid: UUID
+    var path: String
+    var system: String
+    var osVersion: String?
+    var created: Date
+    /// The name of the virtual machine that the base image was created from.
+    var source: String
+    /// The capacity of the disk that every virtual machine created from the base image starts out with.
+    var diskBytes: UInt64
+    /// What the base image takes up on this Mac, which the virtual machines created from it share.
+    var allocatedBytes: UInt64?
+    /// The virtual machines in the library that were created from the base image.
+    var virtualMachines: [String]
+}
+
 // MARK: - Tunnel Endpoints
 
 /// One end of a service tunnel as it's written on the command line: `host:8080`, `guest:tcp6:8080` or `host:/tmp/service.sock`.
@@ -357,18 +383,7 @@ enum VMReference {
         uuid: (Machine) -> UUID,
         path: (Machine) -> String
     ) throws -> Machine {
-        let matches: [Machine]
-        if reference.contains("/") {
-            let target = URL(fileURLWithPath: reference).standardizedFileURL.resolvingSymlinksInPath().path
-            matches = machines.filter { URL(fileURLWithPath: path($0)).standardizedFileURL.resolvingSymlinksInPath().path == target }
-        } else {
-            let named = machines.filter { name($0).caseInsensitiveCompare(reference) == .orderedSame }
-            if named.isEmpty, let identifier = UUID(uuidString: reference) {
-                matches = machines.filter { uuid($0) == identifier }
-            } else {
-                matches = named
-            }
-        }
+        let matches = matches(for: reference, in: machines, name: name, uuid: uuid, path: path)
 
         guard let match = matches.first else {
             throw ControlError(.notFound, "There's no virtual machine matching \"\(reference)\" in the library. Run `vbctl list` to see the ones there are.")
@@ -380,10 +395,54 @@ enum VMReference {
         return match
     }
 
+    /// Everything the argument could refer to. Anything with a slash is a path, and an identifier is only tried when nothing has it for a name.
+    fileprivate static func matches<Item>(
+        for reference: String,
+        in items: [Item],
+        name: (Item) -> String,
+        uuid: (Item) -> UUID,
+        path: (Item) -> String
+    ) -> [Item] {
+        if reference.contains("/") {
+            let target = URL(fileURLWithPath: reference).standardizedFileURL.resolvingSymlinksInPath().path
+            return items.filter { URL(fileURLWithPath: path($0)).standardizedFileURL.resolvingSymlinksInPath().path == target }
+        }
+
+        let named = items.filter { name($0).caseInsensitiveCompare(reference) == .orderedSame }
+        if named.isEmpty, let identifier = UUID(uuidString: reference) {
+            return items.filter { uuid($0) == identifier }
+        }
+        return named
+    }
+
     /// What the tool sends for an argument: paths are made absolute, because the app runs in a different folder.
     static func normalized(_ argument: String, relativeTo directory: String = FileManager.default.currentDirectoryPath) -> String {
         guard argument.contains("/") else { return argument }
         let expanded = (argument as NSString).expandingTildeInPath
         return URL(fileURLWithPath: expanded, relativeTo: URL(fileURLWithPath: directory, isDirectory: true)).standardizedFileURL.path
+    }
+}
+
+// MARK: - Base Image References
+
+/// Finds the base image a command-line argument refers to, the same way a virtual machine is found.
+enum BaseImageReference {
+    static func resolve<Image>(
+        _ reference: String,
+        in images: [Image],
+        name: (Image) -> String,
+        uuid: (Image) -> UUID,
+        path: (Image) -> String
+    ) throws -> Image {
+        let matches = VMReference.matches(for: reference, in: images, name: name, uuid: uuid, path: path)
+
+        guard let match = matches.first else {
+            throw ControlError(.notFound, "There's no base image matching \"\(reference)\" in the library. Run `vbctl base list` to see the ones there are.")
+        }
+        guard matches.count == 1 else {
+            let candidates = matches.map(path).sorted().joined(separator: "\n  ")
+            throw ControlError(.ambiguous, "More than one base image matches \"\(reference)\". Use the path of the one you mean:\n  \(candidates)")
+        }
+        return match
     }
 }

@@ -104,6 +104,32 @@ struct ControlProtocolTests {
         #expect(try resolve(ubuntu.uuid.uuidString, in: machines + [named]) == named)
     }
 
+    @Test func baseImagesAreFoundTheSameWayAsVirtualMachines() throws {
+        let clean = Machine(name: "Sequoia Clean", path: "/Library/VMs/Sequoia Clean.vbbase")
+        let xcode = Machine(name: "Sequoia Xcode", path: "/Library/VMs/Sequoia Xcode.vbbase")
+        let images = [clean, xcode]
+
+        func resolve(_ reference: String, in images: [Machine]) throws -> Machine {
+            try BaseImageReference.resolve(reference, in: images, name: \.name, uuid: \.uuid, path: \.path)
+        }
+
+        #expect(try resolve("sequoia clean", in: images) == clean)
+        #expect(try resolve(xcode.uuid.uuidString, in: images) == xcode)
+        #expect(try resolve("/Library/VMs/Sequoia Xcode.vbbase", in: images) == xcode)
+
+        // The message is what tells the user which list to look at.
+        do {
+            _ = try resolve("Tahoe", in: images)
+            Issue.record("A name that no base image has doesn't refer to one" as Comment)
+        } catch let error as ControlError {
+            #expect(error.code == .notFound)
+            #expect(error.message.contains("base image") && error.message.contains("vbctl base list"))
+        }
+
+        let copy = Machine(name: "Copy", uuid: clean.uuid, path: "/Library/VMs/Copy.vbbase")
+        #expect(code(of: { try resolve(clean.uuid.uuidString, in: images + [copy]) }) == .ambiguous)
+    }
+
     @Test func pathsAreSentToTheAppInFull() {
         #expect(VMReference.normalized("Sequoia", relativeTo: "/Users/me") == "Sequoia")
         #expect(VMReference.normalized("./Sequoia.vbvm", relativeTo: "/Users/me/VMs") == "/Users/me/VMs/Sequoia.vbvm")
@@ -144,6 +170,70 @@ struct ControlProtocolTests {
             return
         }
         #expect(error == ControlError(.reviewRequired, "Needs review."))
+    }
+
+    @Test func baseImageCommandsSurviveTheTripOverTheSocket() throws {
+        func roundTrip(_ command: ControlCommand) throws -> ControlCommand {
+            try JSONDecoder().decode(ControlRequest.self, from: JSONEncoder().encode(ControlRequest(command: command))).command
+        }
+
+        guard case .baseList = try roundTrip(.baseList),
+              case .baseCreate("Sequoia", nil) = try roundTrip(.baseCreate(vm: "Sequoia", name: nil)),
+              case .baseCreate("Sequoia", "Clean") = try roundTrip(.baseCreate(vm: "Sequoia", name: "Clean")),
+              case .create("Runner", "Clean", true) = try roundTrip(.create(name: "Runner", base: "Clean", start: true)),
+              case .reset("Runner") = try roundTrip(.reset(vm: "Runner"))
+        else {
+            Issue.record("A command changed on the way" as Comment)
+            return
+        }
+    }
+
+    @Test func baseImagesAreListedWithWhatTheyTakeUpAndWhoUsesThem() throws {
+        let baseImage = ControlBaseImage(
+            name: "Sequoia Clean",
+            uuid: UUID(),
+            path: "/Library/VMs/Sequoia Clean.vbbase",
+            system: "mac",
+            osVersion: "15.5",
+            created: Date(timeIntervalSince1970: 0),
+            source: "Sequoia",
+            diskBytes: 64 << 30,
+            allocatedBytes: 21 << 30,
+            virtualMachines: ["Runner 1", "Runner 2"]
+        )
+
+        #expect(ControlOutput.text(.baseImages([])) == "No base images.")
+
+        // Sizes are in the units the app shows disks in, where this is the 64 GB that a boot disk has by default.
+        let disk = ByteCountFormatter.string(fromByteCount: 64 << 30, countStyle: .binary)
+        let allocated = ByteCountFormatter.string(fromByteCount: 21 << 30, countStyle: .binary)
+        #expect(disk.hasPrefix("64"))
+
+        #expect(ControlOutput.text(.baseImages([baseImage])) == ControlOutput.table(
+            ["NAME", "SYSTEM", "DISK", "ON THIS MAC", "VIRTUAL MACHINES"],
+            [["Sequoia Clean", "macOS 15.5", disk, allocated, "2"]]
+        ))
+
+        let detail = ControlOutput.text(.baseImage(baseImage))
+        #expect(detail.contains("Virtual machines: Runner 1, Runner 2"))
+        #expect(detail.contains("\(disk), \(allocated) on this Mac"))
+        #expect(detail.contains("from Sequoia"))
+
+        let json = try ControlOutput.json(.baseImage(baseImage))
+        #expect(json.contains("\"diskBytes\" : \(64 << 30)"))
+        #expect(json.contains("\"virtualMachines\" : ["))
+
+        // A virtual machine that wasn't created from a base image reads the same as before there were any.
+        let machine = ControlMachine(name: "Sequoia", uuid: UUID(), path: "/Library/VMs/Sequoia.vbvm", system: "mac", state: "stopped")
+        let detailOf: (ControlMachine) -> String = {
+            ControlOutput.text(.machine(ControlMachineDetail(machine: $0, tunnelCount: 0, pendingTunnelCount: 0)))
+        }
+        #expect(!detailOf(machine).contains("Base image"))
+        #expect(!(try ControlOutput.json(.machines([machine]))).contains("baseImage"))
+
+        var linked = machine
+        linked.baseImage = "Sequoia Clean"
+        #expect(detailOf(linked).contains("Base image: Sequoia Clean"))
     }
 
     @Test func outputKeepsColumnsAlignedWithoutTrailingSpaces() {

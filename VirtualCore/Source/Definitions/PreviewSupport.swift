@@ -26,6 +26,25 @@ public extension VBVirtualMachine {
     static let previewLinuxNoArtwork = VBVirtualMachine.previewMachine(named: "PreviewLinuxNoArtwork")
 }
 
+public extension VBBaseImage {
+    static func previewBaseImage(named name: String, sourceName: String = "macOS Development", systemVersion: String? = "27.2") -> VBBaseImage {
+        VBBaseImage(
+            bundleURL: URL(fileURLWithPath: "/Users/johndoe/Library/Application Support/VirtualBuddy/\(name).\(bundleExtension)"),
+            metadata: Metadata(
+                uuid: UUID(),
+                creationDate: Date(timeIntervalSinceReferenceDate: 800_000_000),
+                sourceName: sourceName,
+                systemType: .mac,
+                guestSystemVersion: systemVersion,
+                guestSystemBuild: nil,
+                disk: Disk(fileName: "Disk.asif", format: .asif, size: 64 * .storageGigabyte)
+            )
+        )
+    }
+
+    static let preview = previewBaseImage(named: "macOS 27 Clean")
+}
+
 extension Bundle {
     func requiredPreviewDirectoryURL(named name: String) -> URL {
         guard let url = Bundle.virtualCore.resourceURL?.appending(path: name, directoryHint: .isDirectory) else {

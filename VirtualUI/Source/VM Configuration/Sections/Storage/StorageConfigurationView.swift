@@ -180,7 +180,7 @@ struct StorageDeviceListItem: View {
             }
             .help("Device settings")
             .buttonStyle(.plain)
-            .disabled(device.isBootVolume && !device.canBeResized)
+            .disabled(device.isBootVolume && !device.canBeResized && device.linkedImage == nil)
         }
         .padding(.leading, 6)
         .opacity(device.isEnabled ? 1 : 0.8)

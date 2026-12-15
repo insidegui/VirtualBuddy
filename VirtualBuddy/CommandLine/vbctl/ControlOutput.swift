@@ -21,6 +21,8 @@ enum ControlOutput {
         case .shares(let value): try encoder.encode(value)
         case .network(let value): try encoder.encode(value)
         case .usb(let value): try encoder.encode(value)
+        case .baseImages(let value): try encoder.encode(value)
+        case .baseImage(let value): try encoder.encode(value)
         }
 
         return String(decoding: data, as: UTF8.self)
@@ -105,12 +107,51 @@ enum ControlOutput {
             return table(["ID", "NAME", "VENDOR:PRODUCT", "STATE"], devices.map {
                 [$0.id, $0.name, "\($0.vendorID):\($0.productID)", $0.error ?? ($0.attached ? "attached" : "-")]
             })
+        case .baseImages(let baseImages):
+            guard !baseImages.isEmpty else { return "No base images." }
+            return table(["NAME", "SYSTEM", "DISK", "ON THIS MAC", "VIRTUAL MACHINES"], baseImages.map {
+                [
+                    $0.name,
+                    systemDescription($0.system, version: $0.osVersion),
+                    byteCount($0.diskBytes),
+                    $0.allocatedBytes.map(byteCount) ?? "-",
+                    "\($0.virtualMachines.count)"
+                ]
+            })
+        case .baseImage(let baseImage):
+            return text(baseImage)
         }
     }
 
     private static func systemDescription(_ machine: ControlMachine) -> String {
-        let system = machine.system == "mac" ? "macOS" : "Linux"
-        return machine.osVersion.map { "\(system) \($0)" } ?? system
+        systemDescription(machine.system, version: machine.osVersion)
+    }
+
+    private static func systemDescription(_ system: String, version: String?) -> String {
+        let system = system == "mac" ? "macOS" : "Linux"
+        return version.map { "\(system) \($0)" } ?? system
+    }
+
+    /// The same units that the app shows the size of a disk in.
+    private static func byteCount(_ bytes: UInt64) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .binary)
+    }
+
+    private static func text(_ baseImage: ControlBaseImage) -> String {
+        var rows: [(String, String)] = [
+            ("Name", baseImage.name),
+            ("System", systemDescription(baseImage.system, version: baseImage.osVersion)),
+            ("Created", "\(baseImage.created.formatted(date: .abbreviated, time: .shortened)) from \(baseImage.source)"),
+            ("Disk", baseImage.allocatedBytes.map { "\(byteCount(baseImage.diskBytes)), \(byteCount($0)) on this Mac" } ?? byteCount(baseImage.diskBytes))
+        ]
+        if !baseImage.virtualMachines.isEmpty {
+            rows.append(("Virtual machines", baseImage.virtualMachines.joined(separator: ", ")))
+        }
+        rows += [
+            ("UUID", baseImage.uuid.uuidString),
+            ("Path", baseImage.path)
+        ]
+        return fields(rows)
     }
 
     private static func text(_ detail: ControlMachineDetail) -> String {
@@ -123,6 +164,7 @@ enum ControlOutput {
             ("UUID", machine.uuid.uuidString),
             ("Path", machine.path)
         ]
+        if let baseImage = machine.baseImage { rows.append(("Base image", baseImage)) }
         if let display = detail.display { rows.append(("Display", text(display))) }
         if let appearance = detail.appearance { rows.append(("Appearance", text(.appearance(appearance)))) }
         if detail.tunnelCount > 0 || detail.pendingTunnelCount > 0 {

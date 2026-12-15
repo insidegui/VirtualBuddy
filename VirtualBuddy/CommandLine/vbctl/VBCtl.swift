@@ -22,6 +22,7 @@ struct VBCtl: AsyncParsableCommand {
             List.self, Status.self, Library.self,
             Open.self, Start.self, Stop.self, Pause.self, Resume.self, Save.self,
             Guest.self, Tunnel.self, Display.self, Share.self, Network.self, USB.self,
+            Base.self, Create.self, Reset.self,
         ]
     )
 }
@@ -581,5 +582,91 @@ extension VBCtl {
         @OptionGroup var options: ControlOptions
 
         func run() async throws { try await options.run(.usbSetAttached(vm: machine.reference, device: device.device, attached: false)) }
+    }
+}
+
+// MARK: - Base Images
+
+extension VBCtl {
+    struct Base: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Manage base images, which virtual machines are created from without copying their disk.",
+            discussion: """
+            A base image is a sealed copy of a virtual machine's disk. Every virtual machine created from it shares that \
+            disk and only stores what it changes, so creating one is immediate and takes up little space.
+
+            Creating base images, and virtual machines from them, requires macOS 27 or later.
+            """,
+            subcommands: [BaseList.self, BaseCreate.self]
+        )
+    }
+
+    struct BaseList: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(commandName: "list", abstract: "List the base images in the library.", aliases: ["ls"])
+
+        @OptionGroup var options: ControlOptions
+
+        func run() async throws { try await options.run(.baseList) }
+    }
+
+    struct BaseCreate: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "create",
+            abstract: "Create a base image from a virtual machine.",
+            discussion: """
+            The virtual machine has to be a macOS guest that's shut down, without a saved state. It's left as it is.
+
+            Every virtual machine created from the base image starts out with the same accounts, apps and settings, \
+            so sign out of iCloud and other services in the guest before creating it.
+            """
+        )
+
+        @OptionGroup var machine: MachineArgument
+
+        @Option(name: .long, help: "The name of the base image. The virtual machine's name is used when left out.")
+        var name: String?
+
+        @OptionGroup var options: ControlOptions
+
+        func run() async throws { try await options.run(.baseCreate(vm: machine.reference, name: name)) }
+    }
+
+    struct Create: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Create a virtual machine from a base image.",
+            discussion: """
+            The new virtual machine has its own identity and shares the disk of the base image, storing only what it changes.
+
+            vbctl create "CI Runner" --base Sequoia --start creates a virtual machine and starts it.
+            """
+        )
+
+        @Argument(help: ArgumentHelp("The name of the new virtual machine.", valueName: "name"))
+        var name: String
+
+        @Option(name: .long, help: ArgumentHelp("The base image's name, UUID or bundle path.", valueName: "base"))
+        var base: String
+
+        @Flag(name: .long, help: "Start the virtual machine once it's created.")
+        var start = false
+
+        @OptionGroup var options: ControlOptions
+
+        func run() async throws { try await options.run(.create(name: name, base: VMReference.normalized(base), start: start)) }
+    }
+
+    struct Reset: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Reset a virtual machine to the base image it was created from.",
+            discussion: """
+            Deletes everything the virtual machine has changed since it was created, including its saved state. \
+            This can't be undone. The virtual machine has to be shut down.
+            """
+        )
+
+        @OptionGroup var machine: MachineArgument
+        @OptionGroup var options: ControlOptions
+
+        func run() async throws { try await options.run(.reset(vm: machine.reference)) }
     }
 }

@@ -19,7 +19,7 @@ import SystemConfiguration
  the `@DecodableDefault` property wrapper can be used.
  */
 
-public enum VBGuestType: String, Identifiable, Codable, CaseIterable, ProvidesEmptyPlaceholder {
+public enum VBGuestType: String, Identifiable, Codable, CaseIterable, ProvidesEmptyPlaceholder, Sendable {
     public var id: RawValue { rawValue }
     
     case mac
@@ -91,7 +91,7 @@ public struct VBManagedDiskImage: Identifiable, Hashable, Codable {
     public static let minimumExtraDiskImageSize: UInt64 = 1 * .storageGigabyte
     public static let maximumExtraDiskImageSize: UInt64 = 512 * .storageGigabyte
     
-    public enum Format: Int, Codable {
+    public enum Format: Int, Codable, Sendable {
         case raw
         case dmg
         case sparse
@@ -171,6 +171,46 @@ public struct VBManagedDiskImage: Identifiable, Hashable, Codable {
     }
 }
 
+/// Identifies the base image that a linked disk image depends on.
+/// **Read the note at the top of this file before modifying this**
+public struct VBBaseImageReference: Hashable, Codable, Sendable {
+    public init(id: UUID, name: String, lastKnownURL: URL? = nil) {
+        self.id = id
+        self.name = name
+        self.lastKnownURL = lastKnownURL
+    }
+
+    /// The identifier of the base image, which stays the same when the base image is renamed or moved.
+    public var id: UUID
+    /// The name the base image had when the link was made, used to describe the base image when it can't be found.
+    public var name: String
+    /// Where the base image was when the link was made, used to find base images that are stored outside of the library.
+    public var lastKnownURL: URL?
+}
+
+/// Configures a disk image made of a layer in the virtual machine's bundle on top of a base image shared with other virtual machines.
+/// **Read the note at the top of this file before modifying this**
+public struct VBLinkedDiskImage: Hashable, Codable {
+    public init(overlay: VBManagedDiskImage, base: VBBaseImageReference) {
+        self.overlay = overlay
+        self.base = base
+    }
+
+    /// The layer that stores everything the virtual machine writes. It's the only part of the disk that belongs to the virtual machine.
+    public var overlay: VBManagedDiskImage
+    /// The base image underneath the overlay, which is never written to.
+    public var base: VBBaseImageReference
+
+    /// The overlay for the boot disk of a virtual machine created from a base image.
+    public static func bootImage(base: VBBaseImageReference, size: UInt64) -> VBLinkedDiskImage {
+        var overlay = VBManagedDiskImage.managedBootImage
+        overlay.size = size
+        overlay.format = .asif
+
+        return VBLinkedDiskImage(overlay: overlay, base: base)
+    }
+}
+
 /// Configures a storage device.
 /// **Read the note at the top of this file before modifying this**
 public struct VBStorageDevice: Identifiable, Hashable, Codable {
@@ -183,14 +223,19 @@ public struct VBStorageDevice: Identifiable, Hashable, Codable {
         self.backing = backing
     }
     
-    /// The underlying storage for the device, which currently can be either a custom disk image,
-    /// or a disk image managed by VirtualBuddy.
+    /// The underlying storage for the device, which can be a disk image managed by VirtualBuddy,
+    /// a custom disk image, or a disk image linked to a base image.
     public enum BackingStore: Hashable, Codable {
         /// Image created and managed by VirtualBuddy.
         case managedImage(VBManagedDiskImage)
         /// Arbitrary image provided by the user, file must exist on disk at the same location
         /// if the image is to be used again in the future.
         case customImage(URL)
+        /// Overlay created and managed by VirtualBuddy on top of a base image that's shared with other virtual machines.
+        ///
+        /// Versions of VirtualBuddy that don't know this case fail to decode the configuration and don't list the virtual machine.
+        /// That's on purpose: the overlay on its own is not a usable disk, so it must never be mistaken for a managed image.
+        case linkedImage(VBLinkedDiskImage)
     }
     
     public var id: String = UUID().uuidString
@@ -243,13 +288,28 @@ public struct VBStorageDevice: Identifiable, Hashable, Codable {
 
     public var displayName: String {
         guard !isBootVolume else { return "Boot" }
-        
+
         switch backing {
         case .customImage(let url):
             return url.deletingPathExtension().lastPathComponent
         case .managedImage(let image):
             return image.filename
+        case .linkedImage(let linked):
+            return linked.overlay.filename
         }
+    }
+
+    /// The linked disk image that backs this device, if it's linked to a base image.
+    public var linkedImage: VBLinkedDiskImage? {
+        guard case .linkedImage(let linked) = backing else { return nil }
+        return linked
+    }
+}
+
+public extension VBMacConfiguration {
+    /// The base images that the storage devices of the virtual machine are linked to.
+    var baseImageReferences: [VBBaseImageReference] {
+        hardware.storageDevices.compactMap { $0.linkedImage?.base }
     }
 }
 
@@ -1071,7 +1131,18 @@ public extension VBMacConfiguration {
         }
 
         /// Currently only the boot volume configuration is duplicated.
-        copy.hardware.storageDevices = hardware.storageDevices.filter { $0.isBootVolume }
+        /// A boot disk that's linked to a base image belongs to its virtual machine alone,
+        /// so a configuration copied from it gets a regular boot disk of the same size.
+        copy.hardware.storageDevices = hardware.storageDevices.filter { $0.isBootVolume }.map { device in
+            guard let linked = device.linkedImage else { return device }
+
+            var image = VBManagedDiskImage.managedBootImage
+            image.size = linked.overlay.size
+
+            var device = device
+            device.backing = .managedImage(image)
+            return device
+        }
 
         return copy
     }

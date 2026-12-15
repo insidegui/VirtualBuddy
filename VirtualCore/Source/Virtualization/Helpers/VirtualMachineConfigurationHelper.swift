@@ -55,7 +55,8 @@ extension VirtualMachineConfigurationHelper {
             let bootDevice = try storageDeviceContainer.bootDevice
             let bootDiskImage = try storageDeviceContainer.bootDiskImage
             
-            if !bootDevice.diskImageExists(for: storageDeviceContainer) {
+            /// The overlay of a disk image that's linked to a base image is created along with its attachment.
+            if bootDevice.linkedImage == nil, !bootDevice.diskImageExists(for: storageDeviceContainer) {
                 guard storageDeviceContainer.allowDiskImageCreation else {
                     throw Failure("Boot disk image does not exist.")
                 }
@@ -64,8 +65,7 @@ extension VirtualMachineConfigurationHelper {
                 try await DiskImageGenerator.generateImage(with: settings)
             }
 
-            let bootURL = storageDeviceContainer.diskImageURL(for: bootDiskImage)
-            let diskImageAttachment = try createVZDiskImageStorageDeviceAttachment(url: bootURL, readOnly: false, guestType: vm.configuration.systemType)
+            let diskImageAttachment = try storageDeviceContainer.makeAttachment(for: bootDevice, readOnly: false, guestType: vm.configuration.systemType)
 
             let disk = VZVirtioBlockDeviceConfiguration(attachment: diskImageAttachment)
 
@@ -106,13 +106,37 @@ extension VBStorageDeviceContainer {
         for device in storageDevices {
             guard device.isEnabled, !device.isBootVolume else { continue }
 
-            let url = diskImageURL(for: device)
-            let attachment = try createVZDiskImageStorageDeviceAttachment(url: url, readOnly: device.isReadOnly, guestType: guestType)
+            let attachment = try makeAttachment(for: device, readOnly: device.isReadOnly, guestType: guestType)
 
             output.append(VZVirtioBlockDeviceConfiguration(attachment: attachment))
         }
 
         return output
+    }
+
+    /// Creates the attachment that gives a virtual machine access to the disk image of a storage device.
+    ///
+    /// - Parameter baseImages: Where to find the base image of a disk image that's linked to one.
+    func makeAttachment(for device: VBStorageDevice, readOnly: Bool, guestType: VBGuestType, baseImages: VBBaseImageStore = .current) throws -> VZDiskImageStorageDeviceAttachment {
+        switch device.backing {
+        case .managedImage, .customImage:
+            return try createVZDiskImageStorageDeviceAttachment(url: diskImageURL(for: device), readOnly: readOnly, guestType: guestType)
+        case .linkedImage(let linked):
+            guard #available(macOS 27.0, *) else { throw BaseImageError.requiresNewerSystem }
+
+            let baseImage = try baseImages.resolve(linked.base)
+            try baseImage.verifyDiskImage()
+
+            let stack = LinkedDiskImageStack(
+                baseImageName: baseImage.name,
+                baseImageURL: baseImage.diskImageURL,
+                overlayURL: diskImageURL(for: linked.overlay),
+                allowsOverlayCreation: allowDiskImageCreation
+            )
+
+            /// The same modes that every other disk image is attached with, see ``createVZDiskImageStorageDeviceAttachment(url:readOnly:guestType:)``.
+            return try stack.makeAttachment(readOnly: readOnly, cachingMode: .cached, synchronizationMode: .fsync)
+        }
     }
 }
 

@@ -65,11 +65,18 @@ public final class VMLibraryController: ObservableObject {
     /// Those virtual machines can't be told apart by anything that finds a virtual machine by its identifier.
     @Published public private(set) var conflictingMachineIdentifiers = Set<UUID>()
 
-    /// Virtual machines that are currently being duplicated.
-    @Published public private(set) var duplicatingMachineIdentifiers = Set<VBVirtualMachine.ID>()
+    /// The base images in the library, which virtual machines can be created from without copying their disk.
+    @Published public internal(set) var baseImages: [VBBaseImage] = []
 
-    /// The most recent virtual machine that was created by duplicating another one, so that it can be brought into view.
-    @Published public private(set) var recentlyDuplicatedMachineIdentifier: VBVirtualMachine.ID?
+    /// Virtual machines that are currently being duplicated, or having a base image created from them.
+    @Published public internal(set) var duplicatingMachineIdentifiers = Set<VBVirtualMachine.ID>()
+
+    /// Virtual machines that are having a base image created from them. They're also in ``duplicatingMachineIdentifiers``,
+    /// which is what keeps them from being used in the meantime; this tells what they're waiting for.
+    @Published public internal(set) var baseImageSourceMachineIdentifiers = Set<VBVirtualMachine.ID>()
+
+    /// The most recent virtual machine that was created by duplicating another one or from a base image, so that it can be brought into view.
+    @Published public internal(set) var recentlyDuplicatedMachineIdentifier: VBVirtualMachine.ID?
 
     /// Identifiers for all VMs that are currently in a "booted" state (starting, booted, or paused).
     @Published public private(set) var bootedMachineIdentifiers = Set<VBVirtualMachine.ID>()
@@ -97,6 +104,7 @@ public final class VMLibraryController: ObservableObject {
 
     private static let observedFileExtensions: Set<String> = [
         VBVirtualMachine.bundleExtension,
+        VBBaseImage.bundleExtension,
         "plist",
         "heic"
     ]
@@ -194,6 +202,9 @@ public final class VMLibraryController: ObservableObject {
         let path = libraryURL.path
 
         logger.debug("Loading machines from \(path.quoted)")
+
+        /// A library that can't be read has no base images either.
+        defer { reloadBaseImages() }
 
         if createLibrary, !libraryURL.isReadableDirectory {
             do {

@@ -25,6 +25,9 @@ struct StorageDeviceDetailView: View {
     
     private var canSave: Bool {
         guard !isLoading else { return false }
+
+        /// There's nothing to choose for a disk that's linked to a base image.
+        guard device.linkedImage == nil else { return true }
         
         if imageType == .managed {
             return device.managedImage != nil
@@ -208,6 +211,8 @@ struct StorageDeviceDetailView: View {
                 )
             case .customImage(let url):
                 customDiskImageURLView(with: url)
+            case .linkedImage(let linked):
+                LinkedDiskImageDetail(image: linked, overlayURL: viewModel.vm.diskImageURL(for: device))
             }
         }
     }
@@ -266,7 +271,7 @@ extension VBStorageDevice {
 extension Binding where Value == VBStorageDevice {
     var nameBinding: Binding<String> {
         switch wrappedValue.backing {
-        case .customImage:
+        case .customImage, .linkedImage:
             return .constant(wrappedValue.displayName)
         case .managedImage:
             return .init {
@@ -280,6 +285,49 @@ extension Binding where Value == VBStorageDevice {
     }
 }
 
+/// Describes a disk that's linked to a base image, which has nothing that can be edited.
+private struct LinkedDiskImageDetail: View {
+    var image: VBLinkedDiskImage
+    var overlayURL: URL
+
+    private static let formatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .binary
+        return formatter
+    }()
+
+    private var usedSpaceDescription: String {
+        let values = try? overlayURL.resourceValues(forKeys: [.totalFileAllocatedSizeKey])
+
+        return Self.formatter.string(fromByteCount: Int64(values?.totalFileAllocatedSize ?? 0))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PropertyControl("Base Image:", spacing: 8) {
+                Text(image.base.name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            PropertyControl("Capacity:", spacing: 8) {
+                Text(Self.formatter.string(fromByteCount: Int64(image.overlay.size)))
+            }
+
+            PropertyControl("Used by This Virtual Machine:", spacing: 8) {
+                Text(usedSpaceDescription)
+            }
+
+            Text("This disk shares its contents with the base image and only stores what this virtual machine changes.")
+                .font(.callout)
+                .foregroundColor(.secondary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top)
+    }
+}
+
 enum VBStorageImageUpdate {
     case name
     case size
@@ -287,6 +335,9 @@ enum VBStorageImageUpdate {
 
 extension VBStorageDevice {
     mutating func update(with image: VBManagedDiskImage, type: VBStorageImageUpdate) {
+        /// A disk that's linked to a base image must never turn into a regular one, which would leave it without its contents.
+        guard linkedImage == nil else { return }
+
         guard var managedImage else {
             backing = .managedImage(image)
             return
@@ -322,5 +373,18 @@ struct StorageDeviceDetailView_Previews: PreviewProvider {
         .frame(maxHeight: 400)
         .environmentObject(VMConfigurationViewModel(.preview))
     }
+}
+#endif
+
+#if DEBUG
+#Preview("Linked to Base Image") {
+    let image = VBLinkedDiskImage.bootImage(base: VBBaseImage.preview.reference, size: VBManagedDiskImage.defaultBootDiskImageSize)
+    let device = VBStorageDevice(isBootVolume: true, isEnabled: true, isReadOnly: false, isUSBMassStorageDevice: false, backing: .linkedImage(image))
+
+    _ConfigurationSectionPreview(ungrouped: true) { _ in
+        StorageDeviceDetailView(device: device, isNewDevice: false, onSave: { _ in })
+    }
+    .frame(maxHeight: 440)
+    .environmentObject(VMConfigurationViewModel(.preview))
 }
 #endif

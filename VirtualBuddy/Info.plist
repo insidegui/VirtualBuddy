@@ -106,6 +106,26 @@
 				<string>com.apple.package</string>
 			</array>
 			<key>UTTypeDescription</key>
+			<string>VirtualBuddy Base Image</string>
+			<key>UTTypeIcons</key>
+			<dict/>
+			<key>UTTypeIdentifier</key>
+			<string>codes.rambo.VirtualBuddy.BaseImage</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>vbbase</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.composite-content</string>
+				<string>com.apple.package</string>
+			</array>
+			<key>UTTypeDescription</key>
 			<string>VirtualBuddy Saved State</string>
 			<key>UTTypeIcons</key>
 			<dict/>

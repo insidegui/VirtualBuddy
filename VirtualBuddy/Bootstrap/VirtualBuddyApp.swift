@@ -71,6 +71,12 @@ struct VirtualBuddyApp: App {
                     openLibraryWindow()
                 }
                 .keyboardShortcut(KeyEquivalent("0"), modifiers: .command)
+
+                if VBBaseImage.isSupportedByHost {
+                    Button("Base Images") {
+                        BaseImagePrompts.openBaseImagesWindow(library: library)
+                    }
+                }
             }
         }
         .handlesExternalEvents(matching: ["*"])

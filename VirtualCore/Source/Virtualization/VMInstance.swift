@@ -618,11 +618,12 @@ public final class VMInstance: NSObject, ObservableObject {
         var resources = [SavedSessionCapturePlan.ResourceSource]()
 
         for device in model.configuration.hardware.storageDevices where device.isEnabled {
-            guard case .managedImage(let image) = device.backing else {
+            if case .customImage = device.backing {
                 throw SavedSessionError.notEligible(.externalDiskImage(device.displayName))
             }
 
-            let url = model.diskImageURL(for: image)
+            /// For a disk image that's linked to a base image this is its overlay, which holds everything that can change.
+            let url = model.diskImageURL(for: device)
 
             resources.append(.init(id: device.id, role: .disk, sourceURL: url, workingPath: url.lastPathComponent))
         }

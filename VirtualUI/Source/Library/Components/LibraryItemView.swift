@@ -97,6 +97,9 @@ struct LibraryItemView: View {
 
     private var isDuplicating: Bool { library.duplicatingMachineIdentifiers.contains(vm.id) }
 
+    /// A virtual machine that a base image is being created from is unavailable the same way as one that's being duplicated.
+    private var isCreatingBaseImage: Bool { library.baseImageSourceMachineIdentifiers.contains(vm.id) }
+
     /// Copying a virtual machine that's in use would copy a moving target, so it has to be saved or shut down first.
     private var canDuplicate: Bool { !library.isExecuting(vm) && !isDuplicating }
 
@@ -130,7 +133,7 @@ struct LibraryItemView: View {
                             Rectangle().fill(.ultraThinMaterial)
                             VStack(spacing: 8) {
                                 ProgressView()
-                                Text("Duplicating…").font(.caption)
+                                Text(isCreatingBaseImage ? "Creating Base Image…" : "Duplicating…").font(.caption)
                             }
                         }
                     }
@@ -242,6 +245,8 @@ struct LibraryItemView: View {
         }
         .disabled(isVMBooted || isDuplicating)
 
+        baseImageMenuItems
+
         #if DEBUG
         Button {
             NSWorkspace.shared.open(vm.metadataDirectoryURL)
@@ -268,6 +273,39 @@ struct LibraryItemView: View {
             Text("Move to Trash")
         }
         .disabled(isVMBooted || isDuplicating)
+    }
+
+    /// Base images take the place of copies for virtual machines that start out the same,
+    /// so what's offered here depends on which side of that the virtual machine is on.
+    @ViewBuilder
+    private var baseImageMenuItems: some View {
+        if VBBaseImage.isSupportedByHost {
+            if vm.baseImageReference != nil {
+                Divider()
+
+                Button {
+                    Task { await BaseImagePrompts.resetToBaseImage(vm, in: library) }
+                } label: {
+                    Text("Reset to Base Image…")
+                }
+                .disabled(library.isExecuting(vm) || isDuplicating)
+                .help(library.isExecuting(vm)
+                      ? "Shut down the virtual machine to reset it."
+                      : "Discard everything this virtual machine has changed since it was created from its base image.")
+            } else if vm.configuration.systemType == .mac {
+                let issue = library.baseImageCreationIssue(for: vm)
+
+                Divider()
+
+                Button {
+                    Task { await BaseImagePrompts.createBaseImage(from: vm, in: library) }
+                } label: {
+                    Text("Create Base Image…")
+                }
+                .disabled(isDuplicating || issue != nil)
+                .help(issue ?? "Create a base image that new virtual machines can share the disk of.")
+            }
+        }
     }
 
     private func resolveIdentifierConflict() {
