@@ -616,8 +616,7 @@ extension VBCtl {
             discussion: """
             The virtual machine has to be a macOS guest that's shut down, without a saved state. It's left as it is.
 
-            Every virtual machine created from the base image starts out with the same accounts, apps and settings, \
-            so sign out of iCloud and other services in the guest before creating it.
+            Every virtual machine created from the base image starts out with the same accounts, apps and settings.
             """
         )
 
