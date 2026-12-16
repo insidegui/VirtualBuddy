@@ -43,7 +43,7 @@ struct CreateBaseImageSheet: View {
                 )
                 BaseImageSheetPoint(
                     symbol: "person.crop.circle.badge.exclamationmark",
-                    text: "They all start out with the accounts, apps and settings this one has now. Sign out of iCloud and other services in the guest first."
+                    text: "They all start out with the accounts, apps and settings this one has now."
                 )
             }
         }
