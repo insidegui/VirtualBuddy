@@ -58,7 +58,7 @@ private struct AgentDebuggingSettings: View {
             } set: { enabled in
                 change { try await session.setDebugSetupEnabled(enabled) }
             })
-            SettingsCaption("Any process using MCP under your account can create personal Xcode schemes and run apps on virtual machines it can control.")
+            SettingsCaption("Any process using MCP can create personal Xcode schemes and run apps on virtual machines it can control.")
             if session.allowsDebugSetup {
                 Toggle("Allow all project folders", isOn: Binding {
                     session.allowsAllProjectFolders

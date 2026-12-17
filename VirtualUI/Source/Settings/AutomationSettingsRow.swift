@@ -33,6 +33,7 @@ struct AutomationSettingsRow: View {
 
             HStack {
                 Button("Manage Permissions…") { managing = true }
+                    .disabled(!session.isUnlocked)
                 if #available(macOS 15, *), session.isMCPAccessEnabled && !commandLineRestricted && !mcpRestricted {
                     Button(copied ? "Copied" : "Copy MCP Configuration") { copyConfiguration() }
                         .task(id: copied) {
@@ -44,7 +45,7 @@ struct AutomationSettingsRow: View {
             }
             .sheet(isPresented: $managing) { AutomationPermissions(session: session) }
 
-            SettingsCaption("vbctl uses these permissions for screen capture, screen waits, and input.")
+            SettingsCaption("vbctl uses these permissions for screen capture and input.")
         }
     }
 
