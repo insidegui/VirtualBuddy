@@ -149,7 +149,7 @@ public final class VMController: ObservableObject {
     public let id: VBVirtualMachine.ID
     private let name: String
 
-    private let library: VMLibraryController
+    public let library: VMLibraryController
 
     private lazy var logger = Logger(for: Self.self)
     

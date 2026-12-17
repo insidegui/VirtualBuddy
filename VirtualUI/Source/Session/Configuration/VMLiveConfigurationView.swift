@@ -57,6 +57,10 @@ struct VMLiveConfigurationView: View {
                     }
                 }
 
+                VMAutomationConfigurationSection(vm: controller.virtualMachineModel)
+                    .environmentObject(controller.library)
+                    .disabled(!controller.canEditLiveConfiguration)
+
                 if !controller.canEditLiveConfiguration {
                     Text("Settings are unavailable while the virtual machine is changing state.")
                         .font(.caption)

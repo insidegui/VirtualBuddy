@@ -108,6 +108,7 @@ extension SettingsScreen {
     static func preview(_ tab: SettingsTab? = nil, securitySession: SecuritySettingsSession? = nil) -> some View {
         SettingsScreen(previewTab: tab, enableAutomaticUpdates: .constant(true), deepLinkSentinel: .preview, securitySession: securitySession ?? .preview())
             .environmentObject(VBSettingsContainer.preview)
+            .environmentObject(VMLibraryController.preview)
     }
 }
 

@@ -8,6 +8,8 @@ VirtualBuddy can send keyboard and pointer events directly to a VM and take scre
 2. Enable **Allow MCP access** for MCP clients or [command-line access](CommandLine.md#turn-it-on) for ordinary scripts. These switches are independent. Leave command-line access off if you only need MCP.
 3. Click **VM Permissions…**. Choose an access level for each VM you want to use and review its sharing settings. New VMs start with access off.
 
+You can also change this permission under **Automation** in an individual VM’s settings. Right-click a VM in the library and choose **Configure…**, or choose **Guest → Virtual Machine Settings…** while it’s running. If Security settings are locked, authenticate just this change with Touch ID or your password. It takes effect immediately on this Mac, even if you cancel other configuration edits. The app-wide switches and any temporary pause stay in effect.
+
 | Permission | MCP | Ordinary command-line access |
 | --- | --- | --- |
 | Off | Hidden from discovery and unavailable to tools | No screenshots or input |

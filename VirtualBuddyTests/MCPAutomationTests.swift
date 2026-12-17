@@ -119,8 +119,70 @@ struct MCPAutomationTests {
         }
     }
 
+    @Test func vmSettingsAuthenticateOneChangeWithoutUnlockingSecurity() async throws {
+        try await withLibrary { server, service, vm, other in
+            let identity = try AutomationIdentity(vm)
+            let library = service.automation.library
+            let session = service.security
+            session.lock()
+            await #expect(throws: Failure.self) {
+                try await session.changeAutomationAccess(.control, for: identity, replacing: .view, in: library, authenticateIfLocked: false)
+            }
+            #expect(!service.permits(.init(command: .input(vm: vm.name, action: .key("return")))))
+            try await session.changeAutomationAccess(.control, for: identity, replacing: .view, in: library, authenticateIfLocked: true)
+            #expect(!session.isUnlocked)
+            #expect(!session.isCommandLineAccessEnabled)
+            #expect(!session.isMCPAccessEnabled)
+            #expect(session.permission(for: other) == .off)
+            #expect(throws: Failure.self) { try session.setMCPAccessEnabled(true) }
+            #expect(service.permits(.init(command: .input(vm: vm.name, action: .key("return")))))
+            let (reply, _) = try await server.handle(.init(vm: vm.uuid, action: .status))
+            guard case .status(let machine) = reply else { Issue.record("Expected status" as Comment); return }
+            #expect(machine.access == "control")
+
+            session.pauseAutomation(for: identity)
+            try await session.changeAutomationAccess(.view, for: identity, replacing: .control, in: library, authenticateIfLocked: true)
+            #expect(session.permission(for: vm) == .view)
+            #expect(session.isAutomationPaused(for: identity))
+            #expect(service.access(vm) == .off)
+            try await session.changeAutomationAccess(.off, for: identity, replacing: .view, in: library, authenticateIfLocked: true)
+            #expect(!session.hasGrants)
+        }
+    }
+
+    @Test func cancelledOrOutdatedPermissionChangesCannotGrantAccess() async throws {
+        try await withLibrary { _, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            let library = service.automation.library
+            let storage = SecuritySettingsStorage.inMemory()
+            let cancelled = SecuritySettingsSession(storage: storage) { _ in throw CancellationError() }
+            await #expect(throws: CancellationError.self) {
+                try await cancelled.changeAutomationAccess(.view, for: identity, replacing: .off, in: library, authenticateIfLocked: true)
+            }
+            #expect(!cancelled.hasGrants)
+
+            let settings = SecuritySettingsSession(storage: storage) { _ in }
+            try await settings.unlock()
+            try settings.setAccess(.view, for: identity)
+            let stale = SecuritySettingsSession(storage: storage) { _ in
+                // A user revokes the grant while the VM window is asking for authentication.
+                try settings.setAccess(.off, for: identity)
+            }
+            await #expect(throws: Failure.self) {
+                try await stale.changeAutomationAccess(.control, for: identity, replacing: .view, in: library, authenticateIfLocked: true)
+            }
+            #expect(stale.permission(for: vm) == .off)
+            #expect(settings.effectiveAccess(for: identity) == .off)
+        }
+    }
+
     @Test func duplicateIdentifierBlocksEvenTheApprovedOriginal() async throws {
         try await withLibrary(duplicate: true) { server, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            await #expect(throws: Failure.self) {
+                try await service.security.changeAutomationAccess(.control, for: identity, replacing: .view,
+                                                                  in: service.automation.library, authenticateIfLocked: true)
+            }
             #expect(!service.permits(.init(command: .screenshot(vm: vm.name))))
             #expect(try await self.denied(server, .init(vm: vm.uuid, action: .status)))
             let (reply, _) = try await server.handle(.init(action: .list))

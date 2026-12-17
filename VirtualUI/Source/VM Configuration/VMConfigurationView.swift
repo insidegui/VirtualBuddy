@@ -179,6 +179,12 @@ struct VMConfigurationView: View {
             /// This is required so that contents that have long text content won't cause the width to expand automatically.
             .frame(minWidth: 0, idealWidth: VMConfigurationSheet.minWidth)
             .disabled(viewModel.isLockedBySavedSession)
+
+            // Host permissions remain editable even when saved hardware is locked.
+            if viewModel.context == .postInstall {
+                VMAutomationConfigurationSection(vm: viewModel.vm)
+                    .frame(minWidth: 0, idealWidth: VMConfigurationSheet.minWidth)
+            }
         }
         .font(.system(size: 12))
         .environment(\.vmConfigurationContext, viewModel.context)

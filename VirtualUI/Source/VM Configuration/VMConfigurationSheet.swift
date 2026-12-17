@@ -173,6 +173,7 @@ struct VMConfigurationSheet_Previews: PreviewProvider {
                         .background(BlurHashFullBleedBackground(blurHash: .virtualBuddyBackground))
                 }
             }
+            .environmentObject(library)
             .environment(library.templatesController)
         }
     }

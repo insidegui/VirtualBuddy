@@ -6,7 +6,8 @@ import Observation
 ///
 /// Settings stay readable at all times. Granting access or changing policy requires proof of presence
 /// with Touch ID or the account password. A toolbar pause temporarily masks an existing grant.
-/// The proof lasts until ``lock()``, which the settings window
+/// VM settings can also authenticate one permission change without unlocking the rest of Settings.
+/// An explicit Settings unlock lasts until ``lock()``, which the settings window
 /// calls when it goes away.
 @MainActor @Observable
 public final class SecuritySettingsSession {
@@ -104,9 +105,36 @@ public final class SecuritySettingsSession {
         return grant.access
     }
 
+    /// Changing an individual VM from its own window must never unlock unrelated security settings.
+    /// Check the target and the permission again after the review and authentication prompts.
+    public func changeAutomationAccess(
+        _ access: VMAccess, for identity: AutomationIdentity, replacing previous: VMAccess,
+        in library: VMLibraryController, authenticateIfLocked: Bool
+    ) async throws {
+        if !isUnlocked {
+            guard authenticateIfLocked else { throw Failure("Unlock the security settings before changing them.") }
+            try await authenticate("change automation access for this virtual machine")
+        }
+        try Task.checkCancellation()
+        guard let vm = library.virtualMachines.first(where: { $0.uuid == identity.uuid }),
+              !library.hasIdentifierConflict(vm), try AutomationIdentity(vm) == identity else {
+            throw Failure("The virtual machine changed. Review it again.")
+        }
+        let current = try storage.automationGrants()
+        guard (current.grant(for: identity)?.access ?? .off) == previous else {
+            reload()
+            throw Failure("The automation permission changed. Review it again.")
+        }
+        try saveAccess(access, for: identity, in: current)
+    }
+
     public func setAccess(_ access: VMAccess, for identity: AutomationIdentity) throws {
         try requireUnlocked()
-        var current = try storage.automationGrants()
+        try saveAccess(access, for: identity, in: storage.automationGrants())
+    }
+
+    private func saveAccess(_ access: VMAccess, for identity: AutomationIdentity, in grants: AutomationGrants) throws {
+        var current = grants
         let previous = current.machines[identity.uuid]
         let legacyPause = current.grant(for: identity)?.suspended ?? false
         current.machines[identity.uuid] = access == .off ? nil : .init(identity: identity, access: access, suspended: legacyPause)
