@@ -28,7 +28,9 @@ enum ControlClient {
             while true {
                 switch try await connection.receive() {
                 case .event(let message): onEvent(message)
-                case .screenshot(let count): return .screenshot(try await connection.readScreenshot(byteCount: count))
+                case .screen(var screen, let count):
+                    if count != 0 { screen.png = try await connection.readScreenshot(byteCount: count) }
+                    return .screen(screen)
                 case .success(let payload): return payload
                 case .failure(let error): throw error
                 }

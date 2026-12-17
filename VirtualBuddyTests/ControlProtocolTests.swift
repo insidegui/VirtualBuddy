@@ -1,3 +1,4 @@
+import ArgumentParser
 import Foundation
 import Testing
 import VirtualWormhole
@@ -149,6 +150,56 @@ struct ControlProtocolTests {
         #expect(codes[8] == [.reviewRequired, .restrictedByOrganization])
         // 0 is success, 2 is taken by shells and 64 by the argument parser.
         #expect(Set(codes.keys).isDisjoint(with: [0, 2, 64]))
+    }
+
+    @Test func startupScreenWaitIsOptIn() throws {
+        let start = try VBCtl.Start.parse(["Sequoia"])
+        #expect(start.waitFor == .running)
+        let guest = try VBCtl.Start.parse(["Sequoia", "--wait-for-guest"])
+        #expect(guest.waitForGuest && guest.waitFor == .running)
+        let interactive = try VBCtl.Start.parse(["Sequoia", "--wait-for", "interactive", "--screenshot", "--json"])
+        #expect(interactive.waitFor == .interactive && interactive.screen.screenshot)
+        #expect(throws: Error.self) { try VBCtl.Start.parse(["Sequoia", "--wait-for", "display", "--dfu"]) }
+        #expect(throws: Error.self) { try VBCtl.Start.parse(["Sequoia", "--wait-for", "interactive", "--wait-for-guest"]) }
+        #expect(throws: Error.self) { try VBCtl.Start.parse(["Sequoia", "--screenshot", "--json"]) }
+    }
+
+    @Test func screenWaitArgumentsReachTheApp() throws {
+        let token = UUID()
+        func condition(_ arguments: [String]) throws -> AutomationRequest.ScreenCondition? {
+            let wait = try VBCtl.WaitForScreen.parse(["Sequoia"] + arguments)
+            let request = ControlRequest(command: wait.command, timeout: wait.options.timeout)
+            let decoded = try JSONDecoder().decode(ControlRequest.self, from: JSONEncoder().encode(request))
+            guard case .waitForScreen("Sequoia", let condition, false) = decoded.command else { return nil }
+            #expect(decoded.timeout == wait.options.timeout)
+            return condition
+        }
+        #expect(try condition([]) == .interactive)
+        #expect(try condition(["--condition", "stable"]) == .stable)
+        #expect(try condition(["--condition", "changed"]) == .changed(since: nil))
+        #expect(try condition(["--since", token.uuidString, "--timeout", "0.25"]) == .changed(since: token))
+        #expect(throws: Error.self) { try condition(["--condition", "stable", "--since", token.uuidString]) }
+        #expect(throws: Error.self) { try condition(["--since", "invalid"]) }
+        #expect(throws: Error.self) { try condition(["--timeout", "91"]) }
+        #expect(throws: Error.self) { try condition(["--timeout", "nan"]) }
+    }
+
+    @Test func screenOutputKeepsTheFingerprintWithoutRequiringAPNG() throws {
+        let token = UUID()
+        var screen = ControlScreen(width: 1280, height: 720, fingerprint: token, timedOut: false,
+                                   guestAppConnected: false, readiness: .interactive, readinessSource: .visual)
+        #expect(ControlOutput.text(.screen(screen)) == token.uuidString)
+        func jsonResult() throws -> ControlScreen {
+            let json = try ControlOutput.json(.screen(screen))
+            return try JSONDecoder().decode(ControlScreen.self, from: Data(json.utf8))
+        }
+        let metadata = try jsonResult()
+        #expect(metadata.fingerprint == token && metadata.png == nil)
+        #expect(metadata.readinessSource == .visual)
+        screen.timedOut = true
+        screen.png = Data([0x89, 0x50, 0x4E, 0x47])
+        let timeout = try jsonResult()
+        #expect(timeout.timedOut && timeout.png == screen.png)
     }
 
     @Test func requestsAndRepliesSurviveTheTripOverTheSocket() throws {

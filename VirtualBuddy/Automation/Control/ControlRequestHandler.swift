@@ -95,8 +95,12 @@ final class ControlRequestHandler {
             let target = try machine(reference)
             try await interaction.input(action, to: target, timeout: timeout)
             return .message("Sent input to \(target.name.wrappedInSmartQuotes).")
-        case .screenshot(let reference):
-            return .screenshot(try await interaction.capture(machine(reference)))
+        case .screenshot(let reference, let fingerprintOnly):
+            return .screen(try await interaction.commandLineScreen(machine(reference), condition: nil, timeout: 0,
+                                                                   includePNG: !fingerprintOnly))
+        case .waitForScreen(let reference, let condition, let screenshot):
+            return .screen(try await interaction.commandLineScreen(machine(reference), condition: condition,
+                                                                   timeout: ControlProtocol.screenTimeout(timeout), includePNG: screenshot))
 
         case .shareList(let vm):
             return .shares(shares(of: try machine(vm)))
@@ -240,6 +244,17 @@ final class ControlRequestHandler {
     // MARK: - Lifecycle
 
     private func start(_ vm: VBVirtualMachine, options: ControlStartOptions, timeout: Double?, report: Report) async throws -> ControlPayload {
+        if options.waitsForScreen {
+            guard !options.dfu, !options.waitForGuest else {
+                throw ControlError(.invalidState, "A screen wait can’t be combined with --dfu or --wait-for-guest.")
+            }
+            let seconds = try ControlProtocol.screenTimeout(timeout)
+            try interaction.requireScreenAccess(vm)
+            _ = try await automation.start(vm, options: options)
+            let condition: AutomationRequest.ScreenCondition? = options.waitFor == .interactive ? .interactive : nil
+            return .screen(try await interaction.commandLineScreen(vm, condition: condition, timeout: seconds, includePNG: options.screenshot))
+        }
+
         let controller = try await automation.start(vm, options: options)
         if options.waitForGuest {
             try await waitForGuest(in: controller, timeout: timeout, report: report)

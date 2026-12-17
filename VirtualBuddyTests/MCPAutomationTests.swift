@@ -77,6 +77,10 @@ struct MCPAutomationTests {
             let key = VMInput.key("return")
             let screenshot = ControlRequest(command: .screenshot(vm: vm.name))
             let input = ControlRequest(command: .input(vm: vm.name, action: key))
+            let wait = ControlRequest(command: .waitForScreen(vm: vm.name, condition: .stable, screenshot: false))
+            let start = ControlRequest(command: .start(vm: vm.name, options: .init(waitFor: .interactive)))
+            #expect(service.permits(wait))
+            #expect(service.permits(start))
             #expect(service.permits(screenshot))
             #expect(!service.permits(input))
             for action in [AutomationRequest.Action.start(waitFor: .interactive, timeout: 60), .shutdown, .pause, .resume, .input(key, geometry: nil)] {
@@ -90,6 +94,13 @@ struct MCPAutomationTests {
             service.security.pauseAutomation(for: identity)
             #expect(!service.permits(screenshot))
             #expect(!service.permits(input))
+            #expect(!service.permits(wait))
+            #expect(!service.permits(start))
+            #expect(service.permits(.init(command: .start(vm: vm.name, options: .init()))))
+            #expect(service.permits(.init(command: .start(vm: vm.name, options: .init(waitForGuest: true)))))
+            await #expect(throws: ControlError.self) {
+                try await service.commandLineScreen(vm, condition: .stable, timeout: 3, includePNG: false)
+            }
             #expect(try await self.denied(server, .init(vm: vm.uuid, action: .status)))
             #expect(try await self.denied(server, .init(vm: vm.uuid, action: .resume)))
             let (reply, _) = try await server.handle(.init(action: .list))
@@ -134,7 +145,7 @@ struct MCPAutomationTests {
             try service.security.setAccess(.control, for: identity)
             // The VM is stopped. Authorized requests are recorded even when the guest can't act.
             await #expect(throws: AutomationFailure.self) { try await server.handle(request) }
-            await #expect(throws: ControlError.self) { try await service.capture(vm) }
+            await #expect(throws: ControlError.self) { try await service.commandLineScreen(vm, condition: nil, timeout: 0, includePNG: true) }
             let history = service.security.recentAutomationRequests(for: identity)
             #expect(history.map(\.operation) == [.screenshot, .type, .status, .list])
             #expect(history.map(\.source) == [.commandLine, .mcp(clientName: "Test Client"), .mcp(clientName: nil), .mcp(clientName: "Test Client")])

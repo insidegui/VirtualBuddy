@@ -1,6 +1,6 @@
 # Virtual machine automation for scripts and MCP clients
 
-VirtualBuddy can send keyboard and pointer input to a virtual machine and capture its screen while it’s behind other windows. This works without Accessibility permission or VirtualBuddyGuest. The MCP server requires macOS 15 or later. Command-line screenshots require macOS 14.4 or later.
+VirtualBuddy can send keyboard and pointer input to a virtual machine and capture its screen while it’s behind other windows. This works without Accessibility permission or VirtualBuddyGuest. The MCP server requires macOS 15 or later. Command-line screenshots and screen waits require macOS 14.4 or later.
 
 ## Choose who can do what
 
@@ -16,11 +16,11 @@ Select **Don’t show again** to skip future View and Control reviews for all vi
 
 | Permission | MCP | Ordinary command-line access |
 | --- | --- | --- |
-| Off | Hidden from discovery and unavailable to tools | No screenshots or input |
-| View | Discovery, status, screenshots, and screen waits | Screenshots |
-| Control | View plus keyboard, pointer, start, pause, resume and graceful shutdown | Screenshots and input |
+| Off | Hidden from discovery and unavailable to tools | No screenshots, screen waits, or input |
+| View | Discovery, status, screenshots, and screen waits | Screenshots and screen waits |
+| Control | View plus keyboard, pointer, start, pause, resume and graceful shutdown | Screenshots, screen waits, and input |
 
-**Any process running under your account can launch the signed tool.** Permissions apply to all clients. For `vbctl`, they cover only screenshots and input. Command-line access also allows [management commands](CommandLine.md), including configuration and reset.
+**Any process running under your account can launch the signed tool.** Permissions apply to all clients. For `vbctl`, they cover only screenshots, screen waits, and input. Command-line access also allows [management commands](CommandLine.md), including configuration and reset.
 
 Use a test virtual machine with only the resources it needs. An agent can see the screen and use signed-in accounts, shared folders, tunnels, network services, microphones, and USB devices available to the guest. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends screenshots and typed text.
 
@@ -32,7 +32,7 @@ Click the Automation button in the virtual machine’s toolbar to see recent req
 
 VirtualBuddy keeps the last 50 authorized actions for each virtual machine in memory. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
 
-**Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screenshots and input. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
+**Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screenshots, screen waits, and input. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
 
 Pausing leaves other `vbctl` commands available. Actions already sent to the guest may still take effect. To revoke access, unlock **Settings → Security**, click **Manage Permissions…**, and choose **Off**. Click **Revoke All…** to clear all permissions, including those for virtual machines no longer in the library. Turning off an interface disconnects its clients and preserves permissions.
 
@@ -106,13 +106,38 @@ Scroll sends pixel deltas at the current pointer location. Use another screensho
 
 ## Use the CLI
 
-After granting access, choose a virtual machine by name, UUID, or bundle path. Start it and wait for the guest to appear.
+Choose a virtual machine by name, UUID, or bundle path. Screen waits require command-line access and **View** or **Control** permission. You can leave MCP off.
+
+### Wait for the screen in scripts
+
+Use `start --wait-for interactive` to wait for the [same signs of readiness as MCP](#wait-for-the-screen). The guest may still ask you to log in. Plain `start` returns when the virtual machine runs. Use `--wait-for display` for the first frame, which may be black, or `--wait-for-guest` to wait specifically for VirtualBuddyGuest to connect.
+
+For example, on a Mac guest with automatic login and **Control** access, open Spotlight and save a screenshot after the animation finishes.
 
 ```sh
+set -e
 vm="macOS 27"
 ctl=/Applications/VirtualBuddy.app/Contents/MacOS/vbctl
-"$ctl" start "$vm"
+before=$("$ctl" start "$vm" --wait-for interactive)
+"$ctl" input key "$vm" command+space
+"$ctl" wait-for-screen "$vm" --since "$before" --timeout 5 --quiet
+"$ctl" wait-for-screen "$vm" --condition stable --screenshot > spotlight.png
 ```
+
+For a running virtual machine, use `vbctl wait-for-screen <vm>` with these options.
+
+| Option | When the command returns |
+| --- | --- |
+| `--condition interactive` (default) | When the screen appears ready for input. |
+| `--condition changed` | When the screen differs visibly from the first frame captured during the wait. |
+| `--since <fingerprint>` | When the screen differs visibly from an earlier frame, even if it changed before the wait began. Implies `--condition changed`. |
+| `--condition stable` | After about a second without significant changes. |
+
+Screen waits print a fingerprint on success. To capture one before sending input, use `before=$("$ctl" screenshot "$vm" --fingerprint)`. Fingerprints are valid for the last eight frames returned by `vbctl` on the same live display for up to five minutes. Get a new one after resizing. MCP has separate fingerprints.
+
+Use `--quiet` for just the exit status or `--screenshot` for a full-resolution PNG. With `--json`, you get the fingerprint, dimensions, readiness, and timeout status, plus a base64 `png` if requested.
+
+Screen waits default to 60 seconds. Set `--timeout` to a positive number of seconds up to 90, including fractions. On timeout, `vbctl` exits with code 7 and leaves the virtual machine running. You still get the requested JSON with `timedOut: true` or the final PNG if available. Only one screen wait can run per virtual machine at a time across both interfaces.
 
 ### Work in screenshot coordinates
 
@@ -136,8 +161,9 @@ Clicks accept `left`, `right` or `middle` and a count from 1 to 3. Repeat `--mod
 For example, with Finder active in the guest, open Go to Folder, wait for the sheet, enter a path and press Return.
 
 ```sh
+before=$("$ctl" screenshot "$vm" --fingerprint)
 "$ctl" input key "$vm" command+shift+g
-sleep 0.5
+"$ctl" wait-for-screen "$vm" --since "$before" --timeout 5 --quiet || exit $?
 printf '%s' '/Applications/Utilities/' | "$ctl" input type "$vm"
 "$ctl" input key "$vm" return
 ```

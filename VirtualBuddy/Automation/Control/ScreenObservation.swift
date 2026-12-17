@@ -92,10 +92,10 @@ struct ScreenHistory {
 
 struct ScreenWaitTracker {
     enum Goal {
-        case display, interactive, stable, changed(ScreenObservation)
+        case display, interactive, stable, changed(ScreenObservation?)
     }
 
-    let goal: Goal
+    private(set) var goal: Goal
     private var anchor: (observation: ScreenObservation, time: ContinuousClock.Instant)?
 
     init(_ goal: Goal) { self.goal = goal }
@@ -107,7 +107,11 @@ struct ScreenWaitTracker {
     mutating func matches(_ sample: ScreenObservation, connected: Bool, now: ContinuousClock.Instant = .now) -> Bool {
         switch goal {
         case .display: return true
-        case .changed(let baseline): return sample.differs(from: baseline)
+        case .changed(let baseline):
+            if let baseline { return sample.differs(from: baseline) }
+            // Keep the first frame even if resizing resets the quiet interval.
+            goal = .changed(sample)
+            return false
         case .interactive, .stable:
             guard sample.isCandidate else {
                 anchor = nil

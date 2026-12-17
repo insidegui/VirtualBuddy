@@ -101,16 +101,18 @@ struct ControlServerTests {
     @Test func screenshotLargerThanTheControlMessageLimit() async throws {
         let data = Data(repeating: 0x89, count: (1 << 20) + 7)
         try await withServer(Recorder()) { request, _ in
-            guard case .screenshot("Test") = request.command else { throw CocoaError(.coderReadCorrupt) }
-            return .screenshot(data)
+            guard case .screenshot("Test", false) = request.command else { throw CocoaError(.coderReadCorrupt) }
+            return .screen(ControlScreen(fingerprint: UUID(), timedOut: false, guestAppConnected: false, readiness: .display, png: data))
         } _: { _ in
             let socket = try connect()
             defer { socket.close() }
             try await socket.send(ControlRequest(command: .screenshot(vm: "Test")))
-            guard case .screenshot(let count) = try await receive(from: socket) else {
+            guard case .screen(let screen, let count) = try await receive(from: socket) else {
                 Issue.record("Expected the screenshot length." as Comment)
                 return
             }
+            #expect(screen.png == nil)
+            #expect(screen.fingerprint != nil)
             #expect(count == data.count)
             let received = try await socket.readScreenshot(byteCount: count)
             #expect(received == data)

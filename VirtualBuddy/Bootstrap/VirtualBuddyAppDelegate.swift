@@ -102,7 +102,10 @@ import Combine
 
     /// The control socket exists only while command-line access is enabled and allowed.
     private func setAcceptsCommandLineConnections(_ accepts: Bool) {
-        guard accepts else { return controlServer.stop() }
+        guard accepts else {
+            commandHandler.interaction.clearScreenHistory(for: .commandLine)
+            return controlServer.stop()
+        }
 
         do {
             try controlServer.start()
@@ -113,6 +116,7 @@ import Combine
 
     private func refreshAutomationAccess() {
         controlServer.reauthorize()
+        commandHandler.interaction.pruneScreenHistory()
         do {
             try mcpServer.refresh()
         } catch {

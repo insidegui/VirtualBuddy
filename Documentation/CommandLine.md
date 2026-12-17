@@ -41,7 +41,7 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `status [<vm>]` | Shows the app's status, or the details of one virtual machine. |
 | `library` | Opens the library window. |
 | `open <vm>` | Opens a virtual machine's window without starting it. |
-| `start` (`boot`) `<vm>` | Starts a virtual machine, continuing from its saved state if it has one and resuming it if it's paused. `--recovery`, `--dfu` and `--install-device` choose how it starts. `--discard-saved-state` deletes the saved state first. `--wait-for-guest` waits for VirtualBuddyGuest. |
+| `start` (`boot`) `<vm>` | Starts a virtual machine, continuing from its saved state if it has one and resuming it if it's paused. `--recovery`, `--dfu` and `--install-device` choose how it starts. `--discard-saved-state` deletes the saved state first. `--wait-for-guest` waits for VirtualBuddyGuest. Use [`--wait-for interactive`](VMInput.md#wait-for-the-screen-in-scripts) to wait for a usable screen or `--wait-for display` for the first frame. |
 | `stop <vm> [--wait] [--force]` | Asks the guest to shut down. `--force` stops it immediately, which can lose data. |
 | `pause <vm>`, `resume <vm>` | Pauses or resumes a virtual machine. |
 | `save <vm>` | Saves the virtual machine's state and stops it. |
@@ -53,7 +53,8 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `tunnel enable\|disable\|remove <vm> <tunnel>` | Changes a tunnel, named by the end it listens on (`host:8080`) or the start of its ID. |
 | `tunnel decline <vm> <tunnel>` | Declines a tunnel that's waiting for review. |
 | `display <vm> [--size <w>x<h>] [--ppi <n>] [--auto-resize on\|off]` | Shows or changes the display. |
-| `screenshot <vm>` | Writes the running VM's display as PNG to standard output. Requires macOS 14.4 or later and [View or Control](VMInput.md). |
+| `screenshot <vm> [--fingerprint]` | Writes a PNG to standard output. Use `--fingerprint` to get just a reference for `--since`. Requires macOS 14.4 or later and [View or Control](VMInput.md). |
+| `wait-for-screen <vm> [--condition interactive\|changed\|stable] [--since <fingerprint>] [--screenshot]` | [Waits for an interactive screen, a change, or a stable image](VMInput.md#wait-for-the-screen-in-scripts). Requires macOS 14.4 or later and [View or Control](VMInput.md). |
 | `input key\|type\|move\|click\|drag\|scroll <vm> …` | Sends keyboard or pointer input to the running VM. Requires [Control](VMInput.md). |
 | `mcp [--vm <uuid>] [--no-launch]` | Runs the [local MCP server](VMInput.md#connect-an-mcp-client) over stdio on macOS 15 or later. Has its own access switch. |
 | `share list\|add\|remove <vm> [<path>] [--read-only]` | Manages shared folders. |
@@ -126,6 +127,6 @@ That check establishes what's talking to the app, not what started it. While com
 - `vbctl` can't change security settings, approve deep link clients, or approve service tunnels.
 - Service tunnels it adds are reviewed at the level you chose.
 
-MCP has its own socket and switch in Security settings. The signed helper can request only approved automation actions. For `vbctl`, only screenshots and input require [automation permissions](VMInput.md). Other management commands keep their existing permissions. Choose **Manage Permissions…** in Security settings or **Automation** in the virtual machine’s settings.
+MCP has its own socket and switch in Security settings. The signed helper can request only approved automation actions. For `vbctl`, only screenshots, screen waits, and input require [automation permissions](VMInput.md). Other management commands keep their existing permissions. Choose **Manage Permissions…** in Security settings or **Automation** in the virtual machine’s settings.
 
 On a managed Mac, your organization can [disable command-line access](ManagedPreferences.md#disable-command-line-access).

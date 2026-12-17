@@ -80,6 +80,19 @@ struct ScreenObservationTests {
         #expect(settled)
     }
 
+    @Test func changeWithoutTokenUsesFirstFrameAsReference() throws {
+        let original = try desktop()
+        let changed = try screen { $0.fill(CGRect(x: 0, y: 0, width: 90, height: 120)) }
+        var tracker = ScreenWaitTracker(.changed(nil))
+        let first = tracker.matches(original, connected: false)
+        let same = tracker.matches(original, connected: false)
+        tracker.reset()
+        let different = tracker.matches(changed, connected: false)
+        #expect(!first)
+        #expect(!same)
+        #expect(different)
+    }
+
     @Test func fingerprintsAreOpaqueBoundedAndScopedToOneDisplay() throws {
         let frame = try desktop()
         var history = ScreenHistory()

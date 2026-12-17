@@ -30,7 +30,6 @@ final class MCPControlServer {
         guard enabled() else { return stop() }
         if let listener {
             listener.reauthorize()
-            interaction.pruneScreenHistory()
             return
         }
         let endpoint = try AutomationEndpoint(role: .host)
@@ -42,7 +41,7 @@ final class MCPControlServer {
     }
 
     func stop() {
-        interaction.clearScreenHistory()
+        interaction.clearScreenHistory(for: .mcp)
         listener?.stop()
         listener = nil
     }
@@ -94,7 +93,7 @@ final class MCPControlServer {
         let running = session?.controller.state.isRunning == true
         let connected = running && session?.controller.isGuestAppConnected == true
         let displayReady = session.flatMap { DisplayGeometry($0) } != nil
-        let source = displayReady ? session.flatMap { interaction.readinessSource(vm, session: $0) } : nil
+        let source = displayReady ? session.flatMap { interaction.readinessSource(vm, session: $0, interface: .mcp) } : nil
         let readiness: AutomationMachine.Readiness
         if source != nil { readiness = .interactive }
         else if displayReady { readiness = .display }
@@ -158,7 +157,7 @@ final class MCPControlServer {
     private func screen(_ vm: VBVirtualMachine, request: AutomationRequest, condition: AutomationRequest.ScreenCondition?,
                         timeout: Int) async throws -> (AutomationReply, Data?) {
         do {
-            let result = try await interaction.screen(vm, condition: condition, timeout: timeout) {
+            let result = try await interaction.screen(vm, condition: condition, timeout: Double(timeout), interface: .mcp, includePNG: true) {
                 self.isAuthorized(request)
             }
             guard isAuthorized(request), let machine = status(vm) else { throw AutomationFailure("Access was revoked.") }

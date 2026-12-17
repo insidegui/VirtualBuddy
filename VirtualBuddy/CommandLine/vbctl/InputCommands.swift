@@ -4,7 +4,76 @@ import Foundation
 extension VMInput.Button: ExpressibleByArgument {}
 extension VMKeyStroke.Modifier: ExpressibleByArgument {}
 
+extension AutomationRequest.StartupWait: ExpressibleByArgument {}
+
+struct ScreenWaitOptions: ParsableArguments {
+    @Flag(help: "Return the final PNG instead of a fingerprint, or include it in --json.")
+    var screenshot = false
+
+    func validateOutput(_ options: ControlOptions) throws {
+        do { _ = try ControlProtocol.screenTimeout(options.timeout) }
+        catch { throw ValidationError(error.localizedDescription) }
+        if screenshot { try options.requireImageOutput() }
+    }
+}
+
+private extension ControlOptions {
+    func requireImageOutput() throws {
+        guard json || isatty(STDOUT_FILENO) == 0 else {
+            throw ValidationError("Redirect the screenshot to a PNG file or use --json.")
+        }
+    }
+}
+
 extension VBCtl {
+    struct WaitForScreen: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Wait for a virtual machine’s screen to become interactive, change, or settle.",
+            discussion: """
+            Requires View access. Prints a fingerprint for use with --since. By default, waits up to 60 seconds \
+            for an interactive screen. Use --timeout to wait up to 90 seconds. Exits with code 7 on timeout.
+            """
+        )
+
+        enum Condition: String, CaseIterable, ExpressibleByArgument {
+            case interactive, changed, stable
+        }
+
+        @OptionGroup var machine: MachineArgument
+        @Option(help: "Use changed to compare with the first frame of the wait or with --since.")
+        var condition: Condition?
+
+        @Option(help: ArgumentHelp("Compare with a fingerprint from vbctl screenshot or an earlier wait. Implies --condition changed.",
+                               valueName: "fingerprint"),
+                transform: { value in
+                    guard let id = UUID(uuidString: value) else { throw ValidationError("Use a fingerprint from vbctl.") }
+                    return id
+                })
+        var since: UUID?
+
+        @OptionGroup var screen: ScreenWaitOptions
+        @OptionGroup var options: ControlOptions
+
+        func validate() throws {
+            if since != nil, let condition, condition != .changed {
+                throw ValidationError("Use --since only with --condition changed.")
+            }
+            try screen.validateOutput(options)
+        }
+
+        var command: ControlCommand {
+            let target: AutomationRequest.ScreenCondition
+            switch condition ?? (since == nil ? .interactive : .changed) {
+            case .interactive: target = .interactive
+            case .changed: target = .changed(since: since)
+            case .stable: target = .stable
+            }
+            return .waitForScreen(vm: machine.reference, condition: target, screenshot: screen.screenshot)
+        }
+
+        func run() async throws { try await options.run(command) }
+    }
+
     struct Screenshot: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Write a PNG screenshot of the running virtual machine to standard output.",
@@ -14,11 +83,12 @@ extension VBCtl {
         @OptionGroup var machine: MachineArgument
         @OptionGroup var options: ControlOptions
 
+        @Flag(help: "Return a fingerprint for wait-for-screen --since without the PNG.")
+        var fingerprint = false
+
         func run() async throws {
-            guard options.json || isatty(STDOUT_FILENO) == 0 else {
-                throw ValidationError("Redirect the screenshot to a PNG file or use --json.")
-            }
-            try await options.run(.screenshot(vm: machine.reference))
+            if !fingerprint { try options.requireImageOutput() }
+            try await options.run(.screenshot(vm: machine.reference, fingerprintOnly: fingerprint))
         }
     }
 

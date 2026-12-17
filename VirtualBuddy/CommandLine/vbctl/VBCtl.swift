@@ -21,7 +21,7 @@ struct VBCtl: AsyncParsableCommand {
         subcommands: [
             MCP.self, List.self, Status.self, Library.self,
             Open.self, Start.self, Stop.self, Pause.self, Resume.self, Save.self,
-            Guest.self, Tunnel.self, Display.self, Input.self, Screenshot.self, Share.self, Network.self, USB.self,
+            Guest.self, Tunnel.self, Display.self, Input.self, Screenshot.self, WaitForScreen.self, Share.self, Network.self, USB.self,
             Base.self, Create.self, Reset.self,
         ]
     )
@@ -43,7 +43,7 @@ struct ControlOptions: ParsableArguments {
     var noLaunch = false
 
     func validate() throws {
-        if let timeout, timeout <= 0 { throw ValidationError("The timeout has to be more than zero seconds.") }
+        if let timeout, !timeout.isFinite || timeout <= 0 { throw ValidationError("The timeout has to be more than zero seconds.") }
     }
 
     /// Sends the command to the app and prints what it answers. Failures end the tool with the exit code that stands for them.
@@ -58,10 +58,18 @@ struct ControlOptions: ParsableArguments {
 
             if json {
                 print(try ControlOutput.json(payload))
-            } else if case .screenshot(let png) = payload {
-                try FileHandle.standardOutput.write(contentsOf: png)
+            } else if case .screen(let screen) = payload {
+                if let png = screen.png {
+                    try FileHandle.standardOutput.write(contentsOf: png)
+                } else if !screen.timedOut && !quiet {
+                    print(ControlOutput.text(payload))
+                }
             } else if !(quiet && ControlOutput.isConfirmation(payload)) {
                 print(ControlOutput.text(payload))
+            }
+
+            if case .screen(let screen) = payload, screen.timedOut {
+                throw ControlError(.timedOut, "Timed out waiting for the screen. Check the virtual machine’s window.")
             }
 
             if case .appearance(let appearance) = payload, let note = appearance.note, !quiet, !json {
@@ -160,7 +168,7 @@ extension VBCtl {
     struct Start: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Start a virtual machine.",
-            discussion: "Continues from the saved state if there is one, and resumes the virtual machine if it's paused. Returns once it's running.",
+            discussion: "Restores a saved session or resumes a paused virtual machine. Returns once running unless you request a wait.",
             aliases: ["boot"]
         )
 
@@ -181,10 +189,20 @@ extension VBCtl {
         @Flag(name: .long, help: "Wait until the VirtualBuddyGuest app in the virtual machine has connected.")
         var waitForGuest = false
 
+        @Option(help: "Return status when running (default), or wait for a screen and print its fingerprint. Screen waits require View access.")
+        var waitFor: AutomationRequest.StartupWait = .running
+
+        @OptionGroup var screen: ScreenWaitOptions
         @OptionGroup var options: ControlOptions
 
         func validate() throws {
             if recovery && dfu { throw ValidationError("A virtual machine can start in recovery mode or in DFU mode, not both.") }
+            if waitFor != .running {
+                guard !dfu && !waitForGuest else { throw ValidationError("Choose a screen wait without --dfu or --wait-for-guest.") }
+                try screen.validateOutput(options)
+            } else if screen.screenshot {
+                throw ValidationError("Use --screenshot with --wait-for display or --wait-for interactive.")
+            }
         }
 
         func run() async throws {
@@ -193,7 +211,9 @@ extension VBCtl {
                 dfu: dfu,
                 installDevice: installDevice,
                 discardSavedState: discardSavedState,
-                waitForGuest: waitForGuest
+                waitForGuest: waitForGuest,
+                waitFor: waitFor,
+                screenshot: screen.screenshot
             )
             try await options.run(.start(vm: machine.reference, options: start))
         }

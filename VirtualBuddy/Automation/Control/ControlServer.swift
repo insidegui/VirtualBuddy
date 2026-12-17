@@ -59,10 +59,13 @@ final class ControlServer {
                         try? await socket.send(ControlReply.event(message))
                     }
                     try Task.checkCancellation()
-                    if case .screenshot(let png) = payload {
-                        guard permission(request) else { throw ControlError(.accessDisabled, "Screenshot access was revoked.") }
-                        try await socket.send(ControlReply.screenshot(byteCount: png.count))
-                        try await socket.write(png)
+                    if case .screen(var screen) = payload {
+                        try authorize()
+                        guard permission(request) else { throw ControlError(.accessDisabled, "Screen access was revoked.") }
+                        let png = screen.png
+                        screen.png = nil
+                        try await socket.send(ControlReply.screen(screen, byteCount: png?.count ?? 0))
+                        if let png { try await socket.write(png) }
                     } else {
                         try await socket.send(ControlReply.success(payload))
                     }

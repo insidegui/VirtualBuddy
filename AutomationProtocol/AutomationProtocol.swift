@@ -15,12 +15,13 @@ struct AutomationRequest: Codable, Sendable {
         case input(VMInput, geometry: UUID?)
     }
 
-    enum StartupWait: String, Codable, Sendable {
+    enum StartupWait: String, Codable, Sendable, CaseIterable {
         case running, display, interactive
     }
 
     enum ScreenCondition: Codable, Sendable, Equatable {
-        case interactive, stable, changed(since: UUID)
+        /// With no fingerprint, vbctl compares against the first frame of the wait.
+        case interactive, stable, changed(since: UUID?)
     }
 
     static let version = 2
