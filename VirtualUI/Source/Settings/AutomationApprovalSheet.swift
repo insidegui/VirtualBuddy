@@ -48,111 +48,172 @@ struct AutomationApprovalSheet: View {
     @State private var dontShowAgain = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    AutomationSharingRows(sharing: sharing)
-                } header: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: name)
-                            .font(.title3.bold())
-                            .foregroundStyle(.primary)
-                        Group {
-                            if access == .control {
-                                Text("Any process running under your account can view and control this virtual machine and access its files, accounts, and services.", bundle: #bundle)
-                            } else {
-                                Text("Any process running under your account can see everything on this virtual machine’s screen.", bundle: #bundle)
-                            }
-                        }
-                        .font(.body)
-                        .fontWeight(.regular)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                } footer: {
-                    Text("Sharing settings can change. Tunnel review rules still apply.", bundle: #bundle)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        VStack(alignment: .leading, spacing: 20) {
+            header
 
-                Section {
-                    Toggle(isOn: $dontShowAgain) {
-                        Text("Don’t show again", bundle: #bundle)
-                    }
-                    .toggleStyle(.checkbox)
-                }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Shared with this virtual machine:", bundle: #bundle)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+
+                AutomationSharingList(sharing: sharing)
+
+                Text("Sharing settings can change. Tunnel review rules still apply.", bundle: #bundle)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .formStyle(.grouped)
-            .navigationTitle(Text("Allow Automation?", bundle: #bundle))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .cancel) { dismiss() } label: {
-                        Text("Cancel", bundle: #bundle)
+
+            footer
+        }
+        .padding(20)
+        .frame(width: 510)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "terminal")
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(.tint)
+                .frame(width: 40, height: 40)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Allow automation of “\(name)”?", bundle: #bundle)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+
+                Group {
+                    if access == .control {
+                        Text("Any process running under your account can view and control this virtual machine and access its files, accounts, and services.", bundle: #bundle)
+                    } else {
+                        Text("Any process running under your account can see everything on this virtual machine’s screen.", bundle: #bundle)
                     }
-                    .keyboardShortcut(.cancelAction)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        allow(dontShowAgain)
-                        dismiss()
-                    } label: {
-                        if access == .control {
-                            Text("Allow Control", bundle: #bundle)
-                        } else {
-                            Text("Allow Viewing", bundle: #bundle)
-                        }
-                    }
-                }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Toggle(isOn: $dontShowAgain) {
+                Text("Don’t show again", bundle: #bundle)
+            }
+            .toggleStyle(.checkbox)
+
+            Spacer(minLength: 16)
+
+            Button(role: .cancel) { dismiss() } label: {
+                Text("Cancel", bundle: #bundle)
+            }
+            .keyboardShortcut(.cancelAction)
+
+            Button {
+                allow(dontShowAgain)
+                dismiss()
+            } label: {
+                if access == .control {
+                    Text("Allow Control", bundle: #bundle)
+                } else {
+                    Text("Allow Viewing", bundle: #bundle)
+                }
+            }
+            .keyboardShortcut(.defaultAction)
+        }
+        .controlSize(.large)
     }
 }
 
-private struct AutomationSharingRows: View {
+private struct AutomationSharingList: View {
     let sharing: AutomationSharingSummary
 
     var body: some View {
-        LabeledContent {
-            switch sharing.clipboard {
-            case .guestApp:
-                Text("Can sync with this Mac and other guests", bundle: #bundle)
-                    .help(Text("VirtualBuddyGuest can share the Clipboard with this Mac and other guests.", bundle: #bundle))
-            case .enabled: Text("On", bundle: #bundle)
-            case .disabled: Text("Off", bundle: #bundle)
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 0) {
+            row("Clipboard", systemImage: "clipboard") {
+                switch sharing.clipboard {
+                case .guestApp:
+                    Text("Via guest app", bundle: #bundle)
+                        .help(Text("VirtualBuddyGuest can share the Clipboard with this Mac and other guests.", bundle: #bundle))
+                case .enabled: Text("On", bundle: #bundle)
+                case .disabled: Text("Off", bundle: #bundle)
+                }
             }
-        } label: {
-            Label("Clipboard", systemImage: "clipboard")
-        }
 
-        LabeledContent {
-            Text("\(sharing.folders) enabled · \(sharing.writableFolders) writable", bundle: #bundle)
-        } label: {
-            Label("Shared Folders", systemImage: "folder")
-        }
+            separator
 
-        LabeledContent {
-            Text("\(sharing.tunnels) enabled", bundle: #bundle)
-        } label: {
-            Label("Service Tunnels", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath")
-        }
-
-        LabeledContent {
-            if let attached = sharing.attachedUSB {
-                Text("\(sharing.configuredUSB) configured · \(attached) attached", bundle: #bundle)
-            } else {
-                Text("\(sharing.configuredUSB) configured", bundle: #bundle)
+            row("Shared Folders", systemImage: "folder") {
+                if sharing.folders == 0 {
+                    Text("None", bundle: #bundle)
+                } else if sharing.writableFolders == 0 {
+                    Text("\(sharing.folders) read-only", bundle: #bundle)
+                } else if sharing.writableFolders == sharing.folders {
+                    Text("\(sharing.folders) writable", bundle: #bundle)
+                } else {
+                    Text("\(sharing.folders), \(sharing.writableFolders) writable", bundle: #bundle)
+                }
             }
-        } label: {
-            Label("USB Devices", systemImage: "cable.connector")
-        }
 
-        if sharing.microphone {
-            LabeledContent {
-                Text("Input configured", bundle: #bundle)
-            } label: {
-                Label("Microphone", systemImage: "mic")
+            separator
+
+            row("Service Tunnels", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") {
+                if sharing.tunnels == 0 {
+                    Text("None", bundle: #bundle)
+                } else {
+                    Text(sharing.tunnels, format: .number)
+                }
+            }
+
+            separator
+
+            row("USB Devices", systemImage: "cable.connector") {
+                if sharing.configuredUSB == 0 {
+                    Text("None", bundle: #bundle)
+                } else if let attached = sharing.attachedUSB, attached > 0 {
+                    if attached == sharing.configuredUSB {
+                        Text("\(attached) attached", bundle: #bundle)
+                    } else {
+                        Text("\(sharing.configuredUSB), \(attached) attached", bundle: #bundle)
+                    }
+                } else {
+                    Text(sharing.configuredUSB, format: .number)
+                }
+            }
+
+            if sharing.microphone {
+                separator
+
+                row("Microphone", systemImage: "mic") {
+                    Text("On", bundle: #bundle)
+                }
             }
         }
+        .padding(.horizontal, 12)
+        .background(.quinary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(.separator)
+        }
+    }
+
+    private var separator: some View {
+        Divider().gridCellUnsizedAxes(.horizontal)
+    }
+
+    private func row(_ title: LocalizedStringKey, systemImage: String, @ViewBuilder value: () -> some View) -> some View {
+        GridRow {
+            Image(systemName: systemImage)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Text(title, bundle: #bundle)
+            value()
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .gridColumnAlignment(.trailing)
+        }
+        .padding(.vertical, 7)
     }
 }
 
