@@ -8,6 +8,17 @@ import VirtualWormhole
 enum ControlProtocol {
     static let version = 2
 
+    /// A day. A command that should wait for as long as the tool runs leaves the timeout out.
+    static let maximumTimeout: Double = 86_400
+
+    /// The app checks this for every request, because a timeout that can't be represented as a duration would stop the app.
+    static func validateTimeout(_ value: Double?) throws {
+        guard let value else { return }
+        guard value.isFinite, value > 0, value <= maximumTimeout else {
+            throw ControlError(.failure, "Use a timeout greater than zero and up to \(Int(maximumTimeout)) seconds, or leave it out to wait indefinitely.")
+        }
+    }
+
     static func screenTimeout(_ value: Double?) throws -> Double {
         let timeout = value ?? Double(AutomationRequest.defaultTimeout)
         let limit = AutomationRequest.timeoutRange.upperBound

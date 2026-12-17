@@ -122,11 +122,23 @@ struct AutomationAccessTests {
             session.recordAutomationRequest(.status, from: .mcp(clientName: String(repeating: "a", count: 100)), for: identity)
         }
         session.recordAutomationRequest(.screenshot, from: .mcp(clientName: " \nAgent\u{202e} "), for: identity)
-        let history = session.recentAutomationRequests(for: identity)
+        var history = session.recentAutomationRequests(for: identity)
         #expect(history.count == 50)
         #expect(history.first?.operation == .screenshot)
         #expect(history.first?.source == .mcp(clientName: "Agent"))
         #expect(history.last?.source == .mcp(clientName: String(repeating: "a", count: 64)))
+
+        // Requests that only observe the virtual machine can't push out the ones that changed it.
+        session.recordAutomationRequest(.type, from: .commandLine, for: identity)
+        for _ in 0..<200 { session.recordAutomationRequest(.status, from: .mcp(clientName: nil), for: identity) }
+        history = session.recentAutomationRequests(for: identity)
+        #expect(history.count == 51)
+        #expect(history.last?.operation == .type)
+        for _ in 0..<55 { session.recordAutomationRequest(.click, from: .commandLine, for: identity) }
+        history = session.recentAutomationRequests(for: identity)
+        #expect(history.count == 100)
+        #expect(!history.contains { $0.operation == .type })
+        #expect(history.first?.operation == .click)
         #expect(try storage.savedAutomationGrants() == saved)
         try session.setAccess(.off, for: identity)
         #expect(session.recentAutomationRequests(for: identity).isEmpty)

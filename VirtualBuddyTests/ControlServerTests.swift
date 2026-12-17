@@ -75,6 +75,26 @@ struct ControlServerTests {
         return error
     }
 
+    @Test func refusesTimeoutsThatCannotBeRepresentedBeforeRunningTheCommand() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder) { _, _ in
+            .message("Done")
+        } _: { _ in
+            // JSON can't carry infinity or NaN, so those never reach the server.
+            for timeout in [Double.infinity, .nan] {
+                #expect(throws: ControlError.self) { try ControlProtocol.validateTimeout(timeout) }
+            }
+            for timeout in [1e21, 0, -1, ControlProtocol.maximumTimeout + 1] {
+                let replies = try await exchange(ControlRequest(command: .library, timeout: timeout))
+                #expect(failure(replies.last)?.code == .failure)
+            }
+            #expect(recorder.requests.isEmpty)
+
+            let replies = try await exchange(ControlRequest(command: .library, timeout: ControlProtocol.maximumTimeout))
+            #expect(message(replies.last) == "Done")
+        }
+    }
+
     @Test func answersWithProgressAndThenTheResult() async throws {
         let recorder = Recorder()
         try await withServer(recorder) { request, report in

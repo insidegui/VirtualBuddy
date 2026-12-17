@@ -30,7 +30,9 @@ VirtualBuddy saves permissions in your Mac’s keychain. Renaming a virtual mach
 
 Click the Automation button in the virtual machine’s toolbar to see recent requests and controls. A green dot indicates recent activity.
 
-VirtualBuddy keeps the last 50 authorized actions for each virtual machine in memory. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
+For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized requests that can change it (input, start, pause, resume, and shutdown) and the last 50 that only observe it (listing, status, screenshots, and screen waits). Observing requests never push the others out of the history. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
+
+The same metadata is written to the system log, which outlasts the app. To review it, run `log show --last 1h --info --predicate 'eventMessage BEGINSWITH "Automation request"'` in Terminal.
 
 **Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screenshots, screen waits, and input. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
 

@@ -52,6 +52,7 @@ final class ControlServer {
             guard request.version == ControlProtocol.version else {
                 throw ControlError(.incompatibleVersion, "vbctl and the running copy of VirtualBuddy are different versions. Quit and reopen VirtualBuddy, then try again.")
             }
+            try ControlProtocol.validateTimeout(request.timeout)
             listener.monitor(id) { [permission] in permission(request) }
             await LocalControlListener.whileConnected(to: socket) { [self] in
                 do {

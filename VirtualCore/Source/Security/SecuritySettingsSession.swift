@@ -195,10 +195,20 @@ public final class SecuritySettingsSession {
     }
 
     public func recordAutomationRequest(_ operation: AutomationActivity.Operation, from source: AutomationActivity.Source, for identity: AutomationIdentity) {
+        let activity = AutomationActivity(operation, from: source)
         var history = recentRequests[identity] ?? []
-        history.insert(AutomationActivity(operation, from: source), at: 0)
-        if history.count > 50 { history.removeLast() }
+        history.insert(activity, at: 0)
+        let kind = history.indices.filter { history[$0].operation.changesMachine == operation.changesMachine }
+        if kind.count > AutomationActivity.historyLimit, let oldest = kind.last { history.remove(at: oldest) }
         recentRequests[identity] = history
+
+        // The history is gone when the app quits. The log keeps the same metadata, and nothing else.
+        let client: String
+        switch activity.source {
+        case .commandLine: client = "vbctl"
+        case .mcp(let name): client = name.map { "MCP (\($0))" } ?? "MCP"
+        }
+        SecuritySettingsLog.logger.notice("Automation request \(String(describing: operation), privacy: .public) from \(client, privacy: .public) for virtual machine \(identity.uuid.uuidString, privacy: .public)")
     }
 
     public func isAutomationPaused(for identity: AutomationIdentity) -> Bool {

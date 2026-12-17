@@ -43,7 +43,8 @@ struct ControlOptions: ParsableArguments {
     var noLaunch = false
 
     func validate() throws {
-        if let timeout, !timeout.isFinite || timeout <= 0 { throw ValidationError("The timeout has to be more than zero seconds.") }
+        do { try ControlProtocol.validateTimeout(timeout) }
+        catch { throw ValidationError(error.localizedDescription) }
     }
 
     /// Sends the command to the app and prints what it answers. Failures end the tool with the exit code that stands for them.

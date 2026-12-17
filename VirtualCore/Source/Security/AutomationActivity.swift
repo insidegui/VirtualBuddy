@@ -5,7 +5,19 @@ public struct AutomationActivity: Identifiable, Equatable, Sendable {
     public enum Operation: Sendable {
         case list, status, start, shutdown, pause, resume
         case screenshot, waitForScreen, key, type, move, click, drag, scroll
+
+        /// Whether the request can change the virtual machine, as opposed to observing it.
+        public var changesMachine: Bool {
+            switch self {
+            case .list, .status, .screenshot, .waitForScreen: false
+            case .start, .shutdown, .pause, .resume, .key, .type, .move, .click, .drag, .scroll: true
+            }
+        }
     }
+
+    /// How many requests of each kind are kept for a virtual machine. Requests that observe it are
+    /// counted apart from the ones that change it, so that a burst of them can't push those out of the history.
+    public static let historyLimit = 50
 
     public enum Source: Equatable, Sendable {
         case commandLine

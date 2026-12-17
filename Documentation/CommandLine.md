@@ -101,7 +101,7 @@ Every virtual machine created from a base image starts out with the same account
 
 ### Scripts
 
-Add `--json` to any command for output that's meant to be parsed, `--quiet` to leave out progress and confirmations, and `--timeout <seconds>` to limit how long a command waits. Errors go to standard error, as JSON with a `code` and a `message` when `--json` is used.
+Add `--json` to any command for output that's meant to be parsed, `--quiet` to leave out progress and confirmations, and `--timeout <seconds>` to limit how long a command waits, up to 86,400 seconds (one day). Leave it out to wait indefinitely. Errors go to standard error, as JSON with a `code` and a `message` when `--json` is used.
 
 | Exit code | Meaning |
 | --- | --- |
