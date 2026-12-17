@@ -76,7 +76,6 @@ struct AutomationApprovalSheet: View {
                 Section {
                     Toggle(isOn: $dontShowAgain) {
                         Text("Don’t show again", bundle: #bundle)
-                        Text("Skip all View and Control reviews on this Mac.", bundle: #bundle)
                     }
                     .toggleStyle(.checkbox)
                 }
