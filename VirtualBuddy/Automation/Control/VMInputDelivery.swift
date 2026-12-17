@@ -47,12 +47,25 @@ struct VMInputDelivery {
     func send(timeout: Double?) async throws {
         let start = ContinuousClock.now
 
+        var interrupted = false
+        var release: (() -> Void)?
+        session.onAutomationInterruption {
+            interrupted = true
+            let cleanup = release
+            release = nil
+            cleanup?()
+        }
+        defer {
+            session.onAutomationInterruption(nil)
+            release?()
+        }
+
         func checkTarget() throws {
             try Task.checkCancellation()
             if let timeout, start.duration(to: .now) >= .seconds(timeout) {
                 throw ControlError(.timedOut, "Stopped sending input after the timeout. Some events may have been delivered.")
             }
-            guard session.displayView(requiring: action.devices) === view,
+            guard !interrupted, session.displayView(requiring: action.devices) === view,
                   view.window === window, view.virtualMachine === machine else {
                 throw ControlError(.invalidState, "The VM stopped accepting input.")
             }
@@ -86,7 +99,7 @@ struct VMInputDelivery {
             // The virtual keyboard and pointer deliver reports independently. Give the
             // guest a lead-in and hold time, just as with a physical modifier-click.
             let held = try pressModifiers(modifiers)
-            defer { releaseModifiers(held.releases) }
+            release = { releaseModifiers(held.releases) }
             if !modifiers.isEmpty {
                 try await Task.sleep(for: .milliseconds(35))
                 try checkTarget()
@@ -107,7 +120,7 @@ struct VMInputDelivery {
             var up = try mouse(.leftMouseUp, at: start, count: 1)
             view.mouseMoved(with: try mouse(.mouseMoved, at: start))
             view.mouseDown(with: try mouse(.leftMouseDown, at: start, count: 1))
-            defer { if view.virtualMachine === machine { view.mouseUp(with: up) } }
+            release = { if view.virtualMachine === machine { view.mouseUp(with: up) } }
             for step in 1...24 {
                 try await Task.sleep(for: .milliseconds(12))
                 try checkTarget()

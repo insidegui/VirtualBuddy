@@ -1,25 +1,76 @@
-# Experimental VM input and screenshots
+# VM automation for scripts and MCP clients
 
-A script or MCP client can see and operate a running VM from the host Mac. The guest needs neither VirtualBuddyGuest nor Device Control (Accessibility) permission. The VM window can stay behind other apps. A live window is required, and screenshots require macOS 14.4 or later on the host.
+VirtualBuddy can send keyboard and pointer events directly to a VM and take screenshots from its window. The VM can stay behind other apps. Neither the host nor the guest needs Accessibility permission, and the guest doesn't need VirtualBuddyGuest. The native MCP server requires macOS 15 or later. CLI screenshots require macOS 14.4 or later.
 
-## Try it from Terminal
+## Choose who can do what
 
-1. [Build VirtualBuddy](../README.md#building-from-source) and [turn on command-line access](CommandLine.md#turn-it-on) in that build.
-2. Quit VirtualBuddy. Launch that same build with `VB_AUTOMATION_VM` set to one VM's name, UUID or absolute bundle path. The environment variable must be set on the app process. For a build in Applications, use the following commands, substituting the actual path and VM name.
+1. In **VirtualBuddy → Settings → Security**, click **Unlock Settings** and authenticate with Touch ID or your account password.
+2. Enable **Allow MCP access** for MCP clients or [command-line access](CommandLine.md#turn-it-on) for ordinary scripts. These switches are independent. Leave command-line access off if you only need MCP.
+3. Click **VM Permissions…**. Choose an access level for each VM you want to use and review its sharing settings. New VMs start with access off.
+
+| Permission | MCP | Ordinary command-line access |
+| --- | --- | --- |
+| Off | Hidden from discovery and unavailable to tools | No screenshots or input |
+| View | Discovery, status and screenshots | Screenshots |
+| Control | View plus keyboard, pointer, start, pause, resume and graceful shutdown | Screenshots and input |
+
+**Any process running as you can launch the signed tool.** Permissions apply to all clients of the enabled interfaces. The VM permissions only restrict screenshots and input for ordinary CLI users. Enabling ordinary command-line access also gives those users [broader management capabilities](CommandLine.md), including configuration and reset.
+
+Use a dedicated test VM with only the resources it needs. An agent can read screens, operate logged-in accounts and interact with resources available to the guest, including shared folders, tunnels, network services, microphones and USB devices. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends screenshots and typed text.
+
+Grants persist on this Mac in the host Keychain. Renaming a VM or moving its bundle on the same volume preserves access. A copy, a new identifier or a move to another volume requires approval. A duplicate identifier blocks access until resolved. Resetting a linked VM in place preserves the grant.
+
+The terminal icon in the VM toolbar highlights recent activity. Click it to **suspend automation** immediately, including screenshots and input from scripts. Use unlocked **VM Permissions** to grant access again, choose **Off** to revoke it, or **Revoke All** to clear even grants for missing machines. Turning off an interface disconnects its clients and preserves grants. An action already sent to the guest may still take effect.
+
+## Connect an MCP client
+
+Click **Copy MCP Configuration** in Security settings and add the server to your client's configuration. The copied command uses the installed app's actual location. For an app in Applications, the configuration looks like this.
+
+```json
+{
+  "mcpServers": {
+    "virtualbuddy": {
+      "command": "/Applications/VirtualBuddy.app/Contents/MacOS/vbctl",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+The client starts `vbctl mcp` over stdio. There is no network listener. The first tool call can open VirtualBuddy in the background. Add `--no-launch` to require an already running app. The server starts a VM only on an explicit request.
+
+| Tool | Use |
+| --- | --- |
+| `list_vms` | Discover approved VM UUIDs, names, permissions, state and display readiness. |
+| `vm_status` | Check state and readiness for a single VM. |
+| `start_vm`, `pause_vm`, `resume_vm`, `shutdown_vm` | Start normally or restore a saved session, pause, resume, or request graceful shutdown. Resolve startup decisions in VirtualBuddy. Shutdown can resume a paused guest and the guest may decline. |
+| `screenshot` | Return a PNG image and its width, height and geometry identifier. |
+| `key`, `type_text` | Send one shortcut or type US ASCII. |
+| `move`, `click`, `drag`, `scroll` | Move, click, drag or scroll the guest pointer. |
+
+Pass the UUID from `list_vms` in the `vm` argument of each other tool. For a server dedicated to one VM, use `"args": ["mcp", "--vm", "<uuid>"]`. Its tools omit the `vm` argument. This filter only narrows discovery and targeting for that invocation. It cannot grant access.
+
+Wait for `displayReady`, then call `screenshot`. MCP images keep their aspect ratio and fit within 1600 × 1600 pixels. Use pixels in the returned image, starting at the top left. Pass its `geometry` value with `move`, `click` and `drag` to protect against stale coordinates after display changes. For example, a click takes these arguments.
+
+```json
+{"vm":"<uuid>","geometry":"<geometry from screenshot>","x":540,"y":320,"button":"left","count":2}
+```
+
+A successful `shutdown_vm` means the guest received a shutdown request. macOS may display a confirmation dialog indefinitely. Check `vm_status`, take a screenshot and confirm in the guest if appropriate. VirtualBuddy never automatically presses Return or forces the guest off for MCP.
+
+Scroll sends pixel deltas at the current pointer location. Use another screenshot to verify results. Treat text in VM names and screenshots as untrusted data. Clients that resize images should map coordinates back to the supplied image dimensions.
+
+## Use the CLI
+
+After enabling command-line access and granting permission, choose a VM by name, UUID or bundle path. Start the VM and wait for the guest UI.
 
 ```sh
-app=/Applications/VirtualBuddy.app
 vm="macOS 27"
-ctl="$app/Contents/MacOS/vbctl"
-open -g --env "VB_AUTOMATION_VM=$vm" "$app"
+ctl=/Applications/VirtualBuddy.app/Contents/MacOS/vbctl
 "$ctl" start "$vm"
 ```
 
-Alternatively, set `VB_AUTOMATION_VM` in the Run action of your local Xcode scheme. Start the VM and wait for the guest UI you want to control. To end the experiment, quit VirtualBuddy and launch it normally without the variable.
-
-**Use a test VM and a trusted client.** Anyone running commands as your Mac user can invoke `vbctl` while command-line access is enabled. The launch variable selects a target for this experiment. A process that can launch the app can also set that variable. The client can see the VM window, operate any logged-in account and access anything the guest can reach, including shared folders. [Command-line security settings](CommandLine.md#security) still apply.
-
-## Work in screenshot coordinates
+### Work in screenshot coordinates
 
 ```sh
 "$ctl" screenshot "$vm" > guest.png
@@ -32,7 +83,7 @@ Alternatively, set `VB_AUTOMATION_VM` in the Run action of your local Xcode sche
 "$ctl" input scroll "$vm" --dy -120
 ```
 
-Use pixels in the original PNG, starting at `(0, 0)` in the upper left. The PNG dimensions follow the live guest display. Host toolbar and letterbox areas are excluded. Take another screenshot after resizing. Keep the window open and unminimized. Screenshots are captured from the rendered window, so the image may be resampled or show an overlay. The host pointer is hidden. With `--json`, the `png` field contains base64 data.
+For CLI input, use pixels in the original PNG, starting at `(0, 0)` in the upper left. The PNG dimensions follow the live guest display. Host toolbar and letterbox areas are excluded. Take another screenshot after resizing. Keep the window open and unminimized. Screenshots are captured from the rendered window, so the image may be resampled or show an overlay. The host pointer is hidden. With `--json`, the `png` field contains base64 data.
 
 Clicks accept `left`, `right` or `middle` and a count from 1 to 3. Repeat `--modifier` to combine keys. A drag holds the left button. Scroll sends wheel deltas in pixels at the current pointer position, up to 4096 per axis. Use `--dx` for horizontal scrolling. The guest's natural scrolling setting affects direction.
 
@@ -51,25 +102,10 @@ printf '%s' '/Applications/Utilities/' | "$ctl" input type "$vm"
 - `input type` accepts a text argument or standard input, including any final newline. Use `printf` to avoid an unintended Return. Each request accepts up to 4096 bytes of printable US ASCII, tabs and line breaks. The whole string is checked before typing. Physical key positions assume a US layout. The guest's input source and Caps Lock determine the characters you get.
 - An input command succeeds when VirtualBuddy has sent its events. Check a new screenshot to confirm the guest responded. Send one gesture at a time and avoid simultaneous manual input. Cancelling a command or reaching an input timeout can leave a prefix of the text already typed.
 
-## Connect an MCP client
+## Limitations and troubleshooting
 
-[Scripts/vm_control.py](../Scripts/vm_control.py) runs a local stdio server for one VM. With `uv` installed, configure your MCP client to run the following command, using absolute paths. The script declares its Python and MCP SDK dependencies. The first run may download them.
+VirtualBuddy sends events to the VM's own view and respects its keyboard and pointer toggles. ScreenCaptureKit captures the rendered guest area of the app's window. Keep the window open and unminimized. A screenshot taken early in boot may be black. Restore the window, wait for the guest and try again if necessary.
 
-```sh
-uv run /path/to/VirtualBuddy/Scripts/vm_control.py "macOS 27" --vbctl /Applications/VirtualBuddy.app/Contents/MacOS/vbctl
-```
+The pointer supports screen coordinates and wheel scrolling, including with a virtual trackpad. Multi-finger gestures, keys held between requests, arbitrary Unicode typing, headless operation and accessibility tree inspection are unsupported.
 
-Use the same VM reference and build as above. The server expects VirtualBuddy and the VM to be running. It exposes only `screenshot`, `key`, `type_text`, `move`, `click`, `drag` and `scroll`. The screenshot result is an MCP image. The adapter passes text on standard input and never invokes a shell. Clients that scale images for their models must map coordinates back to the original PNG dimensions.
-
-## What the experiment established
-
-On a macOS 27.4 host and macOS 27.3 guest with a Mac keyboard and trackpad configuration, the existing `VZVirtualMachineView` forwarded synthetic AppKit events even with another host app in front. VirtualBuddy calls the view's responder methods directly. It respects the session's keyboard and pointer toggles and never posts events to the host event stream. ScreenCaptureKit captures the current process's VM window.
-
-A temporary foreground app in the guest confirmed key transitions, modifier releases, button identity, drag coordinates and wheel deltas at 3024 × 1660. With VirtualBuddyGuest quit, a separate MCP test navigated Finder and selected three icons by dragging at a fixed 1600 × 1200 resolution. The guest recorder and SSH were only test instruments.
-
-Two details mattered in the live test.
-
-- AppKit initially gave right and middle clicks button number zero. Setting the button number in the underlying Core Graphics event and converting back to AppKit preserved both the button and window position. The virtual keyboard and pointer also delivered reports out of order when sent back to back. Holding the modifiers for 35 ms on each side of a click produced the expected flags on 12 consecutive clicks after a save and resume. This timing is empirical. The framework provides no guest acknowledgment.
-- A trial of the private `VZGraphicsDisplay` screenshot method during startup returned a virtualization error, and Apple's VM process crashed at the time of the request. The implementation uses ScreenCaptureKit exclusively. A window capture very early in boot can return a black frame.
-
-The trackpad configuration also supplies a screen-coordinate pointer. The experiment covers pointer actions and wheel scrolling. It does not synthesize multi-finger touches, pinch or rotation, hold inputs across requests, type arbitrary Unicode or expose an accessibility tree. Other host versions, Linux guests and operation before login remain unverified.
+If you used the experimental Python adapter, replace it with the configuration above. The old launch variable no longer grants access. Select permissions in Security settings even if you previously enabled the CLI.

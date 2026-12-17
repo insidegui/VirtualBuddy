@@ -46,11 +46,11 @@ public struct SettingsScreen: View {
         previewTab: SettingsTab? = nil,
         enableAutomaticUpdates: Binding<Bool>,
         deepLinkSentinel: @escaping @autoclosure () -> DeepLinkSentinel,
-        securitySession: SecuritySettingsSession = .shared
+        securitySession: SecuritySettingsSession? = nil
     ) {
         self._enableAutomaticUpdates = enableAutomaticUpdates
         self.deepLinkSentinel = deepLinkSentinel
-        self.securitySession = securitySession
+        self.securitySession = securitySession ?? .shared
 
         #if DEBUG
         self.previewTab = previewTab

@@ -99,6 +99,10 @@ struct SecuritySettingsStorage {
     var rememberTunnel: (_ key: String) throws -> Void
     var rememberedTunnelCount: () throws -> Int
     var forgetTunnels: () throws -> Void
+    var savedMCPAccess: () throws -> Data?
+    var saveMCPAccess: (Data) throws -> Void
+    var savedAutomationGrants: () throws -> Data?
+    var saveAutomationGrants: (Data) throws -> Void
     var savedCommandLineAccess: () throws -> Data?
     var saveCommandLineAccess: (Data) throws -> Void
 
@@ -120,6 +124,10 @@ struct SecuritySettingsStorage {
             rememberTunnel: { try tunnels.set(Data(), for: $0) },
             rememberedTunnelCount: tunnels.count,
             forgetTunnels: tunnels.removeAll,
+            savedMCPAccess: { try settings.data(for: "MCPAccess") },
+            saveMCPAccess: { try settings.set($0, for: "MCPAccess") },
+            savedAutomationGrants: { try settings.data(for: "AutomationGrants") },
+            saveAutomationGrants: { try settings.set($0, for: "AutomationGrants") },
             savedCommandLineAccess: { try settings.data(for: commandLineAccount) },
             saveCommandLineAccess: { try settings.set($0, for: commandLineAccount) }
         )
@@ -133,6 +141,8 @@ struct SecuritySettingsStorage {
             var level: Data?
             var tunnels = Set<String>()
             var commandLineAccess: Data?
+            var mcpAccess: Data?
+            var automationGrants: Data?
         }
         let values = Values()
         return Self(
@@ -142,6 +152,10 @@ struct SecuritySettingsStorage {
             rememberTunnel: { key in values.lock.withLock { _ = values.tunnels.insert(key) } },
             rememberedTunnelCount: { values.lock.withLock { values.tunnels.count } },
             forgetTunnels: { values.lock.withLock { values.tunnels.removeAll() } },
+            savedMCPAccess: { values.lock.withLock { values.mcpAccess } },
+            saveMCPAccess: { access in values.lock.withLock { values.mcpAccess = access } },
+            savedAutomationGrants: { values.lock.withLock { values.automationGrants } },
+            saveAutomationGrants: { grants in values.lock.withLock { values.automationGrants = grants } },
             savedCommandLineAccess: { values.lock.withLock { values.commandLineAccess } },
             saveCommandLineAccess: { access in values.lock.withLock { values.commandLineAccess = access } }
         )

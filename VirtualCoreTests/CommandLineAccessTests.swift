@@ -16,6 +16,33 @@ private func preferences(_ values: [String: Any] = [:]) -> VirtualBuddyManagedPr
 
 @MainActor
 struct CommandLineAccessTests {
+    @Test func independentlyGatedInterfacesAndAdministrativeOverrides() async throws {
+        let storage = SecuritySettingsStorage.inMemory()
+        let session = SecuritySettingsSession(storage: storage) { _ in }
+        #expect(throws: Failure.self) { try session.setMCPAccessEnabled(true) }
+        #expect(!MCPAccess.isEnabled(storage: storage, preferences: preferences()))
+        try await session.unlock()
+
+        for cli in [false, true] {
+            try session.setCommandLineAccessEnabled(cli)
+            for mcp in [false, true] {
+                try session.setMCPAccessEnabled(mcp)
+                for disableCLI in [false, true] {
+                    for disableMCP in [false, true] {
+                        let policy = preferences(["DisableCommandLineAccess": disableCLI, "DisableMCPAccess": disableMCP])
+                        #expect(CommandLineAccess.isEnabled(storage: storage, preferences: policy) == (cli && !disableCLI))
+                        #expect(MCPAccess.isEnabled(storage: storage, preferences: policy) == (mcp && !disableCLI && !disableMCP))
+                    }
+                }
+            }
+        }
+        var invalid = storage
+        invalid.savedMCPAccess = { Data("yes".utf8) }
+        #expect(!invalid.isMCPAccessEnabled())
+        invalid.savedMCPAccess = { throw Failure("Locked") }
+        #expect(!invalid.isMCPAccessEnabled())
+    }
+
     @Test func accessIsOffUnlessTheChoiceWasReadBackIntact() throws {
         let storage = SecuritySettingsStorage.inMemory()
         #expect(!storage.isCommandLineAccessEnabled())

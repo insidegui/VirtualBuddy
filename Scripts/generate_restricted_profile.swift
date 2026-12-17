@@ -26,6 +26,8 @@ func makeProfile(domain: String) throws -> Data {
         "DisableProvisioningRemoteLogin": true,
         "DisableProvisioningAutomaticLogin": true,
         "DisableDeveloperFeatures": true,
+        "DisableCommandLineAccess": true,
+        "DisableMCPAccess": true,
         "DisableServiceTunnels": true,
         "DisableServiceTunnelsToHostServices": true,
         "DisableServiceTunnelsToGuestServices": true,

@@ -2,22 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import VirtualUI
 
-/// A complete gesture. No key or button is left down between client requests.
-enum VMInput: Codable, Sendable {
-    enum Button: String, Codable, CaseIterable, Sendable { case left, right, middle }
-
-    struct Pixel: Codable, Sendable {
-        let x: Int
-        let y: Int
-    }
-
-    case key(String)
-    case type(String)
-    case move(Pixel)
-    case click(Pixel, button: Button, count: Int, modifiers: [VMKeyStroke.Modifier])
-    case drag(from: Pixel, to: Pixel)
-    case scroll(dx: Int32, dy: Int32)
-
+extension VMInput {
     var devices: Set<VMInputDevice> {
         switch self {
         case .key, .type: [.keyboard]
@@ -30,28 +15,7 @@ enum VMInput: Codable, Sendable {
 struct VMKeyStroke: Equatable, Sendable {
     static let maximumTextBytes = 4096
 
-    enum Modifier: String, Sendable, Codable, CaseIterable {
-        case command, shift, option, control
-
-        var code: UInt16 {
-            switch self {
-            case .command: UInt16(kVK_Command)
-            case .shift: UInt16(kVK_Shift)
-            case .option: UInt16(kVK_Option)
-            case .control: UInt16(kVK_Control)
-            }
-        }
-
-        var flags: NSEvent.ModifierFlags {
-            // flagsChanged identifies which side of the keyboard changed.
-            switch self {
-            case .command: [.command, .init(rawValue: UInt(NX_DEVICELCMDKEYMASK))]
-            case .shift: [.shift, .init(rawValue: UInt(NX_DEVICELSHIFTKEYMASK))]
-            case .option: [.option, .init(rawValue: UInt(NX_DEVICELALTKEYMASK))]
-            case .control: [.control, .init(rawValue: UInt(NX_DEVICELCTLKEYMASK))]
-            }
-        }
-    }
+    typealias Modifier = VMInput.Modifier
 
     let code: UInt16
     var modifiers: [Modifier] = []
@@ -126,6 +90,27 @@ struct VMKeyStroke: Equatable, Sendable {
                 throw ControlError(.unsupported, "Typing supports printable US ASCII, Tab and Return.")
             }
             return stroke
+        }
+    }
+}
+
+extension VMInput.Modifier {
+    var code: UInt16 {
+        switch self {
+        case .command: UInt16(kVK_Command)
+        case .shift: UInt16(kVK_Shift)
+        case .option: UInt16(kVK_Option)
+        case .control: UInt16(kVK_Control)
+        }
+    }
+
+    var flags: NSEvent.ModifierFlags {
+        // flagsChanged identifies which side of the keyboard changed.
+        switch self {
+        case .command: [.command, .init(rawValue: UInt(NX_DEVICELCMDKEYMASK))]
+        case .shift: [.shift, .init(rawValue: UInt(NX_DEVICELSHIFTKEYMASK))]
+        case .option: [.option, .init(rawValue: UInt(NX_DEVICELALTKEYMASK))]
+        case .control: [.control, .init(rawValue: UInt(NX_DEVICELCTLKEYMASK))]
         }
     }
 }

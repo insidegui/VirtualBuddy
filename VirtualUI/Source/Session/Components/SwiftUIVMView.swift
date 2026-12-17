@@ -112,6 +112,7 @@ final class VMViewController: NSViewController {
     var virtualMachine: VZVirtualMachine? {
         didSet {
             guard virtualMachine !== oldValue else { return }
+            vmView.interruptAutomation?()
             vmView.virtualMachine = virtualMachine
         }
     }
@@ -267,7 +268,12 @@ extension VMEventDeliveryMask {
 }
 
 final class VirtualBuddyVMView: VZVirtualMachineView {
+    var interruptAutomation: (@MainActor () -> Void)?
+
     var eventDeliveryMask = VMEventDeliveryMask.all {
+        willSet {
+            if !newValue.isSuperset(of: eventDeliveryMask) { interruptAutomation?() }
+        }
         didSet {
             guard eventDeliveryMask != oldValue else { return }
 
@@ -370,6 +376,7 @@ final class VirtualBuddyVMView: VZVirtualMachineView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow !== window { interruptAutomation?() }
         super.viewWillMove(toWindow: newWindow)
 
         stopInputToggleMonitoring()

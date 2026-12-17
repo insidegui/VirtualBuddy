@@ -32,6 +32,16 @@ public struct DebugPeerRequirement: @unchecked Sendable {
 
     private init(_ requirement: SecRequirement) { self.requirement = requirement }
 
+    /// Verify a bundled executable before launching it. The connection is checked
+    /// independently against the kernel's audit token after launch.
+    public func validateExecutable(at url: URL) throws {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+              SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess else {
+            throw POSIXError(.EACCES)
+        }
+    }
+
     fileprivate func validate(_ token: audit_token_t) throws {
         let attributes = [kSecGuestAttributeAudit: withUnsafeBytes(of: token) { Data($0) }] as CFDictionary
         var peer: SecCode?

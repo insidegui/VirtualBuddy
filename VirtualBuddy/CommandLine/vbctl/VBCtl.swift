@@ -4,13 +4,13 @@ import Foundation
 /// Controls VirtualBuddy and its virtual machines from the command line.
 ///
 /// The tool is the app's own executable under another name. It does nothing by itself: every command is
-/// sent to the running app over the control socket, which only exists while command-line access is enabled.
+/// sent to the running app over a local socket. The MCP server has its own socket and access switch.
 struct VBCtl: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vbctl",
         abstract: "Control VirtualBuddy and its virtual machines.",
         discussion: """
-        Command-line access has to be enabled in VirtualBuddy Settings → Security. VirtualBuddy is opened in the \
+        Enable command-line access (or MCP access for 'vbctl mcp') in VirtualBuddy Settings → Security. VirtualBuddy is opened in the \
         background when it isn't running.
 
         A virtual machine is referred to by its name, its UUID or the path of its bundle.
@@ -19,7 +19,7 @@ struct VBCtl: AsyncParsableCommand {
         6 guest app unavailable or feature unsupported, 7 timed out, 8 needs review or restricted by your organization.
         """,
         subcommands: [
-            List.self, Status.self, Library.self,
+            MCP.self, List.self, Status.self, Library.self,
             Open.self, Start.self, Stop.self, Pause.self, Resume.self, Save.self,
             Guest.self, Tunnel.self, Display.self, Input.self, Screenshot.self, Share.self, Network.self, USB.self,
             Base.self, Create.self, Reset.self,

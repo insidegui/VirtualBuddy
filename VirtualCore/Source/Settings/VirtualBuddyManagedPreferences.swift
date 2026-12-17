@@ -36,6 +36,7 @@ public enum VirtualBuddyManagedPreferences: ManagedPreferencesNamespace {
         }
         Group("Automation") {
             Preference<Bool>.disableCommandLineAccess
+            Preference<Bool>.disableMCPAccess
         }
     }
 
@@ -63,11 +64,21 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
         }
     }
 
+    static let disableMCPAccess = Self("DisableMCPAccess", title: "Disable MCP Access", default: false) {
+        Summary("Prevents the VirtualBuddy MCP server from accessing virtual machines.")
+        DefaultBehavior("When absent or false, the user's MCP setting applies unless command-line access is restricted.")
+        Behavior("Locks MCP access off and closes active MCP connections. Saved grants and ordinary CLI access are unaffected.")
+        Options {
+            Option(true, "Disable MCP access.")
+            Option(false, "Allow users to choose whether to enable MCP access.")
+        }
+    }
+
     static let disableCommandLineAccess = Self("DisableCommandLineAccess", title: "Disable Command-Line Access", default: false) {
         Summary("Prevents the vbctl command-line tool from controlling VirtualBuddy.")
         Discussion("Command-line access lets vbctl, which is part of the VirtualBuddy app, start and stop virtual machines, change the settings of running virtual machines and use guest features. Users turn it on in VirtualBuddy's Security settings.")
         DefaultBehavior("When absent or false, VirtualBuddy uses the user's Command Line setting, which is off until the user turns it on. Invalid values fall back to false.")
-        Behavior("Locks the Command Line switch off and closes the socket vbctl connects to. Commands that are already running are refused when they next ask for something.")
+        Behavior("Locks both the Command Line and MCP switches off and closes both sockets. Commands that are already running are refused when they next ask for something.")
         Behavior("Deep links are unaffected. Removing the restriction restores the user's saved setting.")
         Options {
             Option(true, "Disable command-line access.")

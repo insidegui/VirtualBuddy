@@ -4,19 +4,25 @@ import Observation
 
 /// The only way to change the host's security settings.
 ///
-/// Settings stay readable at all times, but changing one requires the user to have proven they're present
-/// with Touch ID or their account password. The proof lasts until ``lock()``, which the settings window
+/// Settings stay readable at all times. Granting access or changing policy requires proof of presence
+/// with Touch ID or the account password. Emergency suspension can only remove access.
+/// The proof lasts until ``lock()``, which the settings window
 /// calls when it goes away.
 @MainActor @Observable
 public final class SecuritySettingsSession {
     public static let shared = SecuritySettingsSession()
 
     public private(set) var isUnlocked = false
-    public private(set) var tunnelLevel: ServiceTunnelSecurityLevel
+    public private(set) var tunnelLevel: ServiceTunnelSecurityLevel = .strictest
     /// How many reviewed tunnels are remembered, or `nil` when the Keychain can't be read.
     public private(set) var rememberedTunnelCount: Int?
     /// Whether the user lets `vbctl` control the app. An organization can still keep it off, see ``CommandLineAccess``.
-    public private(set) var isCommandLineAccessEnabled: Bool
+    public private(set) var isCommandLineAccessEnabled = false
+
+    public private(set) var isMCPAccessEnabled = false
+    private var grants: AutomationGrants?
+    private var suspended = Set<UUID>()
+    public private(set) var lastAutomationActivity = [UUID: Date]()
 
     @ObservationIgnored private let storage: SecuritySettingsStorage
     @ObservationIgnored private let authenticate: @MainActor (_ reason: String) async throws -> Void
@@ -29,16 +35,15 @@ public final class SecuritySettingsSession {
     init(storage: SecuritySettingsStorage, authenticate: @escaping @MainActor (_ reason: String) async throws -> Void) {
         self.storage = storage
         self.authenticate = authenticate
-        tunnelLevel = storage.tunnelLevel()
-        rememberedTunnelCount = try? storage.rememberedTunnelCount()
-        isCommandLineAccessEnabled = storage.isCommandLineAccessEnabled()
+        reload()
     }
 
     #if DEBUG
     /// Keeps its settings in memory and unlocks without asking, for previews.
-    public static func preview(commandLineAccess: Bool = false) -> SecuritySettingsSession {
+    public static func preview(commandLineAccess: Bool = false, mcpAccess: Bool = false) -> SecuritySettingsSession {
         let storage = SecuritySettingsStorage.inMemory()
         try? storage.setCommandLineAccessEnabled(commandLineAccess)
+        if mcpAccess { try? storage.saveMCPAccess(Data("Enabled".utf8)) }
         return SecuritySettingsSession(storage: storage, authenticate: { _ in })
     }
     #endif
@@ -67,6 +72,71 @@ public final class SecuritySettingsSession {
         tunnelLevel = storage.tunnelLevel()
         rememberedTunnelCount = try? storage.rememberedTunnelCount()
         isCommandLineAccessEnabled = storage.isCommandLineAccessEnabled()
+        isMCPAccessEnabled = storage.isMCPAccessEnabled()
+        grants = try? storage.automationGrants()
+    }
+
+    public func setMCPAccessEnabled(_ enabled: Bool) throws {
+        try requireUnlocked()
+        try storage.saveMCPAccess(enabled ? Data("Enabled".utf8) : Data())
+        SecuritySettingsLog.logger.notice("MCP access changed to \(enabled, privacy: .public)")
+        reload()
+        notify()
+    }
+
+    public var canReadGrants: Bool { grants != nil }
+    public var hasGrants: Bool { grants?.machines.isEmpty == false }
+
+    public func permission(for vm: VBVirtualMachine) -> VMAccess {
+        guard let identity = try? AutomationIdentity(vm), !suspended.contains(vm.uuid) else { return .off }
+        return grants?.access(for: identity) ?? .off
+    }
+
+    /// Enforcement always reads the host's current record. The observable copy is for UI only.
+    public func effectiveAccess(for identity: AutomationIdentity) -> VMAccess {
+        guard !suspended.contains(identity.uuid) else { return .off }
+        return (try? storage.automationGrants().access(for: identity)) ?? .off
+    }
+
+    public func setAccess(_ access: VMAccess, for identity: AutomationIdentity) throws {
+        try requireUnlocked()
+        var current = try storage.automationGrants()
+        current.machines[identity.uuid] = access == .off ? nil : .init(identity: identity, access: access, suspended: false)
+        try storage.store(current)
+        suspended.remove(identity.uuid)
+        SecuritySettingsLog.logger.notice("VM automation permission changed to \(access.rawValue, privacy: .public)")
+        reload()
+        notify()
+    }
+
+    public func forgetAutomationGrants() throws {
+        try requireUnlocked()
+        try storage.store(AutomationGrants())
+        suspended.removeAll()
+        SecuritySettingsLog.logger.notice("Cleared all VM automation permissions")
+        reload()
+        notify()
+    }
+
+    public func recordAutomationActivity(for id: UUID) {
+        lastAutomationActivity[id] = Date()
+    }
+
+    public func isSuspended(_ id: UUID) -> Bool {
+        suspended.contains(id) || grants?.machines[id]?.suspended == true
+    }
+
+    /// Emergency stop can only reduce access. Even a failed write stops this process immediately.
+    public func suspendAutomation(for id: UUID) throws {
+        suspended.insert(id)
+        defer {
+            reload()
+            notify()
+        }
+        var current = try storage.automationGrants()
+        current.machines[id]?.suspended = true
+        try storage.store(current)
+        SecuritySettingsLog.logger.notice("Suspended VM automation")
     }
 
     public func setCommandLineAccessEnabled(_ enabled: Bool) throws {

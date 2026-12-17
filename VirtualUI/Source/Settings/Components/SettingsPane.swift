@@ -72,6 +72,7 @@ extension View {
 
 /// Lets a short list fit its contents while keeping long lists within the pane.
 struct SettingsItemList<Rows: View>: View {
+    var maximumHeight: CGFloat = 220
     @ViewBuilder var rows: Rows
     @Environment(\.displayScale) private var displayScale
     @State private var metrics: ContentMetrics?
@@ -95,7 +96,7 @@ struct SettingsItemList<Rows: View>: View {
             .backgroundPreferenceValue(FirstListTitleBaseline.self) { anchor in
                 Color.clear.onGeometryChange(for: ContentMetrics.self) { geometry in
                     ContentMetrics(
-                        viewportHeight: min(geometry.size.height, 220),
+                        viewportHeight: min(geometry.size.height, maximumHeight),
                         firstBaseline: anchor.map { geometry[$0].y }
                     )
                 } action: { metrics = $0 }

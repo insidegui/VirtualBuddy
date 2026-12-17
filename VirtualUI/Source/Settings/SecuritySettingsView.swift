@@ -47,7 +47,7 @@ struct SecuritySettingsView: View {
             SettingsDivider()
 
             SettingsRow("App access:") {
-                SettingsItemList {
+                SettingsItemList(maximumHeight: 120) {
                     if descriptors.isEmpty {
                         Text("No apps have requested access.")
                             .settingsListItemTitle()
@@ -118,6 +118,10 @@ struct SecuritySettingsView: View {
                     CommandLineToolSettings(installer: commandLineTool)
                 }
             }
+
+            SettingsDivider()
+
+            AutomationSettingsRow(session: session, commandLineRestricted: commandLineAccessDisabled)
         }
         .task {
             for await descriptors in store.clientDescriptors() {
@@ -381,7 +385,7 @@ extension DeepLinkSentinel {
     SettingsScreen.preview(.security)
 }
 
-#Preview("Security Settings (Command Line On)") {
-    SettingsScreen.preview(.security, securitySession: .preview(commandLineAccess: true))
+#Preview("Security Settings (Automation On)") {
+    SettingsScreen.preview(.security, securitySession: .preview(commandLineAccess: true, mcpAccess: true))
 }
 #endif

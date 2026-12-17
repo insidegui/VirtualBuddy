@@ -44,7 +44,8 @@ If a macOS restore image requires newer device support on the host, the catalog 
 - [Run and debug Mac apps in a VM from Xcode](#run-a-macos-app-from-xcode).
 - [Create VMs from a shared base image](#create-vms-from-a-shared-base-image) and reset them between tests on a Mac running macOS 27 or later.
 - Forward loopback TCP ports and Unix sockets between your Mac and a macOS guest with [Service Tunnels](./Documentation/ServiceTunnels.md), even when the VM’s network adapter is off.
-- Control VMs from Terminal and scripts with [`vbctl`](./Documentation/CommandLine.md). Turn on command-line access in **VirtualBuddy → Settings → Security**. Source builds also include [experimental keyboard, pointer and screenshot control for scripts and MCP clients](./Documentation/VMInput.md).
+- Control VMs from Terminal and scripts with [`vbctl`](./Documentation/CommandLine.md). Turn on command-line access in **VirtualBuddy → Settings → Security**. Authorize screenshots and keyboard and pointer input for individual VMs.
+- Connect AI agents with the [built-in MCP server](./Documentation/VMInput.md#connect-an-mcp-client) on macOS 15 or later. Enable MCP independently of command-line access and choose which VMs agents can view or control.
 - While a VM is running, choose **Guest → Virtual Machine Settings…** to change shared folders or display resolution. For macOS guests, changing resolution this way requires macOS 14 or later.
 - Toggle Dark Mode or choose **Automatically Sync with Host** from the VirtualBuddyGuest status button in the VM toolbar.
 - Right-click a VM in the library and choose **Get Info…** to see the macOS version and build that VirtualBuddyGuest last reported.
@@ -98,5 +99,5 @@ For older guests, use macOS File Sharing over the VM’s network connection.
 
 1. Open `VirtualBuddy.xcodeproj` in Xcode 27 with the macOS 27 SDK.
 2. In [Signing.xcconfig](./VirtualBuddy/Config/Signing.xcconfig), set `VB_BUNDLE_ID_PREFIX` to a unique prefix such as `com.yourname.` (including the trailing period).
-3. In **Signing & Capabilities**, select your development team for the app and its embedded targets, including `VirtualBuddyGuest`, `VirtualBuddyGuestHelper`, and `VirtualInstallationService`. Set `VB_DEVELOPMENT_TEAM` in [Security.xcconfig](./VirtualBuddy/Config/Security.xcconfig) to the same team ID for the installation service’s signing checks.
+3. In **Signing & Capabilities**, select your development team for the app and its embedded targets, including `VirtualBuddyGuest`, `VirtualBuddyGuestHelper`, `VirtualBuddyMCP`, and `VirtualInstallationService`. Set `VB_DEVELOPMENT_TEAM` in [Security.xcconfig](./VirtualBuddy/Config/Security.xcconfig) to the same team ID for the installation service’s signing checks.
 4. Choose the **VirtualBuddy** scheme and build and run it on **My Mac**.

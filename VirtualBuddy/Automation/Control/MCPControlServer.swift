@@ -1,0 +1,156 @@
+import Foundation
+import MacDebugProtocol
+import OSLog
+import VirtualCore
+import VirtualUI
+
+extension AutomationRequest.Action {
+    var permission: VMAccess {
+        switch self {
+        case .list, .status, .screenshot: .view
+        case .start, .shutdown, .pause, .resume, .input: .control
+        }
+    }
+}
+
+@MainActor
+final class MCPControlServer {
+    private let interaction: VMInteractionService
+    private var automation: VMAutomationService { interaction.automation }
+    private let logger = Logger(for: MCPControlServer.self)
+    private var listener: LocalControlListener?
+    private let enabled: () -> Bool
+
+    init(interaction: VMInteractionService, enabled: @escaping () -> Bool = { MCPAccess.isEnabled }) {
+        self.interaction = interaction
+        self.enabled = enabled
+    }
+
+    func refresh() throws {
+        guard enabled() else { return stop() }
+        if let listener {
+            listener.reauthorize()
+            return
+        }
+        let endpoint = try AutomationEndpoint(role: .host)
+        let listener = LocalControlListener(url: endpoint.url, runtime: AutomationEndpoint.runtime, peer: { endpoint.peer }) { [weak self] socket, id in
+            await self?.serve(socket, id: id)
+        }
+        try listener.start()
+        self.listener = listener
+    }
+
+    func stop() {
+        listener?.stop()
+        listener = nil
+    }
+
+    private func serve(_ socket: DebugSocket, id: UUID) async {
+        guard let request = try? await socket.receive(AutomationRequest.self, within: .seconds(10)) else { return }
+        listener?.monitor(id) { [weak self] in
+            // A list may include several grants. Discard any in-flight listing on a policy change.
+            if case .list = request.action { return false }
+            return self?.isAuthorized(request) == true
+        }
+        await LocalControlListener.whileConnected(to: socket) { [self] in
+            do {
+                let (reply, data) = try await handle(request)
+                try Task.checkCancellation()
+                guard isAuthorized(request) else { throw AutomationFailure("Access was revoked.") }
+                try await socket.send(reply)
+                if let data { try await socket.write(data) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                logger.notice("MCP request failed or was denied")
+                // Host and framework errors may contain paths, names or other private data.
+                let message = (error as? AutomationFailure)?.message ?? "The VM operation failed. Check its state in VirtualBuddy."
+                try? await socket.send(AutomationReply.failure(message))
+            }
+        }
+    }
+
+    /// Resolve only an exact, unique UUID. Never pass an agent's selection
+    /// through the CLI's name-first resolver or disclose why a VM was omitted.
+    private func target(_ request: AutomationRequest) -> VBVirtualMachine? {
+        guard let id = request.vm, let vm = automation.library.virtualMachines.first(where: { $0.uuid == id }),
+              interaction.access(vm).allows(request.action.permission) else { return nil }
+        return vm
+    }
+
+    private func isAuthorized(_ request: AutomationRequest) -> Bool {
+        guard enabled() else { return false }
+        if case .list = request.action { return true }
+        return target(request) != nil
+    }
+
+    private func status(_ vm: VBVirtualMachine) -> AutomationMachine? {
+        let access = interaction.access(vm)
+        guard access != .off else { return nil }
+        let session = automation.sessionManager.session(for: vm)
+        let state = automation.controller(for: vm)?.state.controlName
+            ?? (vm.needsInstall ? "not-installed" : vm.savedSession == nil ? "stopped" : "saved")
+        return AutomationMachine(uuid: vm.uuid, name: vm.name, state: state, access: access.rawValue,
+                                 displayReady: session.flatMap { DisplayGeometry($0) } != nil)
+    }
+
+    func handle(_ request: AutomationRequest) async throws -> (AutomationReply, Data?) {
+        try Task.checkCancellation()
+        guard enabled() else { throw AutomationFailure("MCP access is disabled.") }
+        guard request.version == AutomationRequest.version else {
+            throw AutomationFailure("Restart VirtualBuddy and the MCP client to use matching versions.")
+        }
+        if case .list = request.action {
+            let machines = automation.library.virtualMachines
+                .filter { request.vm == nil || $0.uuid == request.vm }
+                .compactMap(status)
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return (.machines(machines), nil)
+        }
+        guard let vm = target(request) else {
+            throw AutomationFailure("The VM is unavailable or lacks permission. Check list_vms and Settings → Security.")
+        }
+
+        switch request.action {
+        case .list, .status: break
+        case .input, .screenshot:
+            do {
+                if case .input(let action, let geometry) = request.action {
+                    try await interaction.input(action, to: vm, timeout: 60, scaled: true, token: geometry)
+                } else {
+                    let capture = try await interaction.capture(vm, scaled: true)
+                    return (.screenshot(capture.image), capture.data)
+                }
+            } catch let error as ControlError {
+                throw AutomationFailure(error.message)
+            }
+        case .start, .shutdown, .pause, .resume:
+            try await changeState(request.action, of: vm)
+        }
+        guard let result = status(vm) else { throw AutomationFailure("Access was revoked.") }
+        return (.status(result), nil)
+    }
+
+    private func changeState(_ action: AutomationRequest.Action, of vm: VBVirtualMachine) async throws {
+        interaction.security.recordAutomationActivity(for: vm.uuid)
+        logger.debug("Requested VM lifecycle change via MCP")
+        do {
+            if case .start = action {
+                guard !vm.needsInstall else { throw AutomationFailure("Finish installation in VirtualBuddy first.") }
+                _ = try await automation.start(vm, options: ControlStartOptions())
+                return
+            }
+            guard let controller = automation.controller(for: vm) else { throw AutomationFailure("The VM isn't running.") }
+            switch action {
+            case .shutdown: try await automation.shutdown(vm, controller: controller)
+            case .pause where controller.canPause: try await controller.pause()
+            case .resume where controller.canResume: try await controller.resume()
+            default: throw AutomationFailure("The VM is in the wrong state. Check vm_status.")
+            }
+        } catch let error as AutomationFailure {
+            throw error
+        } catch {
+            try Task.checkCancellation()
+            throw AutomationFailure("The VM couldn't change state. Check vm_status and resolve any saved state or startup issues in VirtualBuddy.")
+        }
+    }
+}

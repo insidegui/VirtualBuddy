@@ -180,6 +180,44 @@ struct ControlServerTests {
         }
     }
 
+    @Test func revokingAccessCancelsAnInFlightRequest() async throws {
+        let recorder = Recorder()
+        let server = ControlServer(socketURL: socketURL, runtimeDirectory: directory, permission: { _ in
+            recorder.isAuthorized
+        }, authorize: {}) { _, report in
+            await report("Waiting")
+            defer { if Task.isCancelled { recorder.cancellations += 1 } }
+            try await Task.sleep(for: .seconds(60))
+            return .message("Unexpected reply")
+        }
+        defer {
+            server.stop()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        try server.start()
+        let socket = try connect()
+        defer { socket.close() }
+        try await socket.send(ControlRequest(command: .screenshot(vm: "Test")))
+        _ = try await receive(from: socket)
+        recorder.isAuthorized = false
+        server.reauthorize()
+        await #expect(throws: (any Error).self) { try await receive(from: socket) }
+        #expect(recorder.cancellations == 1)
+        #expect(server.isListening)
+    }
+
+    @Test func aSecondListenerCannotReplaceALiveEndpoint() async throws {
+        try await withServer(Recorder()) { _, _ in .message("Original") } _: { _ in
+            let duplicate = ControlServer(socketURL: socketURL, runtimeDirectory: directory, authorize: {}) { _, _ in
+                .message("Unexpected")
+            }
+            defer { duplicate.stop() }
+            #expect(throws: POSIXError.self) { try duplicate.start() }
+            let result = try await exchange(.init(command: .library))
+            #expect(message(result.last) == "Original")
+        }
+    }
+
     @Test func closesTheSocketWhenItStopsAndCanStartAgain() async throws {
         let recorder = Recorder()
         try await withServer(recorder) { _, _ in .message("Done") } _: { server in

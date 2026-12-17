@@ -13,11 +13,11 @@ final class ControlRequestHandler {
 
     private let automation: VMAutomationService
     private var library: VMLibraryController { automation.library }
-    private var activeInput = Set<UUID>()
-    private var capturingDisplay = false
+    let interaction: VMInteractionService
 
     init(automation: VMAutomationService) {
         self.automation = automation
+        self.interaction = VMInteractionService(automation: automation, security: .shared)
     }
 
     func handle(_ request: ControlRequest, report: @escaping Report) async throws -> ControlPayload {
@@ -49,19 +49,19 @@ final class ControlRequestHandler {
         case .pause(let vm):
             let vm = try machine(vm)
             let controller = try sessionController(for: vm)
-            guard controller.canPause else { throw invalidState(vm, controller, "so it can't be paused") }
+            guard controller.canPause else { throw automation.invalidState(vm, controller, "so it can't be paused") }
             try await controller.pause()
             return .message("Paused \(vm.name.wrappedInSmartQuotes).")
         case .resume(let vm):
             let vm = try machine(vm)
             let controller = try sessionController(for: vm)
-            guard controller.canResume else { throw invalidState(vm, controller, "so there's nothing to resume. Use `vbctl start` to start it") }
+            guard controller.canResume else { throw automation.invalidState(vm, controller, "so there's nothing to resume. Use `vbctl start` to start it") }
             try await controller.resume()
             return .message("Resumed \(vm.name.wrappedInSmartQuotes).")
         case .save(let vm):
             let vm = try machine(vm)
             let controller = try sessionController(for: vm)
-            guard controller.state.canSaveAndClose else { throw invalidState(vm, controller, "so its state can't be saved") }
+            guard controller.state.canSaveAndClose else { throw automation.invalidState(vm, controller, "so its state can't be saved") }
             try await controller.saveAndStop()
             return .message("Saved the state of \(vm.name.wrappedInSmartQuotes) and stopped it.")
 
@@ -92,25 +92,11 @@ final class ControlRequestHandler {
         case .display(let vm, let change):
             return .display(try display(of: try machine(vm), change: change))
         case .input(let reference, let action):
-            let session = try automationSession(reference)
-            let id = session.virtualMachine.uuid
-            guard activeInput.insert(id).inserted else {
-                throw ControlError(.invalidState, "Another input command is in progress for this VM.")
-            }
-            defer { activeInput.remove(id) }
-            try await VMInputDelivery(session: session, action: action).send(timeout: timeout)
-            return .message("Sent input to \(session.virtualMachine.name.wrappedInSmartQuotes).")
+            let target = try machine(reference)
+            try await interaction.input(action, to: target, timeout: timeout)
+            return .message("Sent input to \(target.name.wrappedInSmartQuotes).")
         case .screenshot(let reference):
-            let session = try automationSession(reference)
-            guard #available(macOS 14.4, *) else {
-                throw ControlError(.unsupported, "Capturing a VM window requires macOS 14.4 or later.")
-            }
-            guard !capturingDisplay else {
-                throw ControlError(.invalidState, "A screenshot is already in progress.")
-            }
-            capturingDisplay = true
-            defer { capturingDisplay = false }
-            return .screenshot(try await VMDisplayCapture.screenshot(of: session))
+            return .screenshot(try await interaction.capture(machine(reference), scaled: false).data)
 
         case .shareList(let vm):
             return .shares(shares(of: try machine(vm)))
@@ -147,18 +133,6 @@ final class ControlRequestHandler {
 
     // MARK: - Lookup
 
-    private func automationSession(_ reference: String) throws -> VirtualMachineSessionUI {
-        let vm = try machine(reference)
-        guard let target = ProcessInfo.processInfo.environment["VB_AUTOMATION_VM"],
-              try machine(target).id == vm.id else {
-            throw ControlError(.accessDisabled, "To enable experimental input and screenshots, launch VirtualBuddy with VB_AUTOMATION_VM set to this VM's name, UUID or path.")
-        }
-        guard let session = automation.sessionManager.session(for: vm), session.controller.state.isRunning else {
-            throw ControlError(.invalidState, "\(vm.name.wrappedInSmartQuotes) must be running.")
-        }
-        return session
-    }
-
     private func machine(_ reference: String) throws -> VBVirtualMachine {
         try automation.virtualMachine(matching: reference)
     }
@@ -183,13 +157,9 @@ final class ControlRequestHandler {
     private func liveController(for vm: VBVirtualMachine) throws -> VMController {
         let controller = try sessionController(for: vm)
         guard controller.state.isRunning || controller.state.isPaused else {
-            throw invalidState(vm, controller, "and this needs it to be running")
+            throw automation.invalidState(vm, controller, "and this needs it to be running")
         }
         return controller
-    }
-
-    private func invalidState(_ vm: VBVirtualMachine, _ controller: VMController, _ consequence: String) -> ControlError {
-        ControlError(.invalidState, "\(vm.name.wrappedInSmartQuotes) is \(controller.state.controlDescription), \(consequence).")
     }
 
     /// The saved model of a virtual machine, as its session has it when there is one.
@@ -270,40 +240,7 @@ final class ControlRequestHandler {
     // MARK: - Lifecycle
 
     private func start(_ vm: VBVirtualMachine, options: ControlStartOptions, timeout: Double?, report: Report) async throws -> ControlPayload {
-        let sessionOptions = VMSessionOptions(
-            bootInRecoveryMode: options.recovery,
-            bootInDFUMode: options.dfu,
-            bootOnInstallDevice: options.installDevice
-        )
-
-        let controller = try automation.session(for: vm).controller
-
-        if controller.state.isRunning || controller.state.isPaused {
-            guard !sessionOptions.requestsSpecialBoot else {
-                throw invalidState(vm, controller, "and it has to be stopped before it can start with different boot options")
-            }
-            if controller.canResume { try await controller.resume() }
-        } else {
-            guard controller.canStart else { throw invalidState(vm, controller, "so it can't be started right now") }
-
-            controller.reloadSavedSession()
-            controller.options = sessionOptions
-
-            do {
-                try await controller.start(discardingSavedSession: options.discardSavedState && controller.savedSession != nil, unattended: true)
-            } catch SavedSessionError.discardConfirmationRequired {
-                throw ControlError(.invalidState, "\(vm.name.wrappedInSmartQuotes) has a saved state, which these boot options can't continue from. Pass --discard-saved-state to delete the saved state and start anyway.")
-            } catch SavedSessionError.recoveryRequired(let issue) {
-                throw ControlError(.invalidState, "\(issue.explanation) Open \(vm.name.wrappedInSmartQuotes) in VirtualBuddy to decide what to do with its saved state.")
-            } catch SavedSessionError.restoreFailed(let error) {
-                throw ControlError(.failure, "The saved state of \(vm.name.wrappedInSmartQuotes) couldn't be restored. \(error.localizedDescription) Pass --discard-saved-state to delete the saved state and start anyway.")
-            }
-
-            guard controller.state.isRunning else {
-                throw ControlError(.failure, "\(vm.name.wrappedInSmartQuotes) didn't start. It's \(controller.state.controlDescription).")
-            }
-        }
-
+        let controller = try await automation.start(vm, options: options)
         if options.waitForGuest {
             try await waitForGuest(in: controller, timeout: timeout, report: report)
         }
@@ -313,20 +250,14 @@ final class ControlRequestHandler {
 
     private func stop(_ vm: VBVirtualMachine, force: Bool, wait: Bool, timeout: Double?) async throws -> ControlPayload {
         let controller = try sessionController(for: vm)
-        guard controller.state.isActive else { throw invalidState(vm, controller, "so there's nothing to stop") }
+        guard controller.state.isActive else { throw automation.invalidState(vm, controller, "so there's nothing to stop") }
 
         if force {
             try await controller.forceStop()
             return .message("Stopped \(vm.name.wrappedInSmartQuotes).")
         }
 
-        guard controller.state.isRunning || controller.state.isPaused else {
-            throw invalidState(vm, controller, "so it can't be asked to shut down. Pass --force to stop it regardless")
-        }
-
-        // A paused guest can't act on the request.
-        if controller.state.isPaused { try await controller.resume() }
-        try await controller.stop()
+        try await automation.shutdown(vm, controller: controller)
 
         guard wait else { return .message("Asked \(vm.name.wrappedInSmartQuotes) to shut down.") }
 
@@ -776,7 +707,7 @@ final class ControlRequestHandler {
     /// Both of these change what's on the virtual machine's disk, or copy it, which can't happen while something is using it.
     private func requireStopped(_ vm: VBVirtualMachine, _ consequence: String) throws {
         guard let controller = automation.controller(for: vm), controller.state.isActive else { return }
-        throw invalidState(vm, controller, consequence)
+        throw automation.invalidState(vm, controller, consequence)
     }
 
     private func baseImageOperation<T>(_ work: () async throws -> T) async throws -> T {

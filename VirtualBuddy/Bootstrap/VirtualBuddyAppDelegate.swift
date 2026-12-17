@@ -36,9 +36,13 @@ import Combine
 
     private lazy var debugBroker = DebugBroker(library: library)
 
+    private lazy var commandHandler = ControlRequestHandler(automation: VMAutomationService(library: library, sessionManager: sessionManager))
+    private lazy var mcpServer = MCPControlServer(interaction: commandHandler.interaction)
+    private var automationMonitor: AutomationAccessMonitor?
+
     private lazy var controlServer: ControlServer = {
-        let handler = ControlRequestHandler(automation: VMAutomationService(library: library, sessionManager: sessionManager))
-        return ControlServer {
+        let handler = commandHandler
+        return ControlServer(permission: handler.interaction.permits) {
             try CommandLineAccess.requireEnabled()
         } handler: { request, report in
             try await handler.handle(request, report: report)
@@ -57,6 +61,8 @@ import Combine
         XcodeDebugSetup.observeCachePreparation()
         commandLineAccess.onChange = { [weak self] enabled in self?.setAcceptsCommandLineConnections(enabled) }
         setAcceptsCommandLineConnections(commandLineAccess.isEnabled)
+        automationMonitor = AutomationAccessMonitor { [weak self] in self?.refreshAutomationAccess() }
+        refreshAutomationAccess()
         CommandLineToolInstaller.current.repairIfNeeded()
         GuestAdditionsDiskImage.default.$state.sink { state in
             switch state {
@@ -105,7 +111,17 @@ import Combine
         }
     }
 
+    private func refreshAutomationAccess() {
+        controlServer.reauthorize()
+        do {
+            try mcpServer.refresh()
+        } catch {
+            logger.error("Couldn't start MCP access: \(error.localizedDescription)")
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        mcpServer.stop()
         debugBroker.stop()
         controlServer.stop()
     }

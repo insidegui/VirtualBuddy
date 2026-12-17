@@ -53,8 +53,9 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `tunnel enable\|disable\|remove <vm> <tunnel>` | Changes a tunnel, named by the end it listens on (`host:8080`) or the start of its ID. |
 | `tunnel decline <vm> <tunnel>` | Declines a tunnel that's waiting for review. |
 | `display <vm> [--size <w>x<h>] [--ppi <n>] [--auto-resize on\|off]` | Shows or changes the display. |
-| `screenshot <vm>` | Writes the running VM's display as PNG to standard output. Requires macOS 14.4 and [experimental VM control](VMInput.md). |
-| `input key\|type\|move\|click\|drag\|scroll <vm> …` | Sends keyboard or pointer input to the running VM. See [experimental VM control](VMInput.md) for setup and MCP support. |
+| `screenshot <vm>` | Writes the running VM's display as PNG to standard output. Requires macOS 14.4 or later and [View or Control](VMInput.md). |
+| `input key\|type\|move\|click\|drag\|scroll <vm> …` | Sends keyboard or pointer input to the running VM. Requires [Control](VMInput.md). |
+| `mcp [--vm <uuid>] [--no-launch]` | Runs the [local MCP server](VMInput.md#connect-an-mcp-client) over stdio on macOS 15 or later. Has its own access switch. |
 | `share list\|add\|remove <vm> [<path>] [--read-only]` | Manages shared folders. |
 | `network status\|reconnect <vm>`, `network bridge <vm> <interface>` | Manages the network. |
 | `usb list <vm>`, `usb attach\|detach <vm> <device>` | Attaches USB devices connected to your Mac. Requires macOS 27. |
@@ -124,5 +125,7 @@ That check establishes what's talking to the app, not what started it. While com
 - The setting is off by default, and changing it requires Touch ID or your account password.
 - `vbctl` can't change security settings, approve deep link clients, or approve service tunnels.
 - Service tunnels it adds are reviewed at the level you chose.
+
+The MCP server has a separate socket and its own switch in Security settings. The signed helper can only request approved automation operations. Existing CLI management commands retain their ordinary permissions. CLI screenshots and input also require per-VM approval. See [VM automation](VMInput.md) for details.
 
 On a managed Mac, your organization can [disable command-line access](ManagedPreferences.md#disable-command-line-access).

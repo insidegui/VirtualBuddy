@@ -31,9 +31,16 @@ public final class VirtualMachineSessionUI: ObservableObject {
 
     public let controller: VMController
     public let virtualMachine: VBVirtualMachine
+    public let automationIdentity: AutomationIdentity?
 
     /// The session can outlive its display, for example when the VM stops.
     @MainActor weak var machineView: VirtualBuddyVMView?
+
+    /// Release synthetic buttons and modifiers before the view starts filtering events.
+    @MainActor
+    public func onAutomationInterruption(_ handler: (@MainActor () -> Void)?) {
+        machineView?.interruptAutomation = handler
+    }
 
     @MainActor
     public func displayView(requiring devices: Set<VMInputDevice> = []) -> VZVirtualMachineView? {
@@ -74,6 +81,7 @@ public final class VirtualMachineSessionUI: ObservableObject {
     public init(controller: VMController) {
         self.controller = controller
         self.virtualMachine = controller.virtualMachineModel
+        self.automationIdentity = try? AutomationIdentity(controller.virtualMachineModel)
         self.inputStatusHUD = VMInputStatusHUDPresenter()
 
         self.prompts = SessionAlertPrompts(ui: self)

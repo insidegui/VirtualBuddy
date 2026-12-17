@@ -1,0 +1,67 @@
+import Foundation
+import Testing
+@testable import VirtualCore
+
+struct MCPStdioTests {
+    /// Launch the packaged entry point exactly as a client would. Discovery and
+    /// argument validation must work without a real permission or a running VM.
+    @Test(arguments: [false, true])
+    func packagedServerAdvertisesOnlyTheSupportedTools(pinned: Bool) async throws {
+        guard #available(macOS 15, *) else { return }
+        let process = Process()
+        process.executableURL = CommandLineToolInstaller.bundledToolURL
+        process.arguments = ["mcp", "--no-launch"] + (pinned ? ["--vm", UUID().uuidString] : [])
+        let input = Pipe()
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        try process.run()
+        let deadline = Task {
+            do {
+                try await Task.sleep(for: .seconds(15))
+                if process.isRunning { process.terminate() }
+            } catch {}
+        }
+        defer {
+            deadline.cancel()
+            if process.isRunning { process.terminate() }
+        }
+
+        func send(_ json: String) throws {
+            try input.fileHandleForWriting.write(contentsOf: Data((json + "\n").utf8))
+        }
+        var lines = output.fileHandleForReading.bytes.lines.makeAsyncIterator()
+        func result(_ line: String?) throws -> [String: Any] {
+            let data = Data(try #require(line).utf8)
+            let response = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            return try #require(response["result"] as? [String: Any])
+        }
+
+        try send(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"test","version":"1"},"capabilities":{}}}"#)
+        let handshake = try result(await lines.next())
+        #expect(handshake["protocolVersion"] as? String == "2025-11-25")
+        try send(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        try send(#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#)
+        let list = try result(await lines.next())
+        let tools = try #require(list["tools"] as? [[String: Any]])
+        let names = Set(tools.compactMap { $0["name"] as? String })
+        #expect(names == ["list_vms", "vm_status", "start_vm", "shutdown_vm", "pause_vm", "resume_vm",
+                          "screenshot", "key", "type_text", "move", "click", "drag", "scroll"])
+        for tool in tools {
+            let schema = try #require(tool["inputSchema"] as? [String: Any])
+            let required = try #require(schema["required"] as? [String])
+            let name = try #require(tool["name"] as? String)
+            #expect(required.contains("vm") == (!pinned && name != "list_vms"))
+            #expect(required.contains("geometry") == ["move", "click", "drag"].contains(name))
+        }
+        try send(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"click","arguments":{"x":0,"y":0,"force":true}}}"#)
+        let error = try result(await lines.next())
+        #expect(error["isError"] as? Bool == true)
+
+        try input.fileHandleForWriting.close()
+        let end = try await lines.next()
+        #expect(end == nil)
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+    }
+}

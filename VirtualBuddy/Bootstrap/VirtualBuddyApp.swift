@@ -87,6 +87,7 @@ struct VirtualBuddyApp: App {
                 deepLinkSentinel: DeepLinkHandler.shared.sentinel
             )
             .environmentObject(settingsContainer)
+            .environmentObject(library)
         }
         .windowResizability(.contentSize)
     }
