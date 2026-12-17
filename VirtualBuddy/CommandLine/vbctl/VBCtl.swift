@@ -21,7 +21,7 @@ struct VBCtl: AsyncParsableCommand {
         subcommands: [
             MCP.self, List.self, Status.self, Library.self,
             Open.self, Start.self, Stop.self, Pause.self, Resume.self, Save.self,
-            Guest.self, Tunnel.self, Display.self, Input.self, Screenshot.self, WaitForScreen.self, Share.self, Network.self, USB.self,
+            Guest.self, Tunnel.self, Display.self, Input.self, Screenshot.self, WaitForScreen.self, ObserveScreen.self, RecordScreen.self, Share.self, Network.self, USB.self,
             Base.self, Create.self, Reset.self,
         ]
     )
@@ -60,8 +60,12 @@ struct ControlOptions: ParsableArguments {
             if json {
                 print(try ControlOutput.json(payload))
             } else if case .screen(let screen) = payload {
-                if let png = screen.png {
+                if let video = screen.media?.mp4 {
+                    try FileHandle.standardOutput.write(contentsOf: video)
+                } else if let png = screen.png {
                     try FileHandle.standardOutput.write(contentsOf: png)
+                } else if screen.media != nil {
+                    print(try ControlOutput.json(payload))
                 } else if !screen.timedOut && !quiet {
                     print(ControlOutput.text(payload))
                 }

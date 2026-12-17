@@ -55,7 +55,9 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `display <vm> [--size <w>x<h>] [--ppi <n>] [--auto-resize on\|off]` | Shows or changes the display. |
 | `screenshot <vm> [--fingerprint]` | Writes a PNG to standard output. Use `--fingerprint` to get just a reference for `--since`. Requires macOS 14.4 or later and [View or Control](VMInput.md). |
 | `wait-for-screen <vm> [--condition interactive\|changed\|stable] [--since <fingerprint>] [--screenshot]` | [Waits for an interactive screen, a change, or a stable image](VMInput.md#wait-for-the-screen-in-scripts). Requires macOS 14.4 or later and [View or Control](VMInput.md). |
-| `input key\|type\|move\|click\|drag\|scroll <vm> …` | Sends keyboard or pointer input to the running VM. Requires [Control](VMInput.md). |
+| `observe-screen <vm> [--duration <seconds>] [--fps <rate>] [--recent]` | Returns up to 12 timestamped JPEGs in JSON. Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
+| `record-screen <vm> [--duration <seconds>] [--fps <rate>]` | Writes a silent MP4 to standard output. Add `--json` for the movie and up to six images of key screen changes. Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
+| `input key\|type\|move\|click\|drag\|scroll <vm> …` | Sends keyboard or pointer input. Add [`--observe stable_after_change`](VMInput.md#check-input-and-capture-motion-in-scripts) to wait for the result. Requires Control. |
 | `mcp [--vm <uuid>] [--no-launch]` | Runs the [local MCP server](VMInput.md#connect-an-mcp-client) over stdio on macOS 15 or later. Has its own access switch. |
 | `share list\|add\|remove <vm> [<path>] [--read-only]` | Manages shared folders. |
 | `network status\|reconnect <vm>`, `network bridge <vm> <interface>` | Manages the network. |
@@ -127,6 +129,6 @@ That check establishes what's talking to the app, not what started it. While com
 - `vbctl` can't change security settings, approve deep link clients, or approve service tunnels.
 - Service tunnels it adds are reviewed at the level you chose.
 
-MCP has its own socket and switch in Security settings. The signed helper can request only approved automation actions. For `vbctl`, only screenshots, screen waits, and input require [automation permissions](VMInput.md). Other management commands keep their existing permissions. Choose **Manage Permissions…** in Security settings or **Automation** in the virtual machine’s settings.
+MCP has its own socket and switch in Security settings. The signed helper can request only approved automation actions. For `vbctl`, only screen capture, screen waits, and input require [automation permissions](VMInput.md). Other management commands keep their existing permissions. Choose **Manage Permissions…** in Security settings or **Automation** in the virtual machine’s settings.
 
 On a managed Mac, your organization can [disable command-line access](ManagedPreferences.md#disable-command-line-access).

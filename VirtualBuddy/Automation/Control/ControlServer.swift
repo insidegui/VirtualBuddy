@@ -65,8 +65,10 @@ final class ControlServer {
                         guard permission(request) else { throw ControlError(.accessDisabled, "Screen access was revoked.") }
                         let png = screen.png
                         screen.png = nil
+                        let media = try screen.media?.detachBytes()
                         try await socket.send(ControlReply.screen(screen, byteCount: png?.count ?? 0))
                         if let png { try await socket.write(png) }
+                        if let media { try await socket.write(media) }
                     } else {
                         try await socket.send(ControlReply.success(payload))
                     }

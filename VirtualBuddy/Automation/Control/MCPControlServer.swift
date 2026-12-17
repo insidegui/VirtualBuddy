@@ -7,7 +7,7 @@ import VirtualUI
 extension AutomationRequest.Action {
     var permission: VMAccess {
         switch self {
-        case .list, .status, .screenshot, .waitForScreen: .view
+        case .list, .status, .screenshot, .waitForScreen, .capture: .view
         case .start, .shutdown, .pause, .resume, .input: .control
         }
     }
@@ -128,9 +128,18 @@ final class MCPControlServer {
         switch request.action {
         case .list: break
         case .status: interaction.record(.status, from: source, for: vm)
-        case .input(let action, let geometry):
+        case .capture(let capture):
             do {
-                try await interaction.input(action, to: vm, timeout: 60, source: source, token: geometry)
+                let result = try await interaction.capture(capture, of: vm, from: source)
+                return try screenReply(result, vm: vm, request: request)
+            } catch let error as ControlError {
+                throw AutomationFailure(error.message)
+            }
+        case .input(let action, let geometry, let observe):
+            do {
+                if let result = try await interaction.input(action, to: vm, timeout: 60, source: source, token: geometry, observe: observe) {
+                    return try screenReply(result, vm: vm, request: request)
+                }
             } catch let error as ControlError {
                 throw AutomationFailure(error.message)
             }
@@ -160,11 +169,21 @@ final class MCPControlServer {
             let result = try await interaction.screen(vm, condition: condition, timeout: Double(timeout), interface: .mcp, includePNG: true) {
                 self.isAuthorized(request)
             }
-            guard isAuthorized(request), let machine = status(vm) else { throw AutomationFailure("Access was revoked.") }
-            return (.screen(machine, result.image, timedOut: result.timedOut), result.data)
+            return try screenReply(result, vm: vm, request: request)
         } catch let error as ControlError {
             throw AutomationFailure(error.message)
         }
+    }
+
+    private func screenReply(_ result: VMInteractionService.ScreenResult, vm: VBVirtualMachine,
+                             request: AutomationRequest) throws -> (AutomationReply, Data?) {
+        guard isAuthorized(request), let machine = status(vm) else { throw AutomationFailure("Access was revoked.") }
+        var media = result.media
+        var data = result.data
+        if let bytes = try media?.detachBytes() {
+            if data == nil { data = bytes } else { data?.append(bytes) }
+        }
+        return (.screen(machine, result.image, timedOut: result.timedOut, media: media), data)
     }
 
     private func changeState(_ action: AutomationRequest.Action, of vm: VBVirtualMachine, from source: AutomationActivity.Source) async throws {

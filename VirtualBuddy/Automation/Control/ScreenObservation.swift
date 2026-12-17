@@ -62,14 +62,21 @@ struct ScreenObservation: Sendable {
         isCandidate = maxLight - minLight >= 24 && !splash
     }
 
+    // A blinking insertion point or a menu bar clock can change a few tiles.
+    private static let changeThreshold = 5
+
     func differs(from other: Self) -> Bool {
-        // A blinking insertion point or a menu bar clock can change a few tiles.
+        changedTileCount(from: other, limit: Self.changeThreshold) > 0
+    }
+
+    /// Ignore the same small differences for waits and recording previews.
+    func changedTileCount(from other: Self, limit: Int = .max) -> Int {
         var count = 0
         for i in tiles.indices where tiles[i] != other.tiles[i] {
             count += 1
-            if count >= 5 { return true }
+            if count >= limit { break }
         }
-        return false
+        return count >= Self.changeThreshold ? count : 0
     }
 }
 

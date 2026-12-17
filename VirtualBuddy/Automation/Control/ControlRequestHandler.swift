@@ -91,9 +91,15 @@ final class ControlRequestHandler {
 
         case .display(let vm, let change):
             return .display(try display(of: try machine(vm), change: change))
-        case .input(let reference, let action):
+        case .capture(let reference, let request):
             let target = try machine(reference)
-            try await interaction.input(action, to: target, timeout: timeout)
+            let result = try await interaction.capture(request, of: target, from: .commandLine)
+            return .screen(try interaction.commandLineResult(result, for: target))
+        case .input(let reference, let action, let observe, let screenshot):
+            let target = try machine(reference)
+            if let result = try await interaction.input(action, to: target, timeout: timeout, observe: observe, includePNG: screenshot) {
+                return .screen(try interaction.commandLineResult(result, for: target))
+            }
             return .message("Sent input to \(target.name.wrappedInSmartQuotes).")
         case .screenshot(let reference, let fingerprintOnly):
             return .screen(try await interaction.commandLineScreen(machine(reference), condition: nil, timeout: 0,

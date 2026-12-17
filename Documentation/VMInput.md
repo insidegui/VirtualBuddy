@@ -1,6 +1,6 @@
 # Virtual machine automation for scripts and MCP clients
 
-VirtualBuddy can send keyboard and pointer input to a virtual machine and capture its screen while it’s behind other windows. This works without Accessibility permission or VirtualBuddyGuest. The MCP server requires macOS 15 or later. Command-line screenshots and screen waits require macOS 14.4 or later.
+VirtualBuddy can send keyboard and pointer input to a virtual machine and capture its screen while it’s behind other windows. This works without Accessibility permission or VirtualBuddyGuest. The MCP server requires macOS 15 or later. Command-line screen capture and screen waits require macOS 14.4 or later.
 
 ## Choose who can do what
 
@@ -16,25 +16,25 @@ Select **Don’t show again** to skip future View and Control reviews for all vi
 
 | Permission | MCP | Ordinary command-line access |
 | --- | --- | --- |
-| Off | Hidden from discovery and unavailable to tools | No screenshots, screen waits, or input |
-| View | Discovery, status, screenshots, and screen waits | Screenshots and screen waits |
-| Control | View plus keyboard, pointer, start, pause, resume and graceful shutdown | Screenshots, screen waits, and input |
+| Off | Hidden from discovery and unavailable to tools | No screen capture, screen waits, or input |
+| View | Discovery, status, screen capture, and screen waits | Screen capture and screen waits |
+| Control | View plus keyboard, pointer, start, pause, resume and graceful shutdown | Screen capture, screen waits, and input |
 
-**Any process running under your account can launch the signed tool.** Permissions apply to all clients. For `vbctl`, they cover only screenshots, screen waits, and input. Command-line access also allows [management commands](CommandLine.md), including configuration and reset.
+**Any process running under your account can launch the signed tool.** Permissions apply to all clients. For `vbctl`, they cover only screen capture, screen waits, and input. Screen capture includes screenshots, frame sequences, and silent video recordings. Command-line access also allows [management commands](CommandLine.md), including configuration and reset.
 
-Use a test virtual machine with only the resources it needs. An agent can see the screen and use signed-in accounts, shared folders, tunnels, network services, microphones, and USB devices available to the guest. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends screenshots and typed text.
+Use a test virtual machine with only the resources it needs. An agent can see the screen and use signed-in accounts, shared folders, tunnels, network services, microphones, and USB devices available to the guest. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends images, recordings, and typed text.
 
 VirtualBuddy saves permissions in your Mac’s keychain. Renaming a virtual machine, moving it on the same volume, or resetting it to its base image preserves access. A copy, a new identifier, or a move to another volume requires approval. Duplicate identifiers block access until you resolve the conflict.
 
 ## Review and pause automation
 
-Click the Automation button in the virtual machine’s toolbar to see recent requests and controls. A green dot indicates recent activity.
+Click the Automation button in the virtual machine’s toolbar to see recent requests and controls. A green dot indicates recent activity. An eye indicates active observation, and a red recording symbol appears during video capture.
 
-For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized requests that can change it (input, start, pause, resume, and shutdown) and the last 50 that only observe it (listing, status, screenshots, and screen waits). Observing requests never push the others out of the history. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
+For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized requests that can change it (input, start, pause, resume, and shutdown) and the last 50 that only observe it (listing, status, screen capture, and screen waits). Observing requests never push the others out of the history. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
 
 The same metadata is written to the system log, which outlasts the app. To review it, run `log show --last 1h --info --predicate 'eventMessage BEGINSWITH "Automation request"'` in Terminal.
 
-**Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screenshots, screen waits, and input. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
+**Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screen capture, screen waits, and input. Pausing clears recent frames. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
 
 Pausing leaves other `vbctl` commands available. Actions already sent to the guest may still take effect. To revoke access, unlock **Settings → Security**, click **Manage Permissions…**, and choose **Off**. Click **Revoke All…** to clear all permissions, including those for virtual machines no longer in the library. Turning off an interface disconnects its clients and preserves permissions.
 
@@ -62,6 +62,8 @@ The client starts `vbctl mcp` over stdio. There is no network listener. The firs
 | `start_vm` | Start or restore a saved session and wait for an interactive screen. Resolve startup decisions in VirtualBuddy. |
 | `pause_vm`, `resume_vm`, `shutdown_vm` | Pause, resume, or request a graceful shutdown. Shutdown can resume a paused guest and the guest may decline. |
 | `screenshot` | Capture a PNG with pixel dimensions, geometry, and a fingerprint. |
+| `observe_screen` | Inspect a sequence of timestamped JPEGs. |
+| `record_screen` | Capture a short silent MP4 and images of key screen changes. |
 | `wait_for_screen` | Wait for an interactive screen, a visual change, or a stable image. Return the resulting screenshot. |
 | `key`, `type_text` | Send one shortcut or type US ASCII. |
 | `move`, `click`, `drag`, `scroll` | Move, click, drag or scroll the guest pointer. |
@@ -93,6 +95,30 @@ For example, save the `fingerprint` returned by `start_vm`, send Command-Space w
 Both tools accept a `timeout` of 1–90 seconds (default 60) for the screen wait. A timeout returns `timedOut: true`, status, and a screenshot if available. The virtual machine keeps running. Check for prompts or call `wait_for_screen` again. Keep the window open and unminimized. Only one wait can run at a time per virtual machine.
 
 Screen waits require View access. Starting a virtual machine requires Control. VirtualBuddy samples frames locally and sends only the final screenshot. Pausing automation or revoking access cancels the wait.
+
+### Observe and record the screen
+
+Add `observe` to any input tool to send input and inspect the result in one call. For example, pass these arguments to `key` to open Spotlight.
+
+```json
+{"vm":"<uuid>","chord":"command+space","observe":{"until":"stable_after_change","timeout":5,"frames":4}}
+```
+
+VirtualBuddy starts capturing before sending input. Choose `changed` for the first visible change, `stable` for about a second of stillness, or `stable_after_change` to require both in order. The wait after input defaults to 5 seconds (1–90). If `timedOut` is true, check the result before repeating the action. The guest may have received the input. An unrelated animation or window can also satisfy a visual check. Inspect the final screenshot before typing or clicking.
+
+MCP returns a current PNG with a fingerprint and geometry. Optionally request up to 8 intermediate JPEGs with `frames`. They precede the PNG. Use only the final PNG for pointer coordinates.
+
+| Tool | Example arguments for a pinned server | Result |
+| --- | --- | --- |
+| `observe_screen` | `{"duration":2,"fps":3}` | Six frames sampled over two seconds. Choose 1–5 seconds and 1–10 fps, up to 12 frames. |
+| `observe_screen` | `{"recent":true,"duration":1,"fps":5}` | Review the last second of the previous capture without starting a new one. |
+| `record_screen` | `{"duration":3,"fps":10}` | Up to six timestamped JPEGs and an embedded `video/mp4` resource. Choose 1–10 seconds and 1–10 fps. |
+
+The examples show the default duration and frame rate for new captures. VirtualBuddy selects images from the full recording, favoring distinct views that stay visible. It returns them in order and always includes the final frame. If the screen stays still, you get just that frame. This lets clients inspect changes even if they can’t play the embedded video. Use `observe_screen` for evenly spaced samples.
+
+Frame sequences and recordings fit within 1280 × 1280 pixels. Each `media.frames` entry includes a timestamp in seconds. After the first frame, `changed` indicates a visible difference from the preceding sample. A static screen can produce repeated frames.
+
+VirtualBuddy captures the guest area of its window on demand, without audio. Keep the window open and unminimized. Only one continuous capture or screen wait can run per virtual machine. Resizing the display can interrupt capture. Each interface keeps up to five seconds of frames in memory for five seconds after capture ends. Authorized clients using that interface can review them. A shorter capture may return fewer frames. VirtualBuddy removes its private temporary MP4 after encoding. Clients can keep copies of anything they receive.
 
 ### Send input
 
@@ -140,6 +166,19 @@ Screen waits print a fingerprint on success. To capture one before sending input
 Use `--quiet` for just the exit status or `--screenshot` for a full-resolution PNG. With `--json`, you get the fingerprint, dimensions, readiness, and timeout status, plus a base64 `png` if requested.
 
 Screen waits default to 60 seconds. Set `--timeout` to a positive number of seconds up to 90, including fractions. On timeout, `vbctl` exits with code 7 and leaves the virtual machine running. You still get the requested JSON with `timedOut: true` or the final PNG if available. Only one screen wait can run per virtual machine at a time across both interfaces.
+
+### Check input and capture motion in scripts
+
+```sh
+vbctl input key "$vm" command+space --observe stable_after_change --screenshot > spotlight.png
+vbctl observe-screen "$vm" --recent --duration 1 --fps 5 > replay.json
+vbctl observe-screen "$vm" --duration 2 --fps 3 > frames.json
+vbctl record-screen "$vm" --duration 3 --fps 10 > guest.mp4
+```
+
+Every input command accepts `--observe changed`, `--observe stable`, or `--observe stable_after_change`. These use the [same conditions as MCP](#observe-and-record-the-screen) and print a fingerprint by default. Use `--timeout` to change the 5-second wait, `--quiet` for the exit status, or `--screenshot` for a PNG. A timeout exits with code 7. With `--json`, add `--frames 4` to include intermediate images.
+
+`observe-screen` returns JSON with base64 JPEGs in `media.frames[].jpeg`. `record-screen --json` includes the selected images in the same format and a base64 movie in `media.mp4`. Without `--json`, it writes only the MP4. Use screenshots for input coordinates.
 
 ### Work in screenshot coordinates
 

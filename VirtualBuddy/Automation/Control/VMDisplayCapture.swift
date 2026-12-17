@@ -9,7 +9,8 @@ import Virtualization
 enum VMDisplayCapture {
     /// Restrict the capture to our own window, including when another app is in front.
     @MainActor
-    static func frame(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize) async throws -> CGImage {
+    static func configuration(for session: VirtualMachineSessionUI, geometry: DisplayGeometry,
+                              output: CGSize) async throws -> (SCContentFilter, SCStreamConfiguration) {
         let content = try await SCShareableContent.currentProcess
         guard geometry.matches(session), let view = session.displayView(),
               let window = view.window, !window.isMiniaturized, window.isVisible,
@@ -29,10 +30,15 @@ enum VMDisplayCapture {
         config.sourceRect = CGRect(x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
         config.width = Int(output.width)
         config.height = Int(output.height)
+        return (filter, config)
+    }
+
+    @MainActor
+    static func frame(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize) async throws -> CGImage {
+        let (filter, config) = try await configuration(for: session, geometry: geometry, output: output)
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         try Task.checkCancellation()
-        guard image.width == config.width, image.height == config.height, session.displayView() === view, view.window === window, display.sizeInPixels == size,
-              view.convert(AVMakeRect(aspectRatio: size, insideRect: view.bounds), to: nil) == frame else {
+        guard image.width == config.width, image.height == config.height, geometry.matches(session) else {
             throw ControlError(.invalidState, "The display changed during capture. Try again.")
         }
         return image

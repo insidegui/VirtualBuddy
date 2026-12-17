@@ -17,7 +17,7 @@ struct AutomationStatusButton: View {
             Button {
                 showingActivity.toggle()
             } label: {
-                AutomationIndicator(paused: paused, recent: recent)
+                AutomationIndicator(paused: paused, recent: recent, capture: session.activeCapture(for: identity))
             }
             .help(paused ? Text("Automation paused. Show activity and controls.", bundle: #bundle)
                           : Text("Show automation activity and controls", bundle: #bundle))
@@ -25,7 +25,8 @@ struct AutomationStatusButton: View {
                 AutomationActivityDetail(
                     access: session.permission(for: identity),
                     paused: session.isAutomationPaused(for: identity),
-                    requests: session.recentAutomationRequests(for: identity)
+                    requests: session.recentAutomationRequests(for: identity),
+                    capture: session.activeCapture(for: identity)
                 ) {
                     if session.isAutomationPaused(for: identity) {
                         do { try session.resumeAutomation(for: identity) }
@@ -49,11 +50,14 @@ struct AutomationStatusButton: View {
 private struct AutomationIndicator: View {
     let paused: Bool
     let recent: Bool
+    let capture: SecuritySettingsSession.ScreenCapture?
 
     var body: some View {
         Label {
             if paused {
                 Text("Automation Paused", bundle: #bundle)
+            } else if let capture {
+                Text(capture == .recording ? "Recording Screen" : "Observing Screen", bundle: #bundle)
             } else if recent {
                 Text("Recent Automation Activity", bundle: #bundle)
             } else {
@@ -71,6 +75,12 @@ private struct AutomationIndicator: View {
                             .frame(width: 10, height: 10)
                             .foregroundStyle(.black, .orange)
                             .offset(x: 4, y: 2)
+                    } else if let capture {
+                        Image(systemName: capture == .recording ? "record.circle.fill" : "eye.circle.fill")
+                            .resizable()
+                            .frame(width: 12, height: 12)
+                            .foregroundStyle(.white, capture == .recording ? Color.red : Color.blue)
+                            .offset(x: 5, y: 3)
                     } else if recent {
                         Circle()
                             .fill(.green)
@@ -87,6 +97,7 @@ private struct AutomationActivityDetail: View {
     let access: VMAccess
     let paused: Bool
     let requests: [AutomationActivity]
+    var capture: SecuritySettingsSession.ScreenCapture? = nil
     let togglePause: () -> Void
 
     var body: some View {
@@ -97,6 +108,8 @@ private struct AutomationActivityDetail: View {
                     Group {
                         if paused {
                             Text("Paused", bundle: #bundle).foregroundStyle(.orange)
+                        } else if let capture {
+                            Text(capture == .recording ? "Recording Screen" : "Observing Screen", bundle: #bundle)
                         } else if access == .control {
                             Text("View and Control", bundle: #bundle)
                         } else {
@@ -216,6 +229,8 @@ private extension AutomationActivity.Operation {
         case .resume: "Resume"
         case .screenshot: "Screenshot"
         case .waitForScreen: "Wait for Screen"
+        case .observeScreen: "Observe Screen"
+        case .recordScreen: "Record Screen"
         case .key: "Key Press"
         case .type: "Type Text"
         case .move: "Move Pointer"
@@ -235,6 +250,8 @@ private extension AutomationActivity.Operation {
         case .resume: "play.fill"
         case .screenshot: "camera.viewfinder"
         case .waitForScreen: "hourglass"
+        case .observeScreen: "eye"
+        case .recordScreen: "record.circle"
         case .key, .type: "keyboard"
         case .move, .drag: "cursorarrow"
         case .click: "cursorarrow.click"
@@ -256,7 +273,7 @@ private extension AutomationActivity.Operation {
     AutomationActivityDetail(access: .view, paused: true, requests: []) {}
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {} label: { AutomationIndicator(paused: true, recent: false) }
+                Button {} label: { AutomationIndicator(paused: true, recent: false, capture: nil) }
             }
             ToolbarItem(placement: .primaryAction) {
                 GuestAppStatusControl(status: .connected)

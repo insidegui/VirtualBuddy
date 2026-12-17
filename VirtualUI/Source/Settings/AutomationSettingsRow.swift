@@ -44,7 +44,7 @@ struct AutomationSettingsRow: View {
             }
             .sheet(isPresented: $managing) { AutomationPermissions(session: session) }
 
-            SettingsCaption("vbctl uses these permissions for screenshots, screen waits, and input.")
+            SettingsCaption("vbctl uses these permissions for screen capture, screen waits, and input.")
         }
     }
 

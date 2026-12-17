@@ -24,6 +24,17 @@ public final class SecuritySettingsSession {
     public private(set) var isMCPAccessEnabled = false
     private var grants: AutomationGrants?
     private var paused = Set<AutomationIdentity>()
+    public enum ScreenCapture: Sendable { case observing, recording }
+    private var activeCaptures = [AutomationIdentity: ScreenCapture]()
+
+    public func activeCapture(for identity: AutomationIdentity) -> ScreenCapture? {
+        activeCaptures[identity]
+    }
+
+    public func setActiveCapture(_ capture: ScreenCapture?, for identity: AutomationIdentity) {
+        activeCaptures[identity] = capture
+    }
+
     private var recentRequests = [AutomationIdentity: [AutomationActivity]]()
 
     @ObservationIgnored private let storage: SecuritySettingsStorage

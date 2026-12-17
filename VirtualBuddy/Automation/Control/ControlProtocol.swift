@@ -6,7 +6,7 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    static let version = 2
+    static let version = 3
 
     /// A day. A command that should wait for as long as the tool runs leaves the timeout out.
     static let maximumTimeout: Double = 86_400
@@ -69,7 +69,8 @@ enum ControlCommand: Codable, Sendable {
     case tunnelDecline(vm: String, request: String)
 
     case display(vm: String, change: ControlDisplayChange)
-    case input(vm: String, action: VMInput)
+    case input(vm: String, action: VMInput, observe: InputObservation? = nil, screenshot: Bool = false)
+    case capture(vm: String, request: ScreenCaptureRequest)
     case screenshot(vm: String, fingerprintOnly: Bool = false)
     case waitForScreen(vm: String, condition: AutomationRequest.ScreenCondition, screenshot: Bool)
 
@@ -120,7 +121,7 @@ struct ControlDisplayChange: Codable, Sendable {
 enum ControlReply: Codable, Sendable {
     /// Progress while a command waits. Any number of these come before the result.
     case event(String)
-    /// The PNG follows as raw bytes. A control message is limited to 1 MiB.
+    /// The optional PNG comes first, then frames and video. A control message is limited to 1 MiB.
     case screen(ControlScreen, byteCount: Int)
     case success(ControlPayload)
     case failure(ControlError)
@@ -195,6 +196,7 @@ struct ControlScreen: Codable, Sendable {
     var readinessSource: AutomationMachine.ReadinessSource?
     /// Only attached locally. The socket carries the image outside the JSON envelope.
     var png: Data?
+    var media: ScreenMedia?
 }
 
 struct ControlMachine: Codable, Sendable {

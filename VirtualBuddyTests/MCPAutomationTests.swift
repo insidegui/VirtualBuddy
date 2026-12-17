@@ -72,6 +72,39 @@ struct MCPAutomationTests {
         }
     }
 
+    @Test func screenMediaAndObservedInputRespectAccessAndPause() async throws {
+        try await withLibrary { server, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            let capture = ScreenCaptureRequest.record(duration: 2, fps: 5)
+            let observe = ScreenCaptureRequest.observe(duration: 2, fps: 3, recent: true)
+            let feedback = InputObservation(until: .stableAfterChange, frames: 3)
+            let input = ControlRequest(command: .input(vm: vm.name, action: .key("return"), observe: feedback))
+            let movie = ControlRequest(command: .capture(vm: vm.name, request: capture))
+            let history = ControlRequest(command: .capture(vm: vm.name, request: observe))
+            #expect(service.permits(movie))
+            #expect(service.permits(history))
+            #expect(!service.permits(input))
+            let action = AutomationRequest.Action.input(.key("return"), geometry: nil, observe: feedback)
+            #expect(try await self.denied(server, .init(vm: vm.uuid, action: action)))
+            // Authorized even though the stopped guest can't supply frames.
+            #expect(try await self.denied(server, .init(vm: vm.uuid, action: .capture(capture))))
+            #expect(try await self.denied(server, .init(vm: vm.uuid, action: .capture(observe))))
+            #expect(service.security.recentAutomationRequests(for: identity).map(\.operation) == [.observeScreen, .recordScreen])
+            try service.security.setAccess(.control, for: identity)
+            #expect(service.permits(input))
+            service.security.pauseAutomation(for: identity)
+            #expect(!service.permits(movie))
+            #expect(!service.permits(history))
+            #expect(!service.permits(input))
+            #expect(try await self.denied(server, .init(vm: vm.uuid, action: .capture(capture))))
+            #expect(service.security.recentAutomationRequests(for: identity).count == 2)
+            try service.security.resumeAutomation(for: identity)
+            #expect(service.permits(movie))
+            try service.security.setAccess(.off, for: identity)
+            #expect(!service.permits(history))
+        }
+    }
+
     @Test func viewControlAndRevocationApplyToBothInterfaces() async throws {
         try await withLibrary { server, service, vm, _ in
             let key = VMInput.key("return")

@@ -46,15 +46,23 @@ struct MCPStdioTests {
         let tools = try #require(list["tools"] as? [[String: Any]])
         let names = Set(tools.compactMap { $0["name"] as? String })
         #expect(names == ["list_vms", "vm_status", "start_vm", "shutdown_vm", "pause_vm", "resume_vm",
-                          "screenshot", "wait_for_screen", "key", "type_text", "move", "click", "drag", "scroll"])
+                          "screenshot", "wait_for_screen", "observe_screen", "record_screen", "key", "type_text", "move", "click", "drag", "scroll"])
         for tool in tools {
             let schema = try #require(tool["inputSchema"] as? [String: Any])
             let required = try #require(schema["required"] as? [String])
             let name = try #require(tool["name"] as? String)
             #expect(required.contains("vm") == (!pinned && name != "list_vms"))
             #expect(required.contains("geometry") == ["move", "click", "drag"].contains(name))
+            let properties = try #require(schema["properties"] as? [String: [String: Any]])
+            if ["move", "click", "drag", "scroll", "type_text", "key"].contains(name) {
+                #expect(properties["observe"]?["required"] as? [String] == ["until"])
+                #expect(!required.contains("observe"))
+            }
+            if ["record_screen", "observe_screen"].contains(name) {
+                #expect(properties["duration"]?["maximum"] as? Int == (name == "record_screen" ? 10 : 5))
+                #expect((properties["recent"] != nil) == (name == "observe_screen"))
+            }
             if name == "wait_for_screen" || name == "start_vm" {
-                let properties = try #require(schema["properties"] as? [String: [String: Any]])
                 #expect(properties["timeout"]?["default"] as? Int == 60)
                 #expect(properties[name == "wait_for_screen" ? "condition" : "wait_for"]?["default"] as? String == "interactive")
                 #expect(!required.contains("timeout"))
@@ -66,6 +74,13 @@ struct MCPStdioTests {
         #expect(error["isError"] as? Bool == true)
 
         let invalid: [(String, String)] = [
+            ("observe_screen", #""duration":5,"fps":3"#),
+            ("observe_screen", #""duration":0"#),
+            ("record_screen", #""duration":11"#),
+            ("record_screen", #""fps":0"#),
+            ("key", #""chord":"return","observe":{"until":"stable_after_change","frames":9}"#),
+            ("key", #""chord":"return","observe":{"until":"changed","extra":true}"#),
+            ("key", #""chord":"return","observe":{"until":"changed","timeout":0}"#),
             ("start_vm", #""wait_for":"invalid""#),
             ("start_vm", #""timeout":0"#),
             ("wait_for_screen", #""condition":"changed""#),

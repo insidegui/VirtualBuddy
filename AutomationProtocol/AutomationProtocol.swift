@@ -12,7 +12,8 @@ struct AutomationRequest: Codable, Sendable {
         case waitForScreen(ScreenCondition, timeout: Int)
         case shutdown, pause, resume
         case screenshot
-        case input(VMInput, geometry: UUID?)
+        case input(VMInput, geometry: UUID?, observe: InputObservation? = nil)
+        case capture(ScreenCaptureRequest)
     }
 
     enum StartupWait: String, Codable, Sendable, CaseIterable {
@@ -24,7 +25,7 @@ struct AutomationRequest: Codable, Sendable {
         case interactive, stable, changed(since: UUID?)
     }
 
-    static let version = 2
+    static let version = 3
     static let defaultTimeout = 60
     static let timeoutRange = 1...90
     var version = Self.version
@@ -65,8 +66,8 @@ struct AutomationImage: Codable, Sendable {
 enum AutomationReply: Codable, Sendable {
     case machines([AutomationMachine])
     case status(AutomationMachine)
-    /// When an image is present, byteCount raw PNG bytes follow the reply.
-    case screen(AutomationMachine, AutomationImage?, timedOut: Bool)
+    /// The optional PNG comes first, then any frames and video, all as raw bytes.
+    case screen(AutomationMachine, AutomationImage?, timedOut: Bool, media: ScreenMedia? = nil)
     case failure(String)
 }
 

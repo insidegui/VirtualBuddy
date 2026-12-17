@@ -86,9 +86,9 @@ struct AutomationApprovalSheet: View {
 
                 Group {
                     if access == .control {
-                        Text("Any process running under your account can view and control this virtual machine and access its files, accounts, and services.", bundle: #bundle)
+                        Text("Any process running under your account can control this virtual machine, record its screen, and access its files, accounts, and services.", bundle: #bundle)
                     } else {
-                        Text("Any process running under your account can see everything on this virtual machine’s screen.", bundle: #bundle)
+                        Text("Any process running under your account can view and record this virtual machine’s screen.", bundle: #bundle)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)

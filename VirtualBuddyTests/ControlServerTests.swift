@@ -134,7 +134,7 @@ struct ControlServerTests {
             #expect(screen.png == nil)
             #expect(screen.fingerprint != nil)
             #expect(count == data.count)
-            let received = try await socket.readScreenshot(byteCount: count)
+            let received = try await socket.readScreenData(byteCount: count)
             #expect(received == data)
         }
     }
@@ -202,7 +202,13 @@ struct ControlServerTests {
         }
     }
 
-    @Test func revokingAccessCancelsAnInFlightRequest() async throws {
+    @Test(arguments: [
+        ControlCommand.screenshot(vm: "Test"),
+        .capture(vm: "Test", request: .record(duration: 5, fps: 10)),
+        .capture(vm: "Test", request: .observe(duration: 2, fps: 3, recent: false)),
+        .input(vm: "Test", action: .key("return"), observe: .init(until: .changed))
+    ])
+    func revokingAccessCancelsAnInFlightRequest(_ command: ControlCommand) async throws {
         let recorder = Recorder()
         let server = ControlServer(socketURL: socketURL, runtimeDirectory: directory, permission: { _ in
             recorder.isAuthorized
@@ -219,7 +225,7 @@ struct ControlServerTests {
         try server.start()
         let socket = try connect()
         defer { socket.close() }
-        try await socket.send(ControlRequest(command: .screenshot(vm: "Test")))
+        try await socket.send(ControlRequest(command: command))
         _ = try await receive(from: socket)
         recorder.isAuthorized = false
         server.reauthorize()
