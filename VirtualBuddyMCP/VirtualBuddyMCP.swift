@@ -81,17 +81,36 @@ struct HostConnection: Sendable {
             let socket = try await connect()
             defer { socket.stop() }
             try await socket.send(request)
-            let reply = try await socket.receive(AutomationReply.self, within: .seconds(120))
+            // Startup can itself take time (for example, when restoring a saved session).
+            let extra: Int
+            switch request.action {
+            case .start(_, let timeout), .waitForScreen(_, let timeout): extra = timeout
+            default: extra = 0
+            }
+            let reply = try await socket.receive(AutomationReply.self, within: .seconds(120 + extra))
             let output: Value
             var image: Data?
             switch reply {
             case .failure(let message): throw AutomationFailure(message)
             case .machines(let machines): output = ["machines": try Value(encoding: machines)]
             case .status(let machine): output = try Value(encoding: machine)
-            case .screenshot(let metadata):
+            case .screen(let machine, let metadata, let timedOut):
+                guard case .object(var fields) = try Value(encoding: machine) else {
+                    throw AutomationFailure("Invalid virtual machine status.")
+                }
+                fields["timedOut"] = .bool(timedOut)
+                guard let metadata else {
+                    output = .object(fields)
+                    break
+                }
                 guard (1...AutomationImage.byteLimit).contains(metadata.byteCount) else {
                     throw AutomationFailure("Invalid screenshot size.")
                 }
+                guard case .object(let frame) = try Value(encoding: metadata) else {
+                    throw AutomationFailure("Invalid screenshot metadata.")
+                }
+                fields.merge(frame) { _, new in new }
+                output = .object(fields)
                 var data = Data()
                 while data.count < metadata.byteCount {
                     let chunk = try await socket.read(upTo: min(256 * 1024, metadata.byteCount - data.count))
@@ -99,12 +118,14 @@ struct HostConnection: Sendable {
                     data.append(chunk)
                 }
                 image = data
-                output = try Value(encoding: metadata)
             }
             try Task.checkCancellation()
             var content: [ContentBlock] = [.text(String(decoding: try JSONEncoder().encode(output), as: UTF8.self))]
             if case .shutdown = request.action {
                 content.append(.text("Shutdown requested. The guest may ask for confirmation. Check vm_status and take a screenshot if it remains running."))
+            }
+            if case .screen(_, _, true) = reply {
+                content.append(.text("The wait timed out. Inspect the screen for prompts or call wait_for_screen again. If there’s no image, check that the window is open and isn’t minimized."))
             }
             if let image { content.append(.image(image, mimeType: "image/png")) }
             return .init(content: content, structuredContent: output)

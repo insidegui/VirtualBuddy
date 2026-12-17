@@ -17,7 +17,7 @@ Select **Don’t show again** to skip future View and Control reviews for all vi
 | Permission | MCP | Ordinary command-line access |
 | --- | --- | --- |
 | Off | Hidden from discovery and unavailable to tools | No screenshots or input |
-| View | Discovery, status and screenshots | Screenshots |
+| View | Discovery, status, screenshots, and screen waits | Screenshots |
 | Control | View plus keyboard, pointer, start, pause, resume and graceful shutdown | Screenshots and input |
 
 **Any process running under your account can launch the signed tool.** Permissions apply to all clients. For `vbctl`, they cover only screenshots and input. Command-line access also allows [management commands](CommandLine.md), including configuration and reset.
@@ -56,15 +56,45 @@ The client starts `vbctl mcp` over stdio. There is no network listener. The firs
 | Tool | Use |
 | --- | --- |
 | `list_vms` | List approved virtual machines with their UUIDs, names, permissions, state, and display readiness. |
-| `vm_status` | Check a virtual machine’s state and display readiness. |
-| `start_vm`, `pause_vm`, `resume_vm`, `shutdown_vm` | Start normally or restore a saved session, pause, resume, or request graceful shutdown. Resolve startup decisions in VirtualBuddy. Shutdown can resume a paused guest and the guest may decline. |
-| `screenshot` | Return a PNG image and its width, height and geometry identifier. |
+| `vm_status` | Check state, display readiness, and the VirtualBuddyGuest connection. |
+| `start_vm` | Start or restore a saved session and wait for an interactive screen. Resolve startup decisions in VirtualBuddy. |
+| `pause_vm`, `resume_vm`, `shutdown_vm` | Pause, resume, or request a graceful shutdown. Shutdown can resume a paused guest and the guest may decline. |
+| `screenshot` | Capture a PNG with pixel dimensions, geometry, and a fingerprint. |
+| `wait_for_screen` | Wait for an interactive screen, a visual change, or a stable image. Return the resulting screenshot. |
 | `key`, `type_text` | Send one shortcut or type US ASCII. |
 | `move`, `click`, `drag`, `scroll` | Move, click, drag or scroll the guest pointer. |
 
 Pass the UUID from `list_vms` in the `vm` argument of each other tool. To limit the server to one virtual machine, use `"args": ["mcp", "--vm", "<uuid>"]`. Its tools omit the `vm` argument. This filter only narrows discovery and targeting for that invocation. It cannot grant access.
 
-Wait for `displayReady`, then call `screenshot`. MCP images keep their aspect ratio and fit within 1600 × 1600 pixels. Use pixels in the returned image, starting at the top left. Pass its `geometry` value with `move`, `click` and `drag` to protect against stale coordinates after display changes. For example, a click takes these arguments.
+### Wait for the screen
+
+By default, `start_vm` waits for an interactive screen and returns the screenshot with the virtual machine’s status. Inspect the image before sending input. You may see a login screen, Setup Assistant, or a locked desktop.
+
+| `start_vm` option | When the call returns |
+| --- | --- |
+| `"wait_for": "interactive"` (default) | When VirtualBuddyGuest connects and the screen shows content, or when visual detection finds sustained content beyond the startup screen. |
+| `"wait_for": "display"` | As soon as VirtualBuddy can capture a frame, even if it’s black. |
+| `"wait_for": "running"` | As soon as the virtual machine runs. Returns status only. |
+
+`displayReady` indicates that the display has usable geometry. `guestAppConnected` reports the live VirtualBuddyGuest connection. When `readiness` is `interactive`, `readinessSource` identifies the evidence as `guestApp` or `visual`. Visual detection works without guest software and filters out blank frames and the typical macOS logo and progress bar. It can mistake other startup screens for an interactive session. A status check never captures the screen and only reuses recent visual evidence.
+
+Use `wait_for_screen` with one of these conditions. The examples omit the `vm` argument for a pinned server.
+
+| Arguments | Use |
+| --- | --- |
+| `{"condition":"interactive"}` (default) | Continue waiting after a timeout or resume. |
+| `{"condition":"changed","since":"<fingerprint>"}` | Wait for a visible change since a screenshot, even if it happened before the call. |
+| `{"condition":"stable","timeout":5}` | Wait for about a second without significant changes. |
+
+For example, save the `fingerprint` returned by `start_vm`, send Command-Space with `key`, then call `wait_for_screen` with `changed` and that fingerprint. If an animation is still in progress, use `stable` before clicking. Small changes such as a blinking caret may be ignored. Fingerprints reference the last eight screenshots of the same live display for up to five minutes. If a fingerprint expires or the display changes size, take a new screenshot.
+
+Both tools accept a `timeout` of 1–90 seconds (default 60) for the screen wait. A timeout returns `timedOut: true`, status, and a screenshot if available. The virtual machine keeps running. Check for prompts or call `wait_for_screen` again. Keep the window open and unminimized. Only one wait can run at a time per virtual machine.
+
+Screen waits require View access. Starting a virtual machine requires Control. VirtualBuddy samples frames locally and sends only the final screenshot. Pausing automation or revoking access cancels the wait.
+
+### Send input
+
+MCP images keep their aspect ratio and fit within 1600 × 1600 pixels. Use pixels in the returned image, starting at the top left. Pass its `geometry` value with `move`, `click` and `drag` to protect against stale coordinates after display changes. For example, a click takes these arguments.
 
 ```json
 {"vm":"<uuid>","geometry":"<geometry from screenshot>","x":540,"y":320,"button":"left","count":2}

@@ -8,12 +8,24 @@ struct AutomationRequest: Codable, Sendable {
     enum Action: Codable, Sendable {
         case list
         case status
-        case start, shutdown, pause, resume
+        case start(waitFor: StartupWait, timeout: Int)
+        case waitForScreen(ScreenCondition, timeout: Int)
+        case shutdown, pause, resume
         case screenshot
         case input(VMInput, geometry: UUID?)
     }
 
-    static let version = 1
+    enum StartupWait: String, Codable, Sendable {
+        case running, display, interactive
+    }
+
+    enum ScreenCondition: Codable, Sendable, Equatable {
+        case interactive, stable, changed(since: UUID)
+    }
+
+    static let version = 2
+    static let defaultTimeout = 60
+    static let timeoutRange = 1...90
     var version = Self.version
     var vm: UUID?
     var action: Action
@@ -22,11 +34,22 @@ struct AutomationRequest: Codable, Sendable {
 }
 
 struct AutomationMachine: Codable, Sendable {
+    enum Readiness: String, Codable, Sendable {
+        case unavailable, running, display, interactive
+    }
+
+    enum ReadinessSource: String, Codable, Sendable {
+        case guestApp, visual
+    }
+
     var uuid: UUID
     var name: String
     var state: String
     var access: String
     var displayReady: Bool
+    var guestAppConnected: Bool
+    var readiness: Readiness
+    var readinessSource: ReadinessSource?
 }
 
 struct AutomationImage: Codable, Sendable {
@@ -34,13 +57,15 @@ struct AutomationImage: Codable, Sendable {
     var width: Int
     var height: Int
     var geometry: UUID
+    var fingerprint: UUID
     var byteCount: Int
 }
 
 enum AutomationReply: Codable, Sendable {
     case machines([AutomationMachine])
     case status(AutomationMachine)
-    case screenshot(AutomationImage) // Followed by byteCount raw PNG bytes.
+    /// When an image is present, byteCount raw PNG bytes follow the reply.
+    case screen(AutomationMachine, AutomationImage?, timedOut: Bool)
     case failure(String)
 }
 

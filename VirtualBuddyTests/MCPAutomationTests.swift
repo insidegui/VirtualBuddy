@@ -47,6 +47,9 @@ struct MCPAutomationTests {
             #expect(vm.name == allowed.name)
             #expect(vm.access == "view")
             #expect(!vm.displayReady)
+            #expect(!vm.guestAppConnected)
+            #expect(vm.readiness == .unavailable)
+            #expect(vm.readinessSource == nil)
             #expect(try await self.denied(server, .init(vm: other.uuid, action: .status)))
             #expect(try await self.denied(server, .init(action: .status)))
             let (pinned, _) = try await server.handle(.init(vm: other.uuid, action: .list))
@@ -76,7 +79,7 @@ struct MCPAutomationTests {
             let input = ControlRequest(command: .input(vm: vm.name, action: key))
             #expect(service.permits(screenshot))
             #expect(!service.permits(input))
-            for action in [AutomationRequest.Action.start, .shutdown, .pause, .resume, .input(key, geometry: nil)] {
+            for action in [AutomationRequest.Action.start(waitFor: .interactive, timeout: 60), .shutdown, .pause, .resume, .input(key, geometry: nil)] {
                 #expect(action.permission == .control)
                 #expect(try await self.denied(server, .init(vm: vm.uuid, action: action)))
             }
@@ -96,6 +99,26 @@ struct MCPAutomationTests {
             #expect(service.permits(screenshot))
             #expect(service.permits(input))
             #expect(try await !self.denied(server, .init(vm: vm.uuid, action: .status)))
+        }
+    }
+
+    @Test func screenWaitUsesViewPermissionAndValidatesLimitsBeforeStarting() async throws {
+        try await withLibrary { server, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            let wait = AutomationRequest(vm: vm.uuid, action: .waitForScreen(.stable, timeout: 1))
+            #expect(wait.action.permission == .view)
+            // A permitted request is audited once even if the machine is stopped.
+            #expect(try await self.denied(server, wait))
+            #expect(service.security.recentAutomationRequests(for: identity).map(\.operation) == [.waitForScreen])
+            service.security.pauseAutomation(for: identity)
+            #expect(try await self.denied(server, wait))
+            try service.security.resumeAutomation(for: identity)
+            try service.security.setAccess(.control, for: identity)
+            for invalid in [0, 91, Int.max] {
+                #expect(try await self.denied(server, .init(vm: vm.uuid, action: .waitForScreen(.interactive, timeout: invalid))))
+                #expect(try await self.denied(server, .init(vm: vm.uuid, action: .start(waitFor: .running, timeout: invalid))))
+            }
+            #expect(service.security.recentAutomationRequests(for: identity).count == 1)
         }
     }
 

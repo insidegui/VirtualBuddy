@@ -46,17 +46,40 @@ struct MCPStdioTests {
         let tools = try #require(list["tools"] as? [[String: Any]])
         let names = Set(tools.compactMap { $0["name"] as? String })
         #expect(names == ["list_vms", "vm_status", "start_vm", "shutdown_vm", "pause_vm", "resume_vm",
-                          "screenshot", "key", "type_text", "move", "click", "drag", "scroll"])
+                          "screenshot", "wait_for_screen", "key", "type_text", "move", "click", "drag", "scroll"])
         for tool in tools {
             let schema = try #require(tool["inputSchema"] as? [String: Any])
             let required = try #require(schema["required"] as? [String])
             let name = try #require(tool["name"] as? String)
             #expect(required.contains("vm") == (!pinned && name != "list_vms"))
             #expect(required.contains("geometry") == ["move", "click", "drag"].contains(name))
+            if name == "wait_for_screen" || name == "start_vm" {
+                let properties = try #require(schema["properties"] as? [String: [String: Any]])
+                #expect(properties["timeout"]?["default"] as? Int == 60)
+                #expect(properties[name == "wait_for_screen" ? "condition" : "wait_for"]?["default"] as? String == "interactive")
+                #expect(!required.contains("timeout"))
+                #expect(!required.contains("since"))
+            }
         }
         try send(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"click","arguments":{"x":0,"y":0,"force":true}}}"#)
         let error = try result(await lines.next())
         #expect(error["isError"] as? Bool == true)
+
+        let invalid: [(String, String)] = [
+            ("start_vm", #""wait_for":"invalid""#),
+            ("start_vm", #""timeout":0"#),
+            ("wait_for_screen", #""condition":"changed""#),
+            ("wait_for_screen", #""timeout":91"#),
+            ("wait_for_screen", #""condition":"stable","since":"\#(UUID().uuidString)""#)
+        ]
+        for (index, call) in invalid.enumerated() {
+            let vm = pinned ? "" : #""vm":"\#(UUID().uuidString)","#
+            try send(#"{"jsonrpc":"2.0","id":\#(index + 4),"method":"tools/call","params":{"name":"\#(call.0)","arguments":{\#(vm)\#(call.1)}}}"#)
+            let response = try result(await lines.next())
+            #expect(response["isError"] as? Bool == true)
+            let content = try #require(response["content"] as? [[String: Any]])
+            #expect((content.first?["text"] as? String)?.contains("Invalid arguments") == true)
+        }
 
         try input.fileHandleForWriting.close()
         let end = try await lines.next()

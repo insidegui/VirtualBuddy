@@ -4,7 +4,7 @@ import Foundation
 public struct AutomationActivity: Identifiable, Equatable, Sendable {
     public enum Operation: Sendable {
         case list, status, start, shutdown, pause, resume
-        case screenshot, key, type, move, click, drag, scroll
+        case screenshot, waitForScreen, key, type, move, click, drag, scroll
     }
 
     public enum Source: Equatable, Sendable {

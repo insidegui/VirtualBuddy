@@ -9,7 +9,7 @@ import Virtualization
 enum VMDisplayCapture {
     /// Restrict the capture to our own window, including when another app is in front.
     @MainActor
-    static func screenshot(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize) async throws -> Data {
+    static func frame(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize) async throws -> CGImage {
         let content = try await SCShareableContent.currentProcess
         guard geometry.matches(session), let view = session.displayView(),
               let window = view.window, !window.isMiniaturized, window.isVisible,
@@ -35,10 +35,10 @@ enum VMDisplayCapture {
               view.convert(AVMakeRect(aspectRatio: size, insideRect: view.bounds), to: nil) == frame else {
             throw ControlError(.invalidState, "The display changed during capture. Try again.")
         }
-        return try await encode(image)
+        return image
     }
 
-    private static func encode(_ image: CGImage) async throws -> Data {
+    static func encode(_ image: CGImage) async throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
             throw ControlError(.failure, "Couldn't create the screenshot.")

@@ -7,7 +7,7 @@ import VirtualUI
 extension AutomationRequest.Action {
     var permission: VMAccess {
         switch self {
-        case .list, .status, .screenshot: .view
+        case .list, .status, .screenshot, .waitForScreen: .view
         case .start, .shutdown, .pause, .resume, .input: .control
         }
     }
@@ -30,6 +30,7 @@ final class MCPControlServer {
         guard enabled() else { return stop() }
         if let listener {
             listener.reauthorize()
+            interaction.pruneScreenHistory()
             return
         }
         let endpoint = try AutomationEndpoint(role: .host)
@@ -41,6 +42,7 @@ final class MCPControlServer {
     }
 
     func stop() {
+        interaction.clearScreenHistory()
         listener?.stop()
         listener = nil
     }
@@ -89,8 +91,17 @@ final class MCPControlServer {
         let session = automation.sessionManager.session(for: vm)
         let state = automation.controller(for: vm)?.state.controlName
             ?? (vm.needsInstall ? "not-installed" : vm.savedSession == nil ? "stopped" : "saved")
+        let running = session?.controller.state.isRunning == true
+        let connected = running && session?.controller.isGuestAppConnected == true
+        let displayReady = session.flatMap { DisplayGeometry($0) } != nil
+        let source = displayReady ? session.flatMap { interaction.readinessSource(vm, session: $0) } : nil
+        let readiness: AutomationMachine.Readiness
+        if source != nil { readiness = .interactive }
+        else if displayReady { readiness = .display }
+        else if running { readiness = .running }
+        else { readiness = .unavailable }
         return AutomationMachine(uuid: vm.uuid, name: vm.name, state: state, access: access.rawValue,
-                                 displayReady: session.flatMap { DisplayGeometry($0) } != nil)
+                                 displayReady: displayReady, guestAppConnected: connected, readiness: readiness, readinessSource: source)
     }
 
     func handle(_ request: AutomationRequest) async throws -> (AutomationReply, Data?) {
@@ -118,22 +129,43 @@ final class MCPControlServer {
         switch request.action {
         case .list: break
         case .status: interaction.record(.status, from: source, for: vm)
-        case .input, .screenshot:
+        case .input(let action, let geometry):
             do {
-                if case .input(let action, let geometry) = request.action {
-                    try await interaction.input(action, to: vm, timeout: 60, source: source, token: geometry)
-                } else {
-                    let capture = try await interaction.capture(vm, source: source)
-                    return (.screenshot(capture.image), capture.data)
-                }
+                try await interaction.input(action, to: vm, timeout: 60, source: source, token: geometry)
             } catch let error as ControlError {
                 throw AutomationFailure(error.message)
             }
-        case .start, .shutdown, .pause, .resume:
+        case .screenshot:
+            interaction.record(.screenshot, from: source, for: vm)
+            return try await screen(vm, request: request, condition: nil, timeout: 0)
+        case .waitForScreen(let condition, let timeout):
+            guard AutomationRequest.timeoutRange.contains(timeout) else { throw AutomationFailure("Invalid timeout.") }
+            interaction.record(.waitForScreen, from: source, for: vm)
+            return try await screen(vm, request: request, condition: condition, timeout: timeout)
+        case .start(let mode, let timeout):
+            guard AutomationRequest.timeoutRange.contains(timeout) else { throw AutomationFailure("Invalid timeout.") }
+            try await changeState(request.action, of: vm, from: source)
+            if mode != .running {
+                return try await screen(vm, request: request, condition: mode == .interactive ? .interactive : nil, timeout: timeout)
+            }
+        case .shutdown, .pause, .resume:
             try await changeState(request.action, of: vm, from: source)
         }
         guard let result = status(vm) else { throw AutomationFailure("Access was revoked.") }
         return (.status(result), nil)
+    }
+
+    private func screen(_ vm: VBVirtualMachine, request: AutomationRequest, condition: AutomationRequest.ScreenCondition?,
+                        timeout: Int) async throws -> (AutomationReply, Data?) {
+        do {
+            let result = try await interaction.screen(vm, condition: condition, timeout: timeout) {
+                self.isAuthorized(request)
+            }
+            guard isAuthorized(request), let machine = status(vm) else { throw AutomationFailure("Access was revoked.") }
+            return (.screen(machine, result.image, timedOut: result.timedOut), result.data)
+        } catch let error as ControlError {
+            throw AutomationFailure(error.message)
+        }
     }
 
     private func changeState(_ action: AutomationRequest.Action, of vm: VBVirtualMachine, from source: AutomationActivity.Source) async throws {

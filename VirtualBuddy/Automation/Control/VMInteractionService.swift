@@ -9,6 +9,8 @@ import Virtualization
 @MainActor
 final class DisplayGeometry {
     let id = UUID()
+    var history = ScreenHistory()
+    var lastVisualCheck: (interactive: Bool, time: ContinuousClock.Instant)?
     let size: CGSize
     private weak var view: VZVirtualMachineView?
     private weak var display: VZGraphicsDisplay?
@@ -33,8 +35,8 @@ final class DisplayGeometry {
             && display.sizeInPixels == size && view.convert(view.bounds, to: nil) == frame
     }
 
-    nonisolated static func scaledSize(_ size: CGSize) -> CGSize {
-        let scale = min(1, 1600 / max(size.width, size.height))
+    nonisolated static func scaledSize(_ size: CGSize, limit: CGFloat = 1600) -> CGSize {
+        let scale = min(1, limit / max(size.width, size.height))
         return CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
     }
 }
@@ -75,7 +77,8 @@ final class VMInteractionService {
     let security: SecuritySettingsSession
     private let logger = Logger(for: VMInteractionService.self)
     private var activeInput = Set<UUID>()
-    private var capturingDisplay = false
+    private var capturingDisplay = Set<UUID>()
+    private var waiting = Set<UUID>()
     private var geometry = [UUID: DisplayGeometry]()
 
     init(automation: VMAutomationService, security: SecuritySettingsSession) {
@@ -147,35 +150,170 @@ final class VMInteractionService {
         try await VMInputDelivery(session: session, action: gesture).send(timeout: timeout)
     }
 
-    func capture(_ vm: VBVirtualMachine, source: AutomationActivity.Source = .commandLine) async throws -> (data: Data, image: AutomationImage) {
-        let session = try session(vm, requiring: .view, operation: .screenshot, source: source)
-        let scaled = source != .commandLine
+    /// A status request never initiates capture. Only reuse recent evidence
+    /// from a wait on this exact display when there's no live guest connection.
+    func readinessSource(_ vm: VBVirtualMachine, session: VirtualMachineSessionUI) -> AutomationMachine.ReadinessSource? {
+        let current = geometry[vm.uuid].flatMap { $0.matches(session) ? $0 : nil }
+        if let check = current?.lastVisualCheck, ContinuousClock.now - check.time < .seconds(5) {
+            guard check.interactive else { return nil }
+            return session.controller.isGuestAppConnected ? .guestApp : .visual
+        }
+        return session.controller.isGuestAppConnected ? .guestApp : nil
+    }
+
+    func pruneScreenHistory() {
+        geometry = geometry.filter { uuid, display in
+            guard let vm = automation.library.virtualMachines.first(where: { $0.uuid == uuid }),
+                  let session = automation.sessionManager.session(for: vm) else { return false }
+            return display.matches(session) && access(vm).allows(.view)
+        }
+    }
+
+    func clearScreenHistory() {
+        geometry.removeAll()
+    }
+
+    func capture(_ vm: VBVirtualMachine) async throws -> Data {
+        let session = try session(vm, requiring: .view, operation: .screenshot, source: .commandLine)
         guard #available(macOS 14.4, *) else {
             throw ControlError(.unsupported, "Window capture requires macOS 14.4 or later.")
         }
-        guard !capturingDisplay else { throw ControlError(.invalidState, "A screenshot is already in progress.") }
-        capturingDisplay = true
-        defer { capturingDisplay = false }
-        let current: DisplayGeometry
-        if let previous = geometry[vm.uuid], previous.matches(session) {
-            current = previous
-        } else if let updated = DisplayGeometry(session) {
-            current = updated
-        } else {
+        guard let current = DisplayGeometry(session) else {
             throw ControlError(.invalidState, "Open the virtual machine window and wait for the display to appear.")
         }
+        let image = try await frame(vm, session: session, geometry: current, output: current.size)
+        let data = try await VMDisplayCapture.encode(image)
+        try verify(vm, session: session, geometry: current)
+        return data
+    }
 
-        logger.debug("Capturing VM display")
-        let output = scaled ? DisplayGeometry.scaledSize(current.size) : current.size
-        let data = try await VMDisplayCapture.screenshot(of: session, geometry: current, output: output)
+    private func verify(_ vm: VBVirtualMachine, session: VirtualMachineSessionUI, geometry: DisplayGeometry) throws {
         try Task.checkCancellation()
-        guard access(vm).allows(.view), current.matches(session) else {
-            throw ControlError(.invalidState, "Access or display geometry changed during capture.")
+        guard access(vm).allows(.view) else { throw ControlError(.accessDisabled, "Access was revoked.") }
+        guard geometry.matches(session) else {
+            throw ControlError(.invalidState, "The display changed during capture. Try again.")
         }
-        if scaled {
-            guard data.count <= AutomationImage.byteLimit else { throw ControlError(.unsupported, "The screenshot is too large.") }
-            geometry[vm.uuid] = current
+    }
+
+    @available(macOS 14.4, *)
+    private func frame(_ vm: VBVirtualMachine, session: VirtualMachineSessionUI, geometry: DisplayGeometry,
+                       output: CGSize) async throws -> CGImage {
+        guard capturingDisplay.insert(vm.uuid).inserted else {
+            throw ControlError(.invalidState, "A screenshot is already in progress.")
         }
-        return (data, AutomationImage(width: Int(output.width), height: Int(output.height), geometry: current.id, byteCount: data.count))
+        defer { capturingDisplay.remove(vm.uuid) }
+        let image = try await VMDisplayCapture.frame(of: session, geometry: geometry, output: output)
+        try verify(vm, session: session, geometry: geometry)
+        return image
+    }
+
+    struct ScreenResult {
+        let image: AutomationImage?
+        let data: Data?
+        let timedOut: Bool
+    }
+
+    /// A nil condition means the first capturable frame. A zero timeout is reserved
+    /// for an ordinary screenshot, which fails immediately if capture isn't possible.
+    func screen(_ vm: VBVirtualMachine, condition: AutomationRequest.ScreenCondition?, timeout: Int,
+                authorized: () -> Bool) async throws -> ScreenResult {
+        guard #available(macOS 14.4, *) else {
+            throw ControlError(.unsupported, "Window capture requires macOS 14.4 or later.")
+        }
+        guard let session = automation.sessionManager.session(for: vm), case .running(let machine) = session.controller.state else {
+            throw ControlError(.invalidState, "The virtual machine must be running.")
+        }
+        guard timeout == 0 || waiting.insert(vm.uuid).inserted else {
+            throw ControlError(.invalidState, "A screen wait is already in progress.")
+        }
+        defer { if timeout > 0 { waiting.remove(vm.uuid) } }
+
+        let deadline = ContinuousClock.now + .seconds(timeout)
+        var tracker: ScreenWaitTracker
+        switch condition {
+        case nil: tracker = ScreenWaitTracker(.display)
+        case .interactive: tracker = ScreenWaitTracker(.interactive)
+        case .stable: tracker = ScreenWaitTracker(.stable)
+        case .changed(let token):
+            guard let current = geometry[vm.uuid], current.matches(session),
+                  let baseline = current.history.lookup(token) else {
+                throw ControlError(.invalidState, "The fingerprint is unavailable. Take a new screenshot.")
+            }
+            tracker = ScreenWaitTracker(.changed(baseline))
+        }
+
+        func validate() throws {
+            try Task.checkCancellation()
+            guard authorized() else { throw ControlError(.accessDisabled, "Access was revoked.") }
+            guard case .running(let live) = session.controller.state, live === machine,
+                  automation.sessionManager.session(for: vm) === session else {
+                throw ControlError(.invalidState, "The virtual machine stopped or paused during the wait.")
+            }
+        }
+
+        var display = geometry[vm.uuid]
+        while true {
+            try validate()
+            if display?.matches(session) != true {
+                tracker.reset()
+                display = DisplayGeometry(session)
+            }
+            if let display {
+                do {
+                    if let result = try await sample(vm, session: session, display: display, tracker: &tracker,
+                                                     deadline: deadline, validate: validate) {
+                        return result
+                    }
+                } catch let error as ControlError where error.code == .invalidState && timeout > 0 {
+                    // A resize or another capture may interrupt one sample during boot.
+                    try validate()
+                }
+            } else if timeout == 0 {
+                throw ControlError(.invalidState, "Open the virtual machine window and wait for the display to appear.")
+            }
+            guard ContinuousClock.now < deadline else { return ScreenResult(image: nil, data: nil, timedOut: true) }
+            let interval: Duration = condition == .interactive ? .milliseconds(400) : .milliseconds(250)
+            try await Task.sleep(until: min(deadline, .now + interval), clock: .continuous)
+        }
+    }
+
+    @available(macOS 14.4, *)
+    private func sample(_ vm: VBVirtualMachine, session: VirtualMachineSessionUI, display: DisplayGeometry,
+                        tracker: inout ScreenWaitTracker, deadline: ContinuousClock.Instant,
+                        validate: () throws -> Void) async throws -> ScreenResult? {
+        // Keep startup probes small. Change and stability checks use the same
+        // rasterization as the original screenshot so downscaling can't trigger them.
+        if case .interactive = tracker.goal, !session.controller.isGuestAppConnected, ContinuousClock.now < deadline {
+            let size = DisplayGeometry.scaledSize(display.size, limit: 320)
+            let probe = try await frame(vm, session: session, geometry: display, output: size)
+            let observation = try await ScreenObservation.analyze(probe)
+            try validate()
+            guard tracker.matches(observation, connected: session.controller.isGuestAppConnected)
+                    || ContinuousClock.now >= deadline else { return nil }
+        }
+
+        // Recheck the actual frame we will send. It can differ from the probe.
+        let image = try await frame(vm, session: session, geometry: display, output: DisplayGeometry.scaledSize(display.size))
+        let observation = try await ScreenObservation.analyze(image)
+        let matched = tracker.matches(observation, connected: session.controller.isGuestAppConnected)
+        guard matched || ContinuousClock.now >= deadline else { return nil }
+        let data = try await VMDisplayCapture.encode(image)
+        try validate()
+        try verify(vm, session: session, geometry: display)
+        guard data.count <= AutomationImage.byteLimit else { throw ControlError(.unsupported, "The screenshot is too large.") }
+
+        // An overlapping screenshot may already have published this geometry.
+        let current = geometry[vm.uuid].flatMap { $0.matches(session) ? $0 : nil } ?? display
+        if case .interactive = tracker.goal {
+            current.lastVisualCheck = (matched, .now)
+        } else if !observation.isCandidate {
+            current.lastVisualCheck = (false, .now)
+        } else if current.lastVisualCheck?.interactive == false {
+            current.lastVisualCheck = nil
+        }
+        geometry[vm.uuid] = current
+        let metadata = AutomationImage(width: image.width, height: image.height, geometry: current.id,
+                                       fingerprint: current.history.insert(observation), byteCount: data.count)
+        return ScreenResult(image: metadata, data: data, timedOut: !matched)
     }
 }
