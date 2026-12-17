@@ -38,6 +38,7 @@ struct VirtualBuddyMCP {
 struct HostConnection: Sendable {
     private let endpoint: AutomationEndpoint
     private let launch: Bool
+    private let parentAuditToken = MCPProcess.token(for: getppid())
 
     init(launch: Bool) throws {
         endpoint = try AutomationEndpoint(role: .helper)
@@ -82,6 +83,8 @@ struct HostConnection: Sendable {
             try Task.checkCancellation()
             let socket = try await connect()
             defer { socket.stop() }
+            var request = request
+            request.parentAuditToken = parentAuditToken
             try await socket.send(request)
             // Startup can itself take time (for example, when restoring a saved session).
             let extra: Int

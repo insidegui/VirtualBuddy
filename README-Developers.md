@@ -27,7 +27,7 @@ Developer and Security settings share one unlock for changes to these permission
 
 For example, ask your agent to “Reproduce the settings window bug on macOS 27, fix it, and repeat the same steps on macOS 26 and 27.” The agent can discover the guest builds and prepare a scheme for each approved combination. [Device registration and signing](#provisioning-and-device-registration) can still require your attention.
 
-Choose folders containing only projects you trust. Any process running as you can use the signed MCP server. Xcode can execute project scripts on your Mac, and Run arguments and environment variables can reach the guest. To withdraw access, remove a folder from the list or turn off automatic setup for all projects. VirtualBuddy leaves personal schemes in place. See [how approvals work](Documentation/XcodeDebuggingSecurity.md#automatic-setup-for-coding-agents).
+Choose folders containing only projects you trust. [Approve the agent](Documentation/VMInput.md#approve-an-agent) when it first requests access. All approved agents share the same project and virtual machine permissions. Xcode can execute project scripts on your Mac, and Run arguments and environment variables can reach the guest. To withdraw access, remove a folder from the list or turn off automatic setup for all projects. VirtualBuddy leaves personal schemes in place. See [how approvals work](Documentation/XcodeDebuggingSecurity.md#automatic-setup-for-coding-agents).
 
 ### Workflow guides
 

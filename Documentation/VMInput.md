@@ -20,7 +20,7 @@ Select **Don’t show again** to skip future View and Control reviews for all vi
 | View | Discovery, status, screen capture, and screen waits | Screen capture and screen waits |
 | Control | View plus keyboard, pointer, start, pause, resume, graceful shutdown and separately authorized Xcode debugging | Screen capture, screen waits, and input |
 
-**Any process running under your account can launch the signed tool.** Permissions apply to all clients. For `vbctl`, they cover only screen capture, screen waits, and input. Screen capture includes screenshots, frame sequences, and silent video recordings. Command-line access also allows [management commands](CommandLine.md), including configuration and reset.
+Approved agents share the same virtual machine permissions. **Command-line access is separate.** When it’s on, any process running under your account can use `vbctl`, including [management commands](CommandLine.md) such as configuration and reset. Virtual machine permissions apply only to screen capture, screen waits, and input through `vbctl`. Screen capture includes screenshots, frame sequences, and silent video recordings.
 
 Use a test virtual machine with only the resources it needs. An agent can see the screen and use signed-in accounts, shared folders, tunnels, network services, microphones, and USB devices available to the guest. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends images, recordings, and typed text.
 
@@ -30,13 +30,27 @@ VirtualBuddy saves permissions in your Mac’s keychain. Renaming a virtual mach
 
 Click the Automation button in the virtual machine’s toolbar to see recent requests and controls. A green dot indicates recent activity. An eye indicates active observation, and a red recording symbol appears during video capture.
 
-For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized requests that can change it (input, start, pause, resume, shutdown, and Xcode setup) and the last 50 that only observe it (listing, status, screen capture, screen waits, and debugging checks). Observing requests never push the others out of the history. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
+For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized requests that can change it (input, start, pause, resume, shutdown, and Xcode setup) and the last 50 that only observe it (listing, status, screen capture, screen waits, and debugging checks). Observing requests never push the others out of the history. Each entry shows the time, action, and source. VirtualBuddy shows the verified agent and signing team when available. It marks other agents as unverified and ignores names supplied by MCP clients. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
 
 The same metadata is written to the system log, which outlasts the app. To review it, run `log show --last 1h --info --predicate 'eventMessage BEGINSWITH "Automation request"'` in Terminal.
 
 **Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screen capture, screen waits, and input. Pausing clears recent frames. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
 
 Pausing leaves other `vbctl` commands available. Actions already sent to the guest may still take effect. To revoke access, unlock **Settings → Security**, click **Manage Permissions…**, and choose **Off**. Click **Revoke All…** to clear all permissions, including those for virtual machines no longer in the library. Turning off an interface disconnects its clients and preserves permissions.
+
+## Approve an agent
+
+VirtualBuddy asks before a new agent accesses your virtual machines, including the first time it calls `list_vms`. Listing tools and reading bundled guides don’t require approval. Launch `vbctl mcp` directly from the client. After updating VirtualBuddy, restart existing MCP connections.
+
+- Choose **Allow Once** for the current connection. The agent can make multiple requests until the connection ends or VirtualBuddy quits.
+- Select **Always allow this agent** to remember an eligible signed agent in your keychain. Authenticate if Security settings are locked. Updates with the same verified signing identifier, team and distribution type keep access.
+- Choose **Don’t Allow** if you didn’t start the connection. VirtualBuddy also denies unanswered requests after a minute.
+
+VirtualBuddy checks the program that launched the server. One program can host multiple models or conversations, and other processes may be able to direct it. Check the developer and path before approving. Shared runtimes such as Node.js and Python can run unrelated scripts. For recognized runtimes and executables without a verified distribution signature, VirtualBuddy asks again on each new connection. If VirtualBuddy can’t identify the launching process, it denies access.
+
+In unlocked **Settings → Security**, click **Manage Agents…** to review or remove approvals. Removing an agent stops its active requests. Completed actions, including creation of Xcode schemes, remain in effect. **Revoke All…** also clears agent approvals and turns off **Allow any agent**.
+
+**Allow any agent** lets any process running under your account use MCP. Turn it off to use the saved approvals again. Virtual machine permissions, project access, temporary pauses and managed restrictions still apply in both modes.
 
 ## Connect an MCP client
 

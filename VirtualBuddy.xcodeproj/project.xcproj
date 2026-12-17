@@ -371,6 +371,13 @@
       "kind": "group",
       "name": "Frameworks",
       "children": [
+        {
+          "path": "<SDK>/usr/lib/libbsm.tbd",
+          "target-membership": [
+            "VirtualBuddy/frameworks",
+            "VirtualBuddyMCP/frameworks",
+          ],
+        },
         { "path": "<SDK>/usr/lib/libcurl.tbd", "target-membership": [ "VirtualBuddy/frameworks" ] },
         { "path": "<SDK>/System/Library/Frameworks/Virtualization.framework" },
       ],

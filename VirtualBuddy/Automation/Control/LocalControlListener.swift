@@ -12,14 +12,14 @@ final class LocalControlListener {
     private let socketURL: URL
     private let runtimeDirectory: URL
     private let peerRequirement: () throws -> DebugPeerRequirement
-    private let serve: @MainActor (DebugSocket, UUID) async -> Void
+    private let serve: @MainActor (DebugSocket, UUID, audit_token_t) async -> Void
     private var listener: Task<Void, Never>?
     private var ownership: FileHandle?
     private var clients: [UUID: Task<Void, Never>] = [:]
     private var checks: [UUID: @MainActor () -> Bool] = [:]
 
     init(url: URL, runtime: URL, peer: @escaping () throws -> DebugPeerRequirement,
-         serve: @escaping @MainActor (DebugSocket, UUID) async -> Void) {
+         serve: @escaping @MainActor (DebugSocket, UUID, audit_token_t) async -> Void) {
         socketURL = url
         runtimeDirectory = runtime
         peerRequirement = peer
@@ -90,8 +90,8 @@ final class LocalControlListener {
         let id = UUID()
         clients[id] = Task { [weak self] in
             do {
-                try socket.requirePeer(peer)
-                if !Task.isCancelled { await self?.serve(socket, id) }
+                let token = try socket.requirePeer(peer)
+                if !Task.isCancelled { await self?.serve(socket, id, token) }
             } catch {
                 self?.logger.error("Refused a local automation connection from an unauthorized process")
             }

@@ -9,6 +9,7 @@ struct AutomationSettingsRow: View {
     @ManagedValue(for: .disableMCPAccess, schema: VirtualBuddyManagedPreferences.schema, default: false)
     private var mcpRestricted: Bool
     @State private var managing = false
+    @State private var managingAgents = false
     @State private var copied = false
 
     var body: some View {
@@ -25,7 +26,27 @@ struct AutomationSettingsRow: View {
                 if commandLineRestricted || mcpRestricted {
                     ManagedRestrictionBannerView(title: "Your organization has turned off MCP access.")
                 } else {
-                    SettingsCaption("Any process running under your account can use MCP with approved virtual machines, even if command-line access is off.")
+                    if session.isMCPAccessEnabled {
+                        HStack {
+                            Toggle("Allow any agent", isOn: Binding {
+                                session.allowsAnyMCPAgent
+                            } set: { enabled in
+                                do { try session.setAllowsAnyMCPAgent(enabled) }
+                                catch { NSAlert(error: error).runModal() }
+                            })
+                            Spacer()
+                            Button("Manage Agents…") { managingAgents = true }
+                        }
+                        .disabled(!session.isUnlocked || !session.canReadGrants)
+                        .sheet(isPresented: $managingAgents) { MCPAgentSettings(session: session) }
+                        if session.allowsAnyMCPAgent {
+                            SettingsCaption("Any process running under your account can use MCP with approved virtual machines.")
+                        } else {
+                            SettingsCaption("VirtualBuddy asks before a new agent accesses your virtual machines.")
+                        }
+                    } else {
+                        SettingsCaption("Let agents use approved virtual machines, even when command-line access is off.")
+                    }
                 }
             } else {
                 SettingsCaption("MCP requires macOS 15 or later.")
@@ -125,7 +146,7 @@ private struct AutomationPermissions: View {
                 catch { NSAlert(error: error).runModal() }
             }
         } message: {
-            Text("This includes access to Xcode projects and virtual machines no longer in your library.", bundle: #bundle)
+            Text("This clears agent approvals, access to Xcode projects, and permissions for all virtual machines.", bundle: #bundle)
         }
     }
 }

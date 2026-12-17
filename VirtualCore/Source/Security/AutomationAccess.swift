@@ -41,6 +41,8 @@ struct AutomationGrants: Codable, Equatable {
     /// Missing in older records, which always require explicit folder approval.
     var allowsAllProjectFolders: Bool?
     var projectFolders: [DebugProjectFolder]?
+    // Existing installations start in approval mode with no trusted agents.
+    var agentPolicy: MCPAgentPolicy?
     var version = 1
     var machines = [UUID: Grant]()
 
@@ -89,11 +91,23 @@ public enum MCPAccess {
 public final class AutomationAccessMonitor {
     private var observations: [Any] = []
 
-    public init(onChange: @escaping @MainActor @Sendable () -> Void) {
-        let reader = VirtualBuddyManagedPreferences.schema.reader()
-        observations.append(SecuritySettingsSession.shared.observeChanges(onChange))
+    public convenience init(onChange: @escaping @MainActor @Sendable () -> Void) {
+        self.init(session: .shared, reader: VirtualBuddyManagedPreferences.schema.reader(), onChange: onChange)
+    }
+
+    init(session: SecuritySettingsSession, reader: VirtualBuddyManagedPreferences.Reader,
+         onChange: @escaping @MainActor @Sendable () -> Void) {
+        observations.append(session.observeChanges(onChange))
         for key in [VirtualBuddyManagedPreferences.Preference<Bool>.disableCommandLineAccess, .disableMCPAccess] {
-            if let observer = reader.observeChanges(for: key, handler: onChange) {
+            // The defaults store reports every write, including window state during launch.
+            // Only a real policy change should interrupt an agent approval or a running request.
+            var previous = reader.value(for: key, default: false)
+            if let observer = reader.observeChanges(for: key, handler: {
+                let current = reader.value(for: key, default: false)
+                guard current != previous else { return }
+                previous = current
+                onChange()
+            }) {
                 observations.append(observer)
             }
         }

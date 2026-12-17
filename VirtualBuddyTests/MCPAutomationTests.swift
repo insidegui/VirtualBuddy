@@ -9,7 +9,7 @@ struct MCPAutomationTests {
     private let suite = "MCPAutomationTests.\(UUID().uuidString)"
 
     private func withLibrary(
-        duplicate: Bool = false,
+        duplicate: Bool = false, allowAnyAgent: Bool = true,
         body: (MCPControlServer, VMInteractionService, VBVirtualMachine, VBVirtualMachine) async throws -> Void
     ) async throws {
         defer {
@@ -27,11 +27,21 @@ struct MCPAutomationTests {
         let library = VMLibraryController(settingsContainer: settings)
         let security = SecuritySettingsSession(storage: .inMemory()) { _ in }
         try await security.unlock()
+        if allowAnyAgent { try security.setAllowsAnyMCPAgent(true) }
         try security.setAccess(.view, for: AutomationIdentity(first))
         let automation = VMAutomationService(library: library, sessionManager: .shared)
         let service = VMInteractionService(automation: automation, security: security)
         let server = MCPControlServer(interaction: service, enabled: { true })
         try await body(server, service, first, second)
+    }
+
+    @Test func unidentifiedAgentsCannotDiscoverMachinesOrReadStatusByDefault() async throws {
+        try await withLibrary(allowAnyAgent: false) { server, service, vm, _ in
+            #expect(try await self.denied(server, .init(action: .list)))
+            #expect(try await self.denied(server, .init(vm: vm.uuid, action: .status)))
+            let identity = try AutomationIdentity(vm)
+            #expect(service.security.recentAutomationRequests(for: identity).isEmpty)
+        }
     }
 
     @Test func discoveryIsFilteredAndNeverResolvesUUIDsAsNames() async throws {
@@ -186,9 +196,9 @@ struct MCPAutomationTests {
         try await withLibrary { server, service, vm, hidden in
             let identity = try AutomationIdentity(vm)
             let other = try AutomationIdentity(hidden)
-            _ = try await server.handle(.init(action: .list, clientName: "Test Client"))
+            _ = try await server.handle(.init(action: .list))
             _ = try await server.handle(.init(vm: vm.uuid, action: .status))
-            let request = AutomationRequest(vm: vm.uuid, action: .input(.type("sensitive"), geometry: nil), clientName: "Test Client")
+            let request = AutomationRequest(vm: vm.uuid, action: .input(.type("sensitive"), geometry: nil))
             #expect(try await self.denied(server, request))
             #expect(service.security.recentAutomationRequests(for: identity).count == 2)
             try service.security.setAccess(.control, for: identity)
@@ -197,7 +207,7 @@ struct MCPAutomationTests {
             await #expect(throws: ControlError.self) { try await service.commandLineScreen(vm, condition: nil, timeout: 0, includePNG: true) }
             let history = service.security.recentAutomationRequests(for: identity)
             #expect(history.map(\.operation) == [.screenshot, .type, .status, .list])
-            #expect(history.map(\.source) == [.commandLine, .mcp(clientName: "Test Client"), .mcp(clientName: nil), .mcp(clientName: "Test Client")])
+            #expect(history.map(\.source) == [.commandLine, .mcp(clientName: nil), .mcp(clientName: nil), .mcp(clientName: nil)])
             #expect(service.security.recentAutomationRequests(for: other).isEmpty)
         }
     }
@@ -230,12 +240,16 @@ struct MCPAutomationTests {
             #expect(session.isAutomationPaused(for: identity))
             #expect(service.access(vm) == .off)
             try await session.changeAutomationAccess(.off, for: identity, replacing: .view, in: library, authenticateIfLocked: true)
+            #expect(session.permission(for: vm) == .off)
+            #expect(!session.isUnlocked)
+            try await session.unlock()
+            try session.setAllowsAnyMCPAgent(false)
             #expect(!session.hasGrants)
         }
     }
 
     @Test func globallyDisabledInterfacesBlockIncreasesButAllowRevocation() async throws {
-        try await withLibrary { _, service, vm, other in
+        try await withLibrary(allowAnyAgent: false) { _, service, vm, other in
             let session = service.security
             let library = service.automation.library
             let original = try AutomationIdentity(vm)

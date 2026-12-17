@@ -162,12 +162,6 @@ private struct AutomationRequestList: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: CGFloat(min(requests.count, 5)) * 44)
-
-                if requests.contains(where: { $0.source.hasClientName }) {
-                    Text("MCP client names aren’t verified.", bundle: #bundle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
         }
     }
@@ -187,7 +181,7 @@ private struct AutomationRequestRow: View {
                     switch request.source {
                     case .commandLine: Text(verbatim: "vbctl")
                     case .mcp(let name?): Text(verbatim: "MCP · \(name)")
-                    case .mcp(nil): Text(verbatim: "MCP")
+                    case .mcp(nil): Text("MCP · Unverified agent", bundle: #bundle)
                     }
                 }
                 .font(.caption)
@@ -208,13 +202,6 @@ private struct AutomationRequestRow: View {
         }
         .frame(height: 44)
         .accessibilityElement(children: .combine)
-    }
-}
-
-private extension AutomationActivity.Source {
-    var hasClientName: Bool {
-        if case .mcp(.some) = self { return true }
-        return false
     }
 }
 

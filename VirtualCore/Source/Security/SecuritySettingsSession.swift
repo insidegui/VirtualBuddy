@@ -25,6 +25,7 @@ public final class SecuritySettingsSession {
 
     public private(set) var isMCPAccessEnabled = false
     private var grants: AutomationGrants?
+    public private(set) var temporaryMCPAgents: [MCPAgent] = []
     private var paused = Set<AutomationIdentity>()
     public enum ScreenCapture: Sendable { case observing, recording }
     private var activeCaptures = [AutomationIdentity: ScreenCapture]()
@@ -99,13 +100,77 @@ public final class SecuritySettingsSession {
     public func setMCPAccessEnabled(_ enabled: Bool) throws {
         try requireUnlocked()
         try storage.saveMCPAccess(enabled ? Data("Enabled".utf8) : Data())
+        if !enabled { temporaryMCPAgents.removeAll() }
         SecuritySettingsLog.logger.notice("MCP access changed to \(enabled, privacy: .public)")
         reload()
         notify()
     }
 
     public var canReadGrants: Bool { grants != nil }
-    public var hasGrants: Bool { grants?.machines.isEmpty == false || allowsDebugSetup || allowsAllProjectFolders || !projectFolders.isEmpty }
+    public var hasGrants: Bool {
+        grants?.machines.isEmpty == false || allowsDebugSetup || allowsAllProjectFolders || !projectFolders.isEmpty
+            || allowsAnyMCPAgent || !approvedMCPAgents.isEmpty || !temporaryMCPAgents.isEmpty
+    }
+
+    public var allowsAnyMCPAgent: Bool { grants?.agentPolicy?.allowsAnyAgent == true }
+    public var approvedMCPAgents: [MCPAgent] { grants?.agentPolicy?.approved ?? [] }
+
+    /// Authorization reads the Keychain again. A read error must never fall back to unrestricted access.
+    public func mcpAgentPolicy() throws -> MCPAgentPolicy {
+        try storage.automationGrants().agentPolicy ?? MCPAgentPolicy()
+    }
+
+    public func setAllowsAnyMCPAgent(_ enabled: Bool) throws {
+        try requireUnlocked()
+        var current = try storage.automationGrants()
+        var policy = current.agentPolicy ?? MCPAgentPolicy()
+        policy.allowsAnyAgent = enabled
+        current.agentPolicy = policy
+        try storage.store(current)
+        temporaryMCPAgents.removeAll()
+        reload()
+        notify()
+    }
+
+    /// A consent window outside Settings can authorize one change without unlocking Settings.
+    public func approveMCPAgent(_ agent: MCPAgent, remember: Bool, whileConnected: @MainActor () -> Bool) async throws {
+        if remember {
+            guard agent.canRemember else { throw Failure("This agent can only connect once.") }
+            if !isUnlocked {
+                try await authenticate("always allow this agent to use VirtualBuddy")
+            }
+        }
+        try Task.checkCancellation()
+        guard whileConnected() else { throw CancellationError() }
+        var current = try storage.automationGrants()
+        var policy = current.agentPolicy ?? MCPAgentPolicy()
+        guard !policy.allowsAnyAgent, !policy.remembers(agent) else { return }
+        if remember {
+            policy.approved.append(agent)
+            current.agentPolicy = policy
+            try storage.store(current)
+            temporaryMCPAgents.removeAll { $0.signature == agent.signature }
+            reload()
+        } else if !temporaryMCPAgents.contains(agent) {
+            temporaryMCPAgents.append(agent)
+        }
+    }
+
+    public func endMCPAgentSession(_ id: UUID) {
+        temporaryMCPAgents.removeAll { $0.id == id }
+    }
+
+    public func revokeMCPAgent(_ agent: MCPAgent) throws {
+        try requireUnlocked()
+        var current = try storage.automationGrants()
+        if current.agentPolicy?.approved.contains(where: { $0.id == agent.id }) == true {
+            current.agentPolicy?.approved.removeAll { $0.id == agent.id }
+            try storage.store(current)
+        }
+        endMCPAgentSession(agent.id)
+        reload()
+        notify()
+    }
 
     public func permission(for vm: VBVirtualMachine) -> VMAccess {
         guard let identity = try? AutomationIdentity(vm) else { return .off }
@@ -245,6 +310,7 @@ public final class SecuritySettingsSession {
     public func forgetAutomationGrants() throws {
         try requireUnlocked()
         try storage.store(AutomationGrants())
+        temporaryMCPAgents.removeAll()
         paused.removeAll()
         recentRequests.removeAll()
         SecuritySettingsLog.logger.notice("Cleared all VM automation permissions")

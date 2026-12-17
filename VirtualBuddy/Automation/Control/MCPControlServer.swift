@@ -22,6 +22,14 @@ final class MCPControlServer {
     private let logger = Logger(for: MCPControlServer.self)
     private var listener: LocalControlListener?
     private let enabled: () -> Bool
+    private let agents: MCPAgentAuthorizer
+    private var policyRevision: UInt = 0
+
+    private struct AuthorizedRequest {
+        let action: AutomationRequest.Action
+        let vm: UUID?
+        let access: MCPAgentAuthorizer.Access
+    }
 
     private let activity: DebugRunActivity
 
@@ -29,17 +37,21 @@ final class MCPControlServer {
         self.interaction = interaction
         self.activity = activity ?? DebugRunActivity()
         self.enabled = enabled
+        agents = MCPAgentAuthorizer(session: interaction.security)
+        agents.onExit = { [weak self] in self?.listener?.reauthorize() }
     }
 
     func refresh() throws {
         guard enabled() else { return stop() }
         if let listener {
+            policyRevision &+= 1
+            agents.policyChanged()
             listener.reauthorize()
             return
         }
         let endpoint = try AutomationEndpoint(role: .host)
-        let listener = LocalControlListener(url: endpoint.url, runtime: AutomationEndpoint.runtime, peer: { endpoint.peer }) { [weak self] socket, id in
-            await self?.serve(socket, id: id)
+        let listener = LocalControlListener(url: endpoint.url, runtime: AutomationEndpoint.runtime, peer: { endpoint.peer }) { [weak self] socket, id, peer in
+            await self?.serve(socket, id: id, peer: peer)
         }
         try listener.start()
         self.listener = listener
@@ -47,22 +59,18 @@ final class MCPControlServer {
 
     func stop() {
         interaction.clearScreenHistory(for: .mcp)
+        agents.reset()
         listener?.stop()
         listener = nil
     }
 
-    private func serve(_ socket: DebugSocket, id: UUID) async {
+    private func serve(_ socket: DebugSocket, id: UUID, peer: audit_token_t) async {
         guard let request = try? await socket.receive(AutomationRequest.self, within: .seconds(10)) else { return }
-        listener?.monitor(id) { [weak self] in
-            // A list may include several grants. Discard any in-flight listing on a policy change.
-            if case .list = request.action { return false }
-            return self?.isAuthorized(request) == true
-        }
+        let connection = MCPAgentConnection(peer: peer, parent: request.parentAuditToken)
         await LocalControlListener.whileConnected(to: socket) { [self] in
             do {
-                let (reply, data) = try await handle(request)
+                let (reply, data) = try await handle(request, from: connection, id: id)
                 try Task.checkCancellation()
-                guard isAuthorized(request) else { throw AutomationFailure("Access was revoked.") }
                 try await socket.send(reply)
                 if let data { try await socket.write(data) }
             } catch {
@@ -77,14 +85,14 @@ final class MCPControlServer {
 
     /// Resolve only an exact, unique UUID. Never pass an agent's selection
     /// through the CLI's name-first resolver or disclose why a VM was omitted.
-    private func target(_ request: AutomationRequest) -> VBVirtualMachine? {
+    private func target(_ request: AuthorizedRequest) -> VBVirtualMachine? {
         guard let id = request.vm, let vm = automation.library.virtualMachines.first(where: { $0.uuid == id }),
               interaction.access(vm).allows(request.action.permission) else { return nil }
         return vm
     }
 
-    private func isAuthorized(_ request: AutomationRequest) -> Bool {
-        guard enabled() else { return false }
+    private func isAuthorized(_ request: AuthorizedRequest) -> Bool {
+        guard enabled(), agents.permits(request.access) else { return false }
         if case .list = request.action { return true }
         return target(request) != nil
     }
@@ -115,13 +123,31 @@ final class MCPControlServer {
                                  system: system, supportsDebugging: guest?.supportsDebugging)
     }
 
-    func handle(_ request: AutomationRequest) async throws -> (AutomationReply, Data?) {
+    func handle(_ request: AutomationRequest, from connection: MCPAgentConnection? = nil, id: UUID? = nil) async throws -> (AutomationReply, Data?) {
         try Task.checkCancellation()
         guard enabled() else { throw AutomationFailure("MCP access is off.") }
         guard request.version == AutomationRequest.version else {
             throw AutomationFailure("Restart VirtualBuddy and the MCP client to use matching versions.")
         }
-        let source = AutomationActivity.Source.mcp(clientName: request.clientName)
+        let access = try await agents.authorize(connection)
+        try Task.checkCancellation()
+        guard enabled(), agents.permits(access) else { throw AutomationFailure("Access was revoked.") }
+        let authorized = AuthorizedRequest(action: request.action, vm: request.vm, access: access)
+        if let id {
+            listener?.monitor(id) { [weak self, policyRevision] in
+                // A list may include several grants. Discard it on policy changes, but not when another agent exits.
+                if case .list = authorized.action, self?.policyRevision != policyRevision { return false }
+                return self?.isAuthorized(authorized) == true
+            }
+        }
+        let result = try await perform(authorized)
+        try Task.checkCancellation()
+        guard isAuthorized(authorized) else { throw AutomationFailure("Access was revoked.") }
+        return result
+    }
+
+    private func perform(_ request: AuthorizedRequest) async throws -> (AutomationReply, Data?) {
+        let source = AutomationActivity.Source.mcp(clientName: request.access.clientName)
         if case .list = request.action {
             let machines = automation.library.virtualMachines
                 .filter { request.vm == nil || $0.uuid == request.vm }
@@ -182,7 +208,7 @@ final class MCPControlServer {
     }
 
     private func preflight(_ project: DebugProject, create: Bool, vm: VBVirtualMachine,
-                           request: AutomationRequest) async throws -> DebugStatus {
+                           request: AuthorizedRequest) async throws -> DebugStatus {
         guard project.valid else { throw AutomationFailure("Check the project path and scheme.") }
         let workspace = URL(fileURLWithPath: project.workspace, isDirectory: true).standardizedFileURL
         let controller = automation.controller(for: vm)
@@ -257,7 +283,7 @@ final class MCPControlServer {
         return result
     }
 
-    private func waitForRun(binding: UUID, run: UUID, timeout: Int, request: AutomationRequest) async throws -> DebugRunStatus {
+    private func waitForRun(binding: UUID, run: UUID, timeout: Int, request: AuthorizedRequest) async throws -> DebugRunStatus {
         guard AutomationRequest.timeoutRange.contains(timeout),
               let approval = try VirtualBuddyDebugging.bindings.binding(for: binding),
               approval.destination == request.vm else { throw AutomationFailure("Repeat xcode_debug_status before Run.") }
@@ -277,7 +303,7 @@ final class MCPControlServer {
         }
     }
 
-    private func screen(_ vm: VBVirtualMachine, request: AutomationRequest, condition: AutomationRequest.ScreenCondition?,
+    private func screen(_ vm: VBVirtualMachine, request: AuthorizedRequest, condition: AutomationRequest.ScreenCondition?,
                         timeout: Int) async throws -> (AutomationReply, Data?) {
         do {
             let result = try await interaction.screen(vm, condition: condition, timeout: Double(timeout), interface: .mcp, includePNG: true) {
@@ -290,7 +316,7 @@ final class MCPControlServer {
     }
 
     private func screenReply(_ result: VMInteractionService.ScreenResult, vm: VBVirtualMachine,
-                             request: AutomationRequest) throws -> (AutomationReply, Data?) {
+                             request: AuthorizedRequest) throws -> (AutomationReply, Data?) {
         guard isAuthorized(request), let machine = status(vm) else { throw AutomationFailure("Access was revoked.") }
         var media = result.media
         var data = result.data

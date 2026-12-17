@@ -36,8 +36,8 @@ public struct AutomationActivity: Identifiable, Equatable, Sendable {
         case .commandLine:
             self.source = .commandLine
         case .mcp(let clientName):
-            // MCP names come from the client. Keep them single-line and bounded even
-            // for composed characters, and exclude control and direction overrides.
+            // The host supplies the verified signing identity, never the MCP client's display name.
+            // Bound the text and strip control characters before displaying or logging it.
             let scalars = (clientName ?? "").unicodeScalars.prefix(64).filter {
                 !CharacterSet.controlCharacters.contains($0) && !CharacterSet.newlines.contains($0)
             }

@@ -27,14 +27,14 @@ struct AutomationRequest: Codable, Sendable {
         case interactive, stable, changed(since: UUID?)
     }
 
-    static let version = 4
+    static let version = 5
     static let defaultTimeout = 60
     static let timeoutRange = 1...90
     var version = Self.version
     var vm: UUID?
     var action: Action
-    /// Optional, self-reported display metadata. Never used to make access decisions.
-    var clientName: String?
+    /// Set only by the signed helper, outside the stdio protocol. Verified against the live socket peer.
+    var parentAuditToken: Data?
 }
 
 struct DebugProject: Codable, Sendable {

@@ -22,7 +22,7 @@ final class ControlServer {
 
     private lazy var listener = LocalControlListener(
         url: socketURL, runtime: runtimeDirectory, peer: DebugPeerRequirement.currentApplication
-    ) { [weak self] socket, id in
+    ) { [weak self] socket, id, _ in
         await self?.serve(socket, id: id)
     }
 
