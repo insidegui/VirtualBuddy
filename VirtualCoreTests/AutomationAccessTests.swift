@@ -1,4 +1,5 @@
 import Foundation
+import MacDebugHost
 import Testing
 @testable import VirtualCore
 
@@ -7,28 +8,72 @@ struct AutomationAccessTests {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let storage = SecuritySettingsStorage.inMemory()
 
-    @Test func projectSetupNeedsIndependentAuthorization() async throws {
+    @Test func projectSetupSharesTheSettingsUnlockUntilLocked() async throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         var prompts = 0
         let session = SecuritySettingsSession(storage: storage) { _ in prompts += 1 }
         let project = root.resolvingSymlinksInPath().appendingPathComponent("App.xcodeproj")
-        #expect(session.debugFolder(for: project) == nil)
-        try await session.addProjectFolder(root)
-        #expect(session.debugFolder(for: project) == nil)
+        #expect(session.debugProjectScope(for: project) == nil)
         try await session.setDebugSetupEnabled(true)
-        #expect(prompts == 2)
-        #expect(!session.isUnlocked)
-        let approval = try #require(session.debugFolder(for: project))
-        #expect(session.debugFolder(for: root.deletingLastPathComponent().appendingPathComponent("App.xcodeproj")) == nil)
+        #expect(session.debugProjectScope(for: project) == nil)
+        try await session.addProjectFolder(root)
+        try await session.unlock()
+        #expect(prompts == 1)
+        #expect(session.isUnlocked)
+        let approval = try #require(session.projectFolders.first)
+        #expect(session.debugProjectScope(for: project) == .selected(approval))
+        #expect(session.debugProjectScope(for: root.deletingLastPathComponent().appendingPathComponent("App.xcodeproj")) == nil)
+        session.lock()
         try await session.removeProjectFolder(approval)
-        #expect(session.debugFolder(for: project) == nil)
+        #expect(prompts == 2)
+        #expect(session.debugProjectScope(for: project) == nil)
         #expect(!session.isMCPAccessEnabled)
         #expect(session.hasGrants)
         try await session.unlock()
         try session.forgetAutomationGrants()
         #expect(!session.hasGrants)
         #expect(!session.allowsDebugSetup)
+    }
+
+    @Test func allProjectFoldersIsOptInAndPreservesTheSelectedFolders() async throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let selected = root.appendingPathComponent("Selected.xcodeproj")
+        let other = root.deletingLastPathComponent().appendingPathComponent("Other.xcodeproj")
+        let session = SecuritySettingsSession(storage: storage) { _ in }
+        try await session.unlock()
+        try await session.addProjectFolder(root)
+        try await session.setDebugSetupEnabled(true)
+        #expect(!session.allowsAllProjectFolders)
+        #expect(session.debugProjectScope(for: other) == nil)
+        try await session.setAllowsAllProjectFolders(true)
+        let reopened = SecuritySettingsSession(storage: storage) { _ in }
+        #expect(reopened.allowsAllProjectFolders)
+        #expect(reopened.debugProjectScope(for: other) == .all)
+        #expect(!reopened.isMCPAccessEnabled)
+        #expect(!reopened.isUnlocked)
+        try await reopened.setDebugSetupEnabled(false)
+        #expect(session.debugProjectScope(for: other) == nil)
+        try await reopened.setDebugSetupEnabled(true)
+        try await reopened.setAllowsAllProjectFolders(false)
+        #expect(session.debugProjectScope(for: other) == nil)
+        #expect(session.debugProjectScope(for: selected) != nil)
+        #expect(reopened.projectFolders == session.projectFolders)
+        try await reopened.setAllowsAllProjectFolders(true)
+        try reopened.forgetAutomationGrants()
+        #expect(!reopened.allowsAllProjectFolders && reopened.projectFolders.isEmpty)
+        #expect(session.debugProjectScope(for: selected) == nil)
+    }
+
+    @Test func lockDuringAuthenticationCancelsTheRequestedChange() async throws {
+        var closeSettings: () -> Void = {}
+        let session = SecuritySettingsSession(storage: storage) { _ in closeSettings() }
+        closeSettings = { [weak session] in session?.lock() }
+        await #expect(throws: CancellationError.self) { try await session.setAllowsAllProjectFolders(true) }
+        #expect(!session.isUnlocked)
+        #expect(!session.allowsAllProjectFolders)
+        #expect(try storage.savedAutomationGrants() == nil)
     }
 
     private func makeVM() throws -> VBVirtualMachine {

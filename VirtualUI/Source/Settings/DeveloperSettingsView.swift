@@ -1,3 +1,4 @@
+import LocalAuthentication
 import MacDebugHost
 import SwiftUI
 import UniformTypeIdentifiers
@@ -6,6 +7,7 @@ import ManagedPreferencesUI
 
 struct DeveloperSettingsView: View {
     @Binding var isEnabled: Bool
+    let securitySession: SecuritySettingsSession
     var keys: any RegistrationKeyStore = XcodeProvisioningController.shared.keys
     var cache: DebugSymbolCache = VirtualBuddyDebugging.symbolCache
 
@@ -28,7 +30,7 @@ struct DeveloperSettingsView: View {
             if isEnabled && !developerFeaturesDisabled {
                 SettingsDivider()
                 if #available(macOS 15, *) {
-                    AgentDebuggingSettings()
+                    AgentDebuggingSettings(session: securitySession)
                     SettingsDivider()
                 }
                 DeviceRegistrationSettings(keys: keys)
@@ -41,7 +43,8 @@ struct DeveloperSettingsView: View {
 
 @available(macOS 15, *)
 private struct AgentDebuggingSettings: View {
-    var session = SecuritySettingsSession.shared
+    let session: SecuritySettingsSession
+    private var availability = AutomationAvailability()
     @State private var working = false
     @State private var choosing = false
     @State private var error: String?
@@ -55,18 +58,41 @@ private struct AgentDebuggingSettings: View {
             } set: { enabled in
                 change { try await session.setDebugSetupEnabled(enabled) }
             })
-            SettingsCaption("Any process using MCP under your account can create personal schemes in these folders and run apps on virtual machines it can control.")
+            SettingsCaption("Any process using MCP under your account can create personal Xcode schemes and run apps on virtual machines it can control.")
             if session.allowsDebugSetup {
-                ForEach(session.projectFolders, id: \.url) { folder in
-                    HStack {
-                        Label(folder.url.path, systemImage: "folder")
-                            .lineLimit(1).truncationMode(.middle).help(folder.url.path)
-                        Spacer()
-                        Button("Remove") { change { try await session.removeProjectFolder(folder) } }
+                Toggle("Allow all project folders", isOn: Binding {
+                    session.allowsAllProjectFolders
+                } set: { allowed in
+                    change { try await session.setAllowsAllProjectFolders(allowed) }
+                })
+
+                if session.allowsAllProjectFolders {
+                    SettingsCaption("Agents can use any Xcode project on this Mac. Xcode can run scripts included in a project.")
+                } else {
+                    SettingsItemList(maximumHeight: 120) {
+                        if session.projectFolders.isEmpty {
+                            Text("No project folders")
+                                .settingsListItemTitle()
+                        } else {
+                            ForEach(session.projectFolders, id: \.url) { folder in
+                                HStack {
+                                    Image(systemName: "folder")
+                                        .accessibilityHidden(true)
+                                    Text(folder.url.path)
+                                        .settingsListItemTitle()
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .help(folder.url.path)
+                                    Spacer(minLength: 0)
+                                    Button("Remove") { change { try await session.removeProjectFolder(folder) } }
+                                        .fixedSize()
+                                }
+                            }
+                        }
                     }
+                    Button("Add Project Folder…") { choosing = true }
                 }
-                Button("Add Project Folder…") { choosing = true }
-                if !MCPAccess.isEnabled {
+                if !availability.allowsMCP(in: session) {
                     SettingsCaption("Turn on MCP access in Security settings.")
                 }
                 if !commandsEnabled {
@@ -96,8 +122,15 @@ private struct AgentDebuggingSettings: View {
         error = nil
         Task {
             defer { working = false }
-            do { try await operation() }
-            catch { self.error = error.localizedDescription }
+            do {
+                try await operation()
+            } catch is CancellationError {
+                return
+            } catch let error as LAError where [.userCancel, .appCancel, .systemCancel].contains(error.code) {
+                return
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 }
@@ -109,21 +142,36 @@ private struct AgentDebuggingSettings: View {
         SettingsPane {
             AgentDebuggingSettings(session: session)
         }
-        .frame(width: 580)
         .task {
             try? await session.setDebugSetupEnabled(true)
             try? await session.addProjectFolder(FileManager.default.homeDirectoryForCurrentUser)
+            try? await session.addProjectFolder(FileManager.default.temporaryDirectory)
+        }
+    }
+}
+
+#Preview("All Project Folders") {
+    @Previewable @State var session = SecuritySettingsSession.preview(mcpAccess: true)
+    if #available(macOS 15, *) {
+        SettingsPane {
+            AgentDebuggingSettings(session: session)
+        }
+        .task {
+            try? await session.setDebugSetupEnabled(true)
+            try? await session.setAllowsAllProjectFolders(true)
         }
     }
 }
 
 #Preview("Developer Settings") {
     @Previewable @State var enabled = true
+    @Previewable @State var session = SecuritySettingsSession.preview(mcpAccess: true)
     @Previewable @State var keys = PreviewRegistrationKeys()
     @Previewable @State var cache = DebugSymbolCache(
         root: URL.temporaryDirectory.appending(path: UUID().uuidString),
         helperURL: URL.temporaryDirectory.appending(path: "preview-symbol-helper")
     )
-    DeveloperSettingsView(isEnabled: $enabled, keys: keys, cache: cache)
+    DeveloperSettingsView(isEnabled: $enabled, securitySession: session, keys: keys, cache: cache)
+        .task { try? await session.setDebugSetupEnabled(true) }
 }
 #endif

@@ -199,8 +199,10 @@ final class MCPControlServer {
             result.blockers = ["Turn on Allow agents to set up Xcode debugging in VirtualBuddy Settings → Developer."]
             return result
         }
-        guard let folder = interaction.security.debugFolder(for: workspace) else {
-            result.blockers = ["Choose Add Project Folder in VirtualBuddy Settings → Developer and approve the project’s parent folder."]
+        guard let scope = interaction.security.debugProjectScope(for: workspace) else {
+            result.blockers = [interaction.security.allowsAllProjectFolders
+                ? "Use a local Xcode project or workspace without symbolic links."
+                : "Approve the project’s parent folder in VirtualBuddy Settings → Developer."]
             return result
         }
         guard vm.configuration.systemType == .mac, !vm.needsInstall, vm.configuration.guestAdditionsEnabled,
@@ -229,16 +231,16 @@ final class MCPControlServer {
         let setup: DebugScheme.Setup
         do {
             let inspection = try await DebugScheme.inspect(in: workspace, scheme: project.scheme, destination: vm.uuid,
-                                                          named: vm.name, folder: folder, configuration: VirtualBuddyDebugging.host,
+                                                          named: vm.name, scope: scope, configuration: VirtualBuddyDebugging.host,
                                                           bindings: VirtualBuddyDebugging.bindings)
             try Task.checkCancellation()
-            guard isAuthorized(request), interaction.security.debugFolder(for: workspace) == folder,
+            guard isAuthorized(request), interaction.security.debugProjectScope(for: workspace) == scope,
                   (try? VBSettings.current.requireDeveloperFeatures()) != nil else { throw AutomationFailure("Access changed.") }
             setup = create && result.customLLDBCommands ? try inspection.ensure() : inspection.status
         } catch let failure as AutomationFailure {
             throw failure
         } catch {
-            throw AutomationFailure("Check the project, its referenced projects and personal schemes. Use approved folders without symbolic links.")
+            throw AutomationFailure("Check the project, its referenced projects and personal schemes. Check folder permissions and avoid symbolic links.")
         }
         result.configuration = setup.state.rawValue
         result.created = setup.created
@@ -262,7 +264,7 @@ final class MCPControlServer {
         let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
         while true {
             try Task.checkCancellation()
-            guard isAuthorized(request), interaction.security.debugFolder(for: approval.scheme) != nil,
+            guard isAuthorized(request), interaction.security.debugProjectScope(for: approval.scheme) != nil,
                   (try? VBSettings.current.requireDeveloperFeatures()) != nil,
                   let state = activity.run(run, for: binding) else {
                 throw AutomationFailure("Access changed or the run expired. Repeat xcode_debug_status before Run.")

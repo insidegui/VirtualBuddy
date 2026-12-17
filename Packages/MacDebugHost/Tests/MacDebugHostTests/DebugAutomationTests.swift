@@ -22,22 +22,29 @@ struct DebugAutomationTests {
         #expect(activity.run(pending, for: binding)?.phase == .failed)
     }
 
-    @Test func aPersonalSchemeIsScopedIdempotentAndSurvivesRename() async throws {
+    private func makeProject(in root: URL) throws -> (URL, DebugHostConfiguration) {
+        let project = root.appendingPathComponent("Sample.xcodeproj")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try #"{targets:[{id:"APP",name:"Sample","product-type":"application"}]}"#
+            .write(to: project.appendingPathComponent("project.xcproj"), atomically: true, encoding: .utf8)
+        let config = DebugHostConfiguration(applicationURL: root, helperURL: root.appendingPathComponent("helper"),
+                                            runtimeDirectory: root, linksDirectory: root.appendingPathComponent("links"))
+        return (project, config)
+    }
+
+    @Test(arguments: [false, true])
+    func aPersonalSchemeIsScopedIdempotentAndSurvivesRename(allFolders: Bool) async throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? fm.removeItem(at: root) }
-        let project = root.appendingPathComponent("Sample.xcodeproj")
-        try fm.createDirectory(at: project, withIntermediateDirectories: true)
-        try #"{targets:[{id:"APP",name:"Sample","product-type":"application"}]}"#
-            .write(to: project.appendingPathComponent("project.xcproj"), atomically: true, encoding: .utf8)
+        let (project, config) = try makeProject(in: root)
         let folder = try DebugProjectFolder(root)
         let bindings = MemoryBindingStore()
-        let config = DebugHostConfiguration(applicationURL: root, helperURL: root.appendingPathComponent("helper"),
-                                            runtimeDirectory: root, linksDirectory: root.appendingPathComponent("links"))
         let destination = UUID()
         func setup(_ id: UUID, create: Bool = true) async throws -> DebugScheme.Setup {
-            let inspection = try await DebugScheme.inspect(in: project, scheme: "Sample", destination: id, named: "macOS 27", folder: folder,
-                                  configuration: config, bindings: bindings)
+            let inspection = try await DebugScheme.inspect(in: project, scheme: "Sample", destination: id, named: "macOS 27",
+                                                           scope: allFolders ? .all : .selected(folder),
+                                                           configuration: config, bindings: bindings)
             return create ? try inspection.ensure() : inspection.status
         }
         #expect(try await setup(destination, create: false).state == .notConfigured)
@@ -61,6 +68,20 @@ struct DebugAutomationTests {
         await #expect(throws: (any Error).self) { try await setup(destination) }
     }
 
+    @Test func allFoldersStillPinsTheSchemeDestination() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let (project, config) = try makeProject(in: root)
+        let inspection = try await DebugScheme.inspect(in: project, scheme: "Sample", destination: UUID(), named: "macOS 27",
+                                                       scope: .all, configuration: config, bindings: MemoryBindingStore())
+        #expect(inspection.status.state == .notConfigured)
+        try fm.moveItem(at: project, to: root.appendingPathComponent("Original.xcodeproj"))
+        try fm.createDirectory(at: project, withIntermediateDirectories: true)
+        #expect(throws: (any Error).self) { try inspection.ensure() }
+        #expect(try fm.contentsOfDirectory(atPath: project.path).isEmpty)
+    }
+
     @Test func rejectsOutsideWorkspaceReferencesAndReplacedFolders() throws {
         let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -70,7 +91,19 @@ struct DebugAutomationTests {
         let folder = try DebugProjectFolder(approved)
         try #"<Workspace><FileRef location="group:../Sibling/App.xcodeproj"/></Workspace>"#
             .write(to: workspace.appendingPathComponent("contents.xcworkspacedata"), atomically: true, encoding: .utf8)
-        #expect(throws: (any Error).self) { try DebugScheme.choices(in: workspace, folder: folder) }
+        #expect(throws: (any Error).self) { try DebugScheme.choices(in: workspace, scope: .selected(folder)) }
+        let sibling = root.appendingPathComponent("Sibling/App.xcodeproj")
+        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
+        try #"{targets:[{id:"APP",name:"App","product-type":"application"}]}"#
+            .write(to: sibling.appendingPathComponent("project.xcproj"), atomically: true, encoding: .utf8)
+        #expect(try DebugScheme.choices(in: workspace, scope: .all).map(\.name) == ["App"])
+        #expect(throws: (any Error).self) { try DebugScheme.choices(in: workspace, scope: .selected(folder)) }
+        let linked = root.appendingPathComponent("Link.xcodeproj")
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: sibling)
+        #expect(!DebugProjectScope.all.contains(linked))
+        try FileManager.default.removeItem(at: sibling)
+        #expect(!DebugProjectScope.all.contains(linked))
+        #expect(!DebugProjectScope.all.contains(linked.appendingPathComponent("project.pbxproj")))
         try FileManager.default.moveItem(at: approved, to: root.appendingPathComponent("Old"))
         try FileManager.default.createDirectory(at: approved, withIntermediateDirectories: true)
         #expect(!folder.contains(workspace))

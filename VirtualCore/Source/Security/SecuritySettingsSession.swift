@@ -16,6 +16,7 @@ public final class SecuritySettingsSession {
     public static let shared = SecuritySettingsSession()
 
     public private(set) var isUnlocked = false
+    @ObservationIgnored private var lockGeneration: UInt = 0
     public private(set) var tunnelLevel: ServiceTunnelSecurityLevel = .strictest
     /// How many reviewed tunnels are remembered, or `nil` when the Keychain can't be read.
     public private(set) var rememberedTunnelCount: Int?
@@ -72,12 +73,17 @@ public final class SecuritySettingsSession {
     /// Asks the user to prove they're present. Throws when they cancel or can't.
     public func unlock() async throws {
         guard !isUnlocked else { return }
+        let generation = lockGeneration
         try await authenticate("change security settings")
+        try Task.checkCancellation()
+        // A prompt can finish after Settings closes or the screen sleeps.
+        guard generation == lockGeneration else { throw CancellationError() }
         isUnlocked = true
         reload()
     }
 
     public func lock() {
+        lockGeneration &+= 1
         isUnlocked = false
     }
 
@@ -99,7 +105,7 @@ public final class SecuritySettingsSession {
     }
 
     public var canReadGrants: Bool { grants != nil }
-    public var hasGrants: Bool { grants?.machines.isEmpty == false || allowsDebugSetup || !projectFolders.isEmpty }
+    public var hasGrants: Bool { grants?.machines.isEmpty == false || allowsDebugSetup || allowsAllProjectFolders || !projectFolders.isEmpty }
 
     public func permission(for vm: VBVirtualMachine) -> VMAccess {
         guard let identity = try? AutomationIdentity(vm) else { return .off }
@@ -119,15 +125,24 @@ public final class SecuritySettingsSession {
     }
 
     public var allowsDebugSetup: Bool { grants?.allowsDebugSetup == true }
+    public var allowsAllProjectFolders: Bool { grants?.allowsAllProjectFolders == true }
     public var projectFolders: [DebugProjectFolder] { grants?.projectFolders ?? [] }
 
-    public func debugFolder(for file: URL) -> DebugProjectFolder? {
+    /// Read the current policy for every setup, launch and run-status request.
+    public func debugProjectScope(for file: URL) -> DebugProjectScope? {
         guard let current = try? storage.automationGrants(), current.allowsDebugSetup == true else { return nil }
-        return current.projectFolders?.first { $0.contains(file) }
+        if current.allowsAllProjectFolders == true {
+            return DebugProjectScope.all.contains(file) ? .all : nil
+        }
+        return current.projectFolders?.first { $0.contains(file) }.map(DebugProjectScope.selected)
     }
 
     public func setDebugSetupEnabled(_ enabled: Bool) async throws {
         try await updateDebugAccess { $0.allowsDebugSetup = enabled }
+    }
+
+    public func setAllowsAllProjectFolders(_ allowed: Bool) async throws {
+        try await updateDebugAccess { $0.allowsAllProjectFolders = allowed }
     }
 
     public func addProjectFolder(_ directory: URL) async throws {
@@ -143,8 +158,9 @@ public final class SecuritySettingsSession {
     }
 
     private func updateDebugAccess(_ change: (inout AutomationGrants) throws -> Void) async throws {
-        if !isUnlocked { try await authenticate("change access to Xcode projects") }
+        try await unlock()
         try Task.checkCancellation()
+        try requireUnlocked()
         var current = try storage.automationGrants()
         try change(&current)
         try storage.store(current)

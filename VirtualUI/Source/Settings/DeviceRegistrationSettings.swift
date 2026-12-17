@@ -20,11 +20,22 @@ struct DeviceRegistrationSettings: View {
 
     var body: some View {
         SettingsRow("Device registration:") {
-            ForEach(teams, id: \.self) { team in
-                HStack {
-                    Text("Team \(team)").font(.body.monospacedDigit())
-                    Spacer()
-                    Button("Remove…") { removing = team }
+            SettingsItemList(maximumHeight: 120) {
+                if teams.isEmpty {
+                    Text("No team API keys")
+                        .settingsListItemTitle()
+                } else {
+                    ForEach(teams, id: \.self) { team in
+                        HStack {
+                            Image(systemName: "key")
+                                .accessibilityHidden(true)
+                            Text("Team \(team)")
+                                .settingsListItemTitle()
+                                .monospacedDigit()
+                            Spacer()
+                            Button("Remove…") { removing = team }
+                        }
+                    }
                 }
             }
             Button("Add Team API Key…") { editing = true }

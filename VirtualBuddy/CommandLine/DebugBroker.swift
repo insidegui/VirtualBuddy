@@ -13,7 +13,7 @@ extension DebugBroker {
                   provisioning: XcodeProvisioningController.shared.provisioning, bindings: VirtualBuddyDebugging.bindings) {
             try VBSettings.current.requireDeveloperFeatures()
         } authorizeAutomation: { binding in
-            guard MCPAccess.isEnabled, interaction.security.debugFolder(for: binding.scheme) != nil,
+            guard MCPAccess.isEnabled, interaction.security.debugProjectScope(for: binding.scheme) != nil,
                   let vm = library.virtualMachines.first(where: { $0.uuid == binding.destination }),
                   interaction.access(vm) == .control else {
                 throw MacDebugError("Review project folders in Developer settings and automation access in Security settings.")

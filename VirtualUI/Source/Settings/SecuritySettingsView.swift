@@ -178,6 +178,8 @@ struct SecuritySettingsView: View {
         Task {
             do {
                 try await session.unlock()
+            } catch is CancellationError {
+                return
             } catch let error as LAError where error.code == .userCancel || error.code == .appCancel || error.code == .systemCancel {
                 // Nothing to report when the user changed their mind.
             } catch {

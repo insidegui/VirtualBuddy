@@ -103,7 +103,7 @@ public struct SettingsScreen: View {
             SecuritySettingsView(session: securitySession)
                 .environmentObject(deepLinkSentinel())
         case .developer:
-            DeveloperSettingsView(isEnabled: $container.settings.developerFeaturesEnabled)
+            DeveloperSettingsView(isEnabled: $container.settings.developerFeaturesEnabled, securitySession: securitySession)
         }
     }
 }

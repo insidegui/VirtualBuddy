@@ -16,12 +16,12 @@ public struct DebugScheme {
         return node
     }
 
-    public static func choices(in container: URL, folder: DebugProjectFolder? = nil) throws -> [Self] {
-        try folder?.check(container)
+    public static func choices(in container: URL, scope: DebugProjectScope? = nil) throws -> [Self] {
+        try scope?.check(container)
         var projects = [URL]()
         if container.pathExtension == "xcodeproj" { projects = [container] }
         else {
-            try folder?.check(container.appendingPathComponent("contents.xcworkspacedata"))
+            try scope?.check(container.appendingPathComponent("contents.xcworkspacedata"))
             let workspace = try XMLDocument(contentsOf: container.appendingPathComponent("contents.xcworkspacedata"), options: [.nodeLoadExternalEntitiesNever])
             func walk(_ parent: XMLNode, base: URL) {
                 for case let child as XMLElement in parent.children ?? [] {
@@ -45,21 +45,21 @@ public struct DebugScheme {
         let owners = [container] + projects.filter { $0 != container }
         var choices = [Self]()
         for owner in owners {
-            try folder?.check(owner)
+            try scope?.check(owner)
             for dir in ["xcuserdata/\(NSUserName()).xcuserdatad/xcschemes", "xcshareddata/xcschemes"] {
-                try folder?.check(owner.appendingPathComponent(dir))
+                try scope?.check(owner.appendingPathComponent(dir))
                 for file in (try? FileManager.default.contentsOfDirectory(at: owner.appendingPathComponent(dir), includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "xcscheme" {
-                    try folder?.check(file)
+                    try scope?.check(file)
                     guard let xml = try? XMLDocument(contentsOf: file, options: [.nodeLoadExternalEntitiesNever]),
                           binding(in: xml) == nil,
                           let ref = try xml.nodes(forXPath: "/Scheme/LaunchAction/BuildableProductRunnable/BuildableReference").first as? XMLElement,
                           ref.attribute(forName: "BuildableName")?.stringValue?.hasSuffix(".app") == true else { continue }
-                    if let folder {
+                    if let scope {
                         for node in try xml.nodes(forXPath: "//BuildableReference/@ReferencedContainer") {
                             guard let value = node.stringValue, value.hasPrefix("container:") else { throw DebugProjectFolder.denied }
                             let path = String(value.dropFirst(10))
                             guard !path.hasPrefix("/") else { throw DebugProjectFolder.denied }
-                            try folder.check(owner.deletingLastPathComponent().appendingPathComponent(path).standardizedFileURL)
+                            try scope.check(owner.deletingLastPathComponent().appendingPathComponent(path).standardizedFileURL)
                         }
                     }
                     choices.append(.init(name: file.deletingPathExtension().lastPathComponent, owner: owner, container: container, document: xml, reference: ref))
@@ -67,8 +67,8 @@ public struct DebugScheme {
             }
         }
         for project in projects {
-            try folder?.check(project.appendingPathComponent("project.xcproj"))
-            try folder?.check(project.appendingPathComponent("project.pbxproj"))
+            try scope?.check(project.appendingPathComponent("project.xcproj"))
+            try scope?.check(project.appendingPathComponent("project.pbxproj"))
             for target in try targets(in: project) {
                 guard !choices.contains(where: { $0.reference.attribute(forName: "BlueprintIdentifier")?.stringValue == target.id && $0.name == target.name }) else { continue }
                 let ref = element("BuildableReference", ["BuildableIdentifier": "primary", "BlueprintIdentifier": target.id, "BuildableName": target.product, "BlueprintName": target.name, "ReferencedContainer": "container:" + project.lastPathComponent])
@@ -182,10 +182,11 @@ public struct DebugScheme {
     /// A name is a hint for legacy approvals. Never use it as the authority
     /// for a destination or adopt an identifier supplied by project XML.
     @concurrent public static func inspect(in container: URL, scheme: String, destination: UUID, named displayName: String,
-                                           folder: DebugProjectFolder, configuration: DebugHostConfiguration,
+                                           scope: DebugProjectScope, configuration: DebugHostConfiguration,
                                            bindings: any DebugBindingStore) async throws -> sending Inspection {
         guard ["xcodeproj", "xcworkspace"].contains(container.pathExtension) else { return Inspection(Setup(state: .unsupported)) }
-        let choices = try choices(in: container, folder: folder).filter { $0.name == scheme }
+        let folder = try scope.outputFolder(for: container)
+        let choices = try choices(in: container, scope: scope).filter { $0.name == scheme }
         guard let choice = choices.first, let target = choice.reference.attribute(forName: "BlueprintIdentifier")?.stringValue
         else { return Inspection(Setup(state: .unsupported)) }
         guard choices.count == 1 else { return Inspection(Setup(state: .ambiguous)) }

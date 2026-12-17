@@ -124,7 +124,7 @@ private struct AutomationPermissions: View {
                 catch { NSAlert(error: error).runModal() }
             }
         } message: {
-            Text("This includes approved project folders and virtual machines no longer in your library.", bundle: #bundle)
+            Text("This includes access to Xcode projects and virtual machines no longer in your library.", bundle: #bundle)
         }
     }
 }

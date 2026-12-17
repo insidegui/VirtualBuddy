@@ -60,7 +60,7 @@ The client starts `vbctl mcp` over stdio. There is no network listener. The firs
 | `list_vms` | List approved virtual machines with their UUIDs, names, permissions, state, and display readiness. |
 | `vm_status` | Check state, display readiness, the VirtualBuddyGuest connection, and debugging support. |
 | `get_workflow` | Read a bundled workflow by name without accessing a virtual machine. |
-| `xcode_debug_status` | Check a workspace, app scheme and guest. Requires Control and an approved project folder. |
+| `xcode_debug_status` | Check a workspace, app scheme and guest. Requires Control and project access in Developer settings. |
 | `ensure_xcode_debug_scheme` | Reuse or create a personal scheme for the selected guest. |
 | `wait_for_debug_run` | Wait for a specific launch to reach the debugger, end, or fail. |
 | `start_vm` | Start or restore a saved session and wait for an interactive screen. Resolve startup decisions in VirtualBuddy. |

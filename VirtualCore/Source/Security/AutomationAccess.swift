@@ -38,6 +38,8 @@ struct AutomationGrants: Codable, Equatable {
     // A missing value in an existing record keeps the confirmation sheet enabled.
     var skipConfirmation: Bool?
     var allowsDebugSetup: Bool?
+    /// Missing in older records, which always require explicit folder approval.
+    var allowsAllProjectFolders: Bool?
     var projectFolders: [DebugProjectFolder]?
     var version = 1
     var machines = [UUID: Grant]()

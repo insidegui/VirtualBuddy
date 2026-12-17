@@ -20,7 +20,7 @@ enum AutomationTools: String, CaseIterable, Sendable {
     private var description: String {
         switch self {
         case .debugStatus: "Check a macOS app scheme and guest before running. Pass the absolute Xcode workspace or project path and original app scheme. Use get_workflow for the Xcode debugging guide."
-        case .ensureScheme: "Reuse or create a personal Xcode scheme in an approved project folder. Select the returned scheme and My Mac in Xcode. Use RunProject with attachDebugger=true, then wait_for_debug_run."
+        case .ensureScheme: "Reuse or create a personal Xcode scheme in a project folder allowed by Developer settings. Select the returned scheme and My Mac in Xcode. Use RunProject with attachDebugger=true, then wait_for_debug_run."
         case .waitRun: "Wait for a specific guest debugger connection using bindingID and nextRunID from preflight before Run. On timeout check Xcode and retry with the same IDs."
         case .list: "List approved virtual machines with their UUIDs, OS versions (live or cached), state, display readiness, and permissions."
         case .status: "Check state, guestAppConnected, and readiness. displayReady alone can mean a black startup screen."
@@ -51,7 +51,7 @@ enum AutomationTools: String, CaseIterable, Sendable {
         if !pinned && self != .list { properties["vm"] = uuid }
         switch self {
         case .debugStatus, .ensureScheme:
-            properties["workspace"] = ["type": "string", "description": "Absolute path to an .xcodeproj or .xcworkspace in an approved folder."]
+            properties["workspace"] = ["type": "string", "description": "Absolute path to an .xcodeproj or .xcworkspace permitted by Developer settings."]
             properties["scheme"] = ["type": "string", "description": "Original macOS application scheme name."]
         case .waitRun:
             properties["bindingID"] = uuid

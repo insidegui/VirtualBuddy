@@ -1,6 +1,34 @@
 import Foundation
 import MacDebugProtocol
 
+/// An all-folders grant permits workspace references across directories.
+/// The scheme writer still pins one specific destination before inspection.
+public enum DebugProjectScope: Equatable, Sendable {
+    case selected(DebugProjectFolder)
+    case all
+
+    public func contains(_ item: URL) -> Bool {
+        switch self {
+        case .selected(let folder):
+            return folder.contains(item)
+        case .all:
+            return DebugProjectFolder.isSafePath(item, under: nil)
+        }
+    }
+
+    func check(_ item: URL) throws {
+        guard contains(item) else { throw DebugProjectFolder.denied }
+    }
+
+    func outputFolder(for container: URL) throws -> DebugProjectFolder {
+        try check(container)
+        switch self {
+        case .selected(let folder): return folder
+        case .all: return try DebugProjectFolder(container)
+        }
+    }
+}
+
 /// Pin the directory selected in Settings. Replacing it with another directory
 /// or a link must not silently authorize the replacement.
 public struct DebugProjectFolder: Codable, Equatable, Sendable {
@@ -18,22 +46,28 @@ public struct DebugProjectFolder: Codable, Equatable, Sendable {
         inode = info.st_ino
     }
 
-    static var denied: MacDebugError { MacDebugError("Choose a project in an approved folder without symbolic links.") }
+    static var denied: MacDebugError { MacDebugError("Check project folder access and choose a project without symbolic links.") }
 
     public func contains(_ item: URL) -> Bool {
-        guard item.isFileURL, let current = try? Self(url), current == self,
-              !item.pathComponents.contains(".."), !item.pathComponents.contains("."),
-              !item.path.utf8.contains(0) else { return false }
-        // Foundation enumerates /tmp and /var with their /private prefix.
+        guard let current = try? Self(url), current == self else { return false }
+        return Self.isSafePath(item, under: url)
+    }
+
+    /// Check each component, including dangling links that resolvingSymlinksInPath can leave unchanged.
+    /// A missing suffix is allowed because the personal scheme directory may not exist yet.
+    fileprivate static func isSafePath(_ item: URL, under root: URL?) -> Bool {
+        guard item.isFileURL, !item.path.utf8.contains(0),
+              !item.pathComponents.contains(".."), !item.pathComponents.contains(".") else { return false }
         let item = item.standardizedFileURL
-        guard item.path.hasPrefix(url.path + "/") else { return false }
-        var path = url.path
-        for component in item.pathComponents.dropFirst(url.pathComponents.count) {
+        var path = root?.path ?? ""
+        guard item.path.hasPrefix(path + "/") else { return false }
+        for component in item.pathComponents.dropFirst(root?.pathComponents.count ?? 1) {
             guard component != "..", component != "." else { return false }
             path += "/" + component
             var info = stat()
             if lstat(path, &info) != 0 { return errno == ENOENT }
-            guard info.st_mode & S_IFMT != S_IFLNK else { return false }
+            // Foundation shortens /private/tmp and /private/var to these system aliases.
+            if info.st_mode & S_IFMT == S_IFLNK, path != "/tmp", path != "/var" { return false }
         }
         return true
     }

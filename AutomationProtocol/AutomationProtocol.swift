@@ -2,7 +2,7 @@ import Foundation
 import MacDebugProtocol
 import Security
 
-/// Only Xcode setup accepts a project path, scoped to a user-approved folder.
+/// Only Xcode setup accepts a project path, subject to the host’s folder policy.
 /// No boot options, force flags or operations that change security settings.
 struct AutomationRequest: Codable, Sendable {
     enum Action: Codable, Sendable {
