@@ -21,7 +21,7 @@ struct VBCtl: AsyncParsableCommand {
         subcommands: [
             List.self, Status.self, Library.self,
             Open.self, Start.self, Stop.self, Pause.self, Resume.self, Save.self,
-            Guest.self, Tunnel.self, Display.self, Share.self, Network.self, USB.self,
+            Guest.self, Tunnel.self, Display.self, Input.self, Screenshot.self, Share.self, Network.self, USB.self,
             Base.self, Create.self, Reset.self,
         ]
     )
@@ -58,6 +58,8 @@ struct ControlOptions: ParsableArguments {
 
             if json {
                 print(try ControlOutput.json(payload))
+            } else if case .screenshot(let png) = payload {
+                try FileHandle.standardOutput.write(contentsOf: png)
             } else if !(quiet && ControlOutput.isConfirmation(payload)) {
                 print(ControlOutput.text(payload))
             }

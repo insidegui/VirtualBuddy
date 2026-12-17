@@ -1,7 +1,7 @@
 import AppKit
 
 /// An input device whose events can be delivered to or withheld from the virtual machine.
-enum VMInputDevice: Hashable, CaseIterable, Sendable {
+public enum VMInputDevice: Hashable, CaseIterable, Sendable {
     case keyboard
     case pointingDevice
 }

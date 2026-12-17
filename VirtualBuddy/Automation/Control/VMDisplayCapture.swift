@@ -1,0 +1,52 @@
+import AppKit
+import AVFoundation
+import ScreenCaptureKit
+import UniformTypeIdentifiers
+import VirtualUI
+import Virtualization
+
+@available(macOS 14.4, *)
+enum VMDisplayCapture {
+    /// Restrict the capture to our own window, including when another app is in front.
+    @MainActor
+    static func screenshot(of session: VirtualMachineSessionUI) async throws -> Data {
+        let content = try await SCShareableContent.currentProcess
+        guard let view = session.displayView(),
+              let window = view.window, !window.isMiniaturized, window.isVisible,
+              let target = content.windows.first(where: { $0.windowID == window.windowNumber }),
+              let display = view.virtualMachine?.graphicsDevices.first?.displays.first,
+              display.sizeInPixels.width > 0, display.sizeInPixels.height > 0, !view.bounds.isEmpty else {
+            throw ControlError(.invalidState, "The VM's display must be visible and ready to capture.")
+        }
+
+        let filter = SCContentFilter(desktopIndependentWindow: target)
+        let size = display.sizeInPixels
+        let frame = view.convert(AVMakeRect(aspectRatio: size, insideRect: view.bounds), to: nil)
+        let config = SCStreamConfiguration()
+        config.ignoreShadowsSingleWindow = true
+        config.showsCursor = false
+        config.includeChildWindows = false
+        config.sourceRect = CGRect(x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
+        config.width = Int(size.width)
+        config.height = Int(size.height)
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        guard session.displayView() === view, view.window === window, display.sizeInPixels == size,
+              view.convert(AVMakeRect(aspectRatio: size, insideRect: view.bounds), to: nil) == frame else {
+            throw ControlError(.invalidState, "The VM display changed during capture. Try again.")
+        }
+        return try await encode(image)
+    }
+
+    private static func encode(_ image: CGImage) async throws -> Data {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+            throw ControlError(.failure, "Couldn't create the screenshot.")
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw ControlError(.failure, "Couldn't encode the screenshot.") }
+        guard data.length <= ControlProtocol.screenshotByteLimit else {
+            throw ControlError(.unsupported, "The screenshot is too large. Reduce the VM's display resolution.")
+        }
+        return data as Data
+    }
+}

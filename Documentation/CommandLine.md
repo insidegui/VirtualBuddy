@@ -53,6 +53,8 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `tunnel enable\|disable\|remove <vm> <tunnel>` | Changes a tunnel, named by the end it listens on (`host:8080`) or the start of its ID. |
 | `tunnel decline <vm> <tunnel>` | Declines a tunnel that's waiting for review. |
 | `display <vm> [--size <w>x<h>] [--ppi <n>] [--auto-resize on\|off]` | Shows or changes the display. |
+| `screenshot <vm>` | Writes the running VM's display as PNG to standard output. Requires macOS 14.4 and [experimental VM control](VMInput.md). |
+| `input key\|type\|move\|click\|drag\|scroll <vm> …` | Sends keyboard or pointer input to the running VM. See [experimental VM control](VMInput.md) for setup and MCP support. |
 | `share list\|add\|remove <vm> [<path>] [--read-only]` | Manages shared folders. |
 | `network status\|reconnect <vm>`, `network bridge <vm> <interface>` | Manages the network. |
 | `usb list <vm>`, `usb attach\|detach <vm> <device>` | Attaches USB devices connected to your Mac. Requires macOS 27. |

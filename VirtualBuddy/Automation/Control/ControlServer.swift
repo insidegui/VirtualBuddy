@@ -131,7 +131,16 @@ final class ControlServer {
         } catch {
             reply = .failure(ControlError(.failure, error.localizedDescription))
         }
-        try? await socket.send(reply)
+        do {
+            if case .success(.screenshot(let png)) = reply {
+                try await socket.send(ControlReply.screenshot(byteCount: png.count))
+                try await socket.write(png)
+            } else {
+                try await socket.send(reply)
+            }
+        } catch {
+            logger.debug("Unable to send command reply: \(error.localizedDescription)")
+        }
     }
 
     private func receiveRequest(from socket: DebugSocket) async throws -> ControlRequest {

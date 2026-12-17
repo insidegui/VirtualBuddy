@@ -51,6 +51,7 @@ struct SwiftUIVMView: NSViewControllerRepresentable {
     var isDFUModeVM: Bool
     var vmECID: UInt64?
     @Binding var automaticallyReconfiguresDisplay: Bool
+    var session: VirtualMachineSessionUI?
     /// Called with the progress of the shortcuts that toggle input devices when held down.
     /// The shortcuts are only enabled when a handler is provided.
     var onInputToggleHold: ((VMInputToggleHoldEvent) -> Void)? = nil
@@ -61,6 +62,7 @@ struct SwiftUIVMView: NSViewControllerRepresentable {
         controller.isDFUModeVM = isDFUModeVM
         controller.captureSystemKeysEnabled = captureSystemKeysEnabled
         controller.automaticallyReconfiguresDisplay = automaticallyReconfiguresDisplay
+        session?.machineView = controller.vmView
         return controller
     }
     
@@ -137,7 +139,7 @@ final class VMViewController: NSViewController {
         set { vmView.inputToggleHoldHandler = newValue }
     }
 
-    private lazy var vmView: VirtualBuddyVMView = {
+    fileprivate lazy var vmView: VirtualBuddyVMView = {
         VirtualBuddyVMView(frame: .zero)
     }()
     

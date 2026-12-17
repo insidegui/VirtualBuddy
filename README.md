@@ -44,7 +44,7 @@ If a macOS restore image requires newer device support on the host, the catalog 
 - [Run and debug Mac apps in a VM from Xcode](#run-a-macos-app-from-xcode).
 - [Create VMs from a shared base image](#create-vms-from-a-shared-base-image) and reset them between tests on a Mac running macOS 27 or later.
 - Forward loopback TCP ports and Unix sockets between your Mac and a macOS guest with [Service Tunnels](./Documentation/ServiceTunnels.md), even when the VM’s network adapter is off.
-- Control VMs from Terminal and scripts with [`vbctl`](./Documentation/CommandLine.md). Turn on command-line access in **VirtualBuddy → Settings → Security**.
+- Control VMs from Terminal and scripts with [`vbctl`](./Documentation/CommandLine.md). Turn on command-line access in **VirtualBuddy → Settings → Security**. Source builds also include [experimental keyboard, pointer and screenshot control for scripts and MCP clients](./Documentation/VMInput.md).
 - While a VM is running, choose **Guest → Virtual Machine Settings…** to change shared folders or display resolution. For macOS guests, changing resolution this way requires macOS 14 or later.
 - Toggle Dark Mode or choose **Automatically Sync with Host** from the VirtualBuddyGuest status button in the VM toolbar.
 - Right-click a VM in the library and choose **Get Info…** to see the macOS version and build that VirtualBuddyGuest last reported.

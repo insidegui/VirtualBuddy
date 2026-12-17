@@ -227,6 +227,7 @@ public struct VirtualMachineSessionView: View {
             isDFUModeVM: controller.options.bootInDFUMode,
             vmECID: controller.virtualMachineModel.ECID,
             automaticallyReconfiguresDisplay: .constant(controller.liveConfiguration.hardware.displayDevices.first?.automaticallyReconfiguresDisplay ?? false),
+            session: ui,
             onInputToggleHold: onInputToggleHold
         )
         .virtualMachineEventDeliveryMask(ui.eventDeliveryMask)

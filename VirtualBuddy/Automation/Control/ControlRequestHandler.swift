@@ -13,6 +13,8 @@ final class ControlRequestHandler {
 
     private let automation: VMAutomationService
     private var library: VMLibraryController { automation.library }
+    private var activeInput = Set<UUID>()
+    private var capturingDisplay = false
 
     init(automation: VMAutomationService) {
         self.automation = automation
@@ -89,6 +91,26 @@ final class ControlRequestHandler {
 
         case .display(let vm, let change):
             return .display(try display(of: try machine(vm), change: change))
+        case .input(let reference, let action):
+            let session = try automationSession(reference)
+            let id = session.virtualMachine.uuid
+            guard activeInput.insert(id).inserted else {
+                throw ControlError(.invalidState, "Another input command is in progress for this VM.")
+            }
+            defer { activeInput.remove(id) }
+            try await VMInputDelivery(session: session, action: action).send(timeout: timeout)
+            return .message("Sent input to \(session.virtualMachine.name.wrappedInSmartQuotes).")
+        case .screenshot(let reference):
+            let session = try automationSession(reference)
+            guard #available(macOS 14.4, *) else {
+                throw ControlError(.unsupported, "Capturing a VM window requires macOS 14.4 or later.")
+            }
+            guard !capturingDisplay else {
+                throw ControlError(.invalidState, "A screenshot is already in progress.")
+            }
+            capturingDisplay = true
+            defer { capturingDisplay = false }
+            return .screenshot(try await VMDisplayCapture.screenshot(of: session))
 
         case .shareList(let vm):
             return .shares(shares(of: try machine(vm)))
@@ -124,6 +146,18 @@ final class ControlRequestHandler {
     }
 
     // MARK: - Lookup
+
+    private func automationSession(_ reference: String) throws -> VirtualMachineSessionUI {
+        let vm = try machine(reference)
+        guard let target = ProcessInfo.processInfo.environment["VB_AUTOMATION_VM"],
+              try machine(target).id == vm.id else {
+            throw ControlError(.accessDisabled, "To enable experimental input and screenshots, launch VirtualBuddy with VB_AUTOMATION_VM set to this VM's name, UUID or path.")
+        }
+        guard let session = automation.sessionManager.session(for: vm), session.controller.state.isRunning else {
+            throw ControlError(.invalidState, "\(vm.name.wrappedInSmartQuotes) must be running.")
+        }
+        return session
+    }
 
     private func machine(_ reference: String) throws -> VBVirtualMachine {
         try automation.virtualMachine(matching: reference)

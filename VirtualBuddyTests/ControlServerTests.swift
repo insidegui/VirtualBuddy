@@ -98,6 +98,25 @@ struct ControlServerTests {
         }
     }
 
+    @Test func screenshotLargerThanTheControlMessageLimit() async throws {
+        let data = Data(repeating: 0x89, count: (1 << 20) + 7)
+        try await withServer(Recorder()) { request, _ in
+            guard case .screenshot("Test") = request.command else { throw CocoaError(.coderReadCorrupt) }
+            return .screenshot(data)
+        } _: { _ in
+            let socket = try connect()
+            defer { socket.close() }
+            try await socket.send(ControlRequest(command: .screenshot(vm: "Test")))
+            guard case .screenshot(let count) = try await receive(from: socket) else {
+                Issue.record("Expected the screenshot length." as Comment)
+                return
+            }
+            #expect(count == data.count)
+            let received = try await socket.readScreenshot(byteCount: count)
+            #expect(received == data)
+        }
+    }
+
     @Test func reportsFailuresWithTheirCode() async throws {
         try await withServer(Recorder()) { request, _ in
             if case .open = request.command { throw ControlError(.notFound, "No such virtual machine.") }

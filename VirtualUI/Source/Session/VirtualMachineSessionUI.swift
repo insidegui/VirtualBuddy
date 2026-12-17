@@ -3,6 +3,7 @@ import VirtualCore
 import ManagedPreferencesUI
 import Combine
 import AVFoundation
+import Virtualization
 
 public final class VirtualMachineSessionUI: ObservableObject {
 
@@ -30,6 +31,22 @@ public final class VirtualMachineSessionUI: ObservableObject {
 
     public let controller: VMController
     public let virtualMachine: VBVirtualMachine
+
+    /// The session can outlive its display, for example when the VM stops.
+    @MainActor weak var machineView: VirtualBuddyVMView?
+
+    @MainActor
+    public func displayView(requiring devices: Set<VMInputDevice> = []) -> VZVirtualMachineView? {
+        guard let view = machineView, case .running(let vm) = controller.state,
+              view.virtualMachine === vm, vm.state == .running, view.window != nil, !controller.options.bootInDFUMode
+        else { return nil }
+
+        // The session changes first. Wait until SwiftUI has also updated the view.
+        for device in devices {
+            guard eventDeliveryMask.contains(device.deliveryMask), view.eventDeliveryMask.contains(device.deliveryMask) else { return nil }
+        }
+        return view
+    }
 
     /// What the session is waiting for while the window stays open, when that isn't visible in the controller state.
     @Published private(set) var activity: SessionActivity?

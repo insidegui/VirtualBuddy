@@ -7,6 +7,7 @@ import VirtualWormhole
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
     static let version = 1
+    static let screenshotByteLimit = 128 * 1024 * 1024
 
     /// The socket's folder is in `/tmp` because Darwin limits the length of Unix-domain socket addresses.
     static var runtimeDirectory: URL { URL(fileURLWithPath: "/private/tmp/vbctl-\(getuid())") }
@@ -47,6 +48,8 @@ enum ControlCommand: Codable, Sendable {
     case tunnelDecline(vm: String, request: String)
 
     case display(vm: String, change: ControlDisplayChange)
+    case input(vm: String, action: VMInput)
+    case screenshot(vm: String)
 
     case shareList(vm: String)
     case shareAdd(vm: String, path: String, readOnly: Bool)
@@ -91,6 +94,8 @@ struct ControlDisplayChange: Codable, Sendable {
 enum ControlReply: Codable, Sendable {
     /// Progress while a command waits. Any number of these come before the result.
     case event(String)
+    /// The PNG follows as raw bytes. A control message is limited to 1 MiB.
+    case screenshot(byteCount: Int)
     case success(ControlPayload)
     case failure(ControlError)
 }
@@ -136,6 +141,7 @@ struct ControlError: LocalizedError, Codable, Sendable, Equatable {
 }
 
 enum ControlPayload: Codable, Sendable {
+    case screenshot(Data)
     case message(String)
     case machines([ControlMachine])
     case machine(ControlMachineDetail)

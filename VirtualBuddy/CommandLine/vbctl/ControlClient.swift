@@ -28,6 +28,7 @@ enum ControlClient {
             while true {
                 switch try await connection.receive() {
                 case .event(let message): onEvent(message)
+                case .screenshot(let count): return .screenshot(try await connection.readScreenshot(byteCount: count))
                 case .success(let payload): return payload
                 case .failure(let error): throw error
                 }
@@ -110,6 +111,17 @@ final class ControlConnection: Sendable {
 
     func receive() async throws -> ControlReply {
         try await socket.receive(ControlReply.self)
+    }
+
+    func readScreenshot(byteCount: Int) async throws -> Data {
+        guard (1...ControlProtocol.screenshotByteLimit).contains(byteCount) else { throw POSIXError(.EMSGSIZE) }
+        var png = Data()
+        while png.count < byteCount {
+            let chunk = try await socket.read(upTo: min(byteCount - png.count, 256 * 1024))
+            guard !chunk.isEmpty else { throw POSIXError(.ECONNRESET) }
+            png.append(chunk)
+        }
+        return png
     }
 
     func close() { socket.stop() }
