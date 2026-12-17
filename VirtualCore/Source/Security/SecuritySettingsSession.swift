@@ -129,7 +129,7 @@ public final class SecuritySettingsSession {
         in library: VMLibraryController, authenticateIfLocked: Bool, review: AutomationReview = .notShown
     ) async throws {
         if !isUnlocked {
-            guard authenticateIfLocked else { throw Failure("Unlock the security settings before changing them.") }
+            guard authenticateIfLocked else { throw Failure("Unlock Security settings to make changes.") }
             try await authenticate("change automation access for this virtual machine")
         }
         try Task.checkCancellation()
@@ -147,7 +147,7 @@ public final class SecuritySettingsSession {
             let preferences = VirtualBuddyManagedPreferences.schema.reader()
             if !CommandLineAccess.isEnabled(storage: storage, preferences: preferences) {
                 guard #available(macOS 15, *), MCPAccess.isEnabled(storage: storage, preferences: preferences) else {
-                    throw Failure("Enable MCP or command-line access in Settings → Security first.")
+                    throw Failure("Turn on MCP or command-line access in Security settings first.")
                 }
             }
             guard review != .notShown || current.skipConfirmation == true else {
@@ -249,7 +249,7 @@ public final class SecuritySettingsSession {
     }
 
     private func requireUnlocked() throws {
-        guard isUnlocked else { throw Failure("Unlock the security settings before changing them.") }
+        guard isUnlocked else { throw Failure("Unlock Security settings to make changes.") }
     }
 
     private func notify() {

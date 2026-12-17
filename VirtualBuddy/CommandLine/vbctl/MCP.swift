@@ -6,10 +6,10 @@ extension VBCtl {
         static let configuration = CommandConfiguration(
             commandName: "mcp",
             abstract: "Run the local Model Context Protocol server over standard input and output.",
-            discussion: "Requires macOS 15 and MCP access in VirtualBuddy Settings → Security. Only approved virtual machines are visible."
+            discussion: "Requires macOS 15 or later and MCP access in Security settings. Only approved virtual machines are visible."
         )
 
-        @Option(help: "Limit this server to one approved VM's UUID.")
+        @Option(help: "Limit this server to one approved virtual machine by UUID.")
         var vm: String?
 
         @Flag(help: "Fail tool calls if VirtualBuddy isn't running.")

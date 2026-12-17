@@ -75,9 +75,9 @@ struct SavedSessionDetailsSection: View {
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Text("To keep this point for later, duplicate the saved VM before resuming it. Resuming a copy continues that copy.")
+                Text("To keep this saved session, duplicate the virtual machine before resuming.")
 
-                Text("Shared host folders and remote services stay live. Their contents are not preserved or rolled back. A saved session is not a backup, and it may stop working after macOS or VirtualBuddy updates.")
+                Text("Shared folders and remote services stay live. Resuming won’t undo changes to them. Keep a separate backup in case a macOS or VirtualBuddy update prevents you from resuming.")
                     .foregroundStyle(.secondary)
             }
             .font(.caption)

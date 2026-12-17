@@ -72,15 +72,15 @@ private struct VMInfoContent: View {
                         Text("Last Reported", bundle: #bundle)
                     }
                 } footer: {
-                    Text("Information reflects the guest when it last reported to VirtualBuddy. It remains available while the VM is off and may differ from its current configuration.", bundle: #bundle)
+                    Text("The guest’s configuration may have changed since this report.", bundle: #bundle)
                 }
             } else {
                 Section {
                     Text("No Guest Information", bundle: #bundle).font(.headline)
                     if systemType == .mac {
-                        Text("Start this VM and run an up-to-date VirtualBuddy Guest app with guest integration enabled to collect system information.", bundle: #bundle)
+                        Text("Turn on guest integration and open the latest version of VirtualBuddyGuest in the virtual machine.", bundle: #bundle)
                     } else {
-                        Text("Guest system information is available for macOS VMs running VirtualBuddy Guest.", bundle: #bundle)
+                        Text("Guest information requires macOS and VirtualBuddyGuest.", bundle: #bundle)
                     }
                 }
             }
@@ -203,13 +203,13 @@ struct SIPStatusText: View {
 #if DEBUG
 #Preview("Get Info") {
     let information = GuestSystemInformation(
-        osVersion: "26.1.0", osBuild: "25B78", kernelVersion: "25.1.0", computerName: "Development VM",
+        osVersion: "26.1.0", osBuild: "25B78", kernelVersion: "25.1.0", computerName: "Development Mac",
         architecture: "arm64", processorCount: 4, memoryBytes: 8_589_934_592,
         bootDate: Date.now.addingTimeInterval(-3600), guestAppVersion: "2.2", guestAppBuild: "200",
         sipDescription: "System Integrity Protection status: enabled."
     )
     let report = VBGuestSystemInformation(receivedAt: .now, information: information)
-    VMInfoContent(name: "macOS Development", bundleURL: URL(fileURLWithPath: "/Users/johndoe/Library/Application Support/VirtualBuddy/New VM.vbvm"),
+    VMInfoContent(name: "macOS Development", bundleURL: URL(fileURLWithPath: "/Users/johndoe/Library/Application Support/VirtualBuddy/New Virtual Machine.vbvm"),
                   systemType: .mac, report: report)
     .frame(width: 500, height: 680)
 }
@@ -227,7 +227,7 @@ struct SIPStatusText: View {
 }
 
 #Preview("No Guest Information") {
-    VMInfoContent(name: "New VM", bundleURL: URL(fileURLWithPath: "/Users/johndoe/Library/Application Support/VirtualBuddy/New VM.vbvm"),
+    VMInfoContent(name: "New Virtual Machine", bundleURL: URL(fileURLWithPath: "/Users/johndoe/Library/Application Support/VirtualBuddy/New Virtual Machine.vbvm"),
                   systemType: .mac, report: nil)
     .frame(width: 500, height: 400)
 }

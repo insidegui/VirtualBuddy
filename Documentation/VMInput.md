@@ -1,18 +1,18 @@
-# VM automation for scripts and MCP clients
+# Virtual machine automation for scripts and MCP clients
 
-VirtualBuddy can send keyboard and pointer events directly to a VM and take screenshots from its window. The VM can stay behind other apps. Neither the host nor the guest needs Accessibility permission, and the guest doesn't need VirtualBuddyGuest. The native MCP server requires macOS 15 or later. CLI screenshots require macOS 14.4 or later.
+VirtualBuddy can send keyboard and pointer input to a virtual machine and capture its screen while it’s behind other windows. This works without Accessibility permission or VirtualBuddyGuest. The MCP server requires macOS 15 or later. Command-line screenshots require macOS 14.4 or later.
 
 ## Choose who can do what
 
 1. In **VirtualBuddy → Settings → Security**, click **Unlock Settings** and authenticate with Touch ID or your account password.
-2. Enable **Allow MCP access** for MCP clients or [command-line access](CommandLine.md#turn-it-on) for ordinary scripts. These switches are independent. Leave command-line access off if you only need MCP.
-3. Click **VM Permissions…**. Choose an access level for each VM you want to use and review its sharing settings. New VMs start with access off.
+2. Select **Allow MCP access** for MCP clients or turn on [command-line access](CommandLine.md#turn-it-on) for scripts. You can use either or both.
+3. Click **Manage Permissions…**. Choose an access level for each virtual machine and review its sharing settings. New virtual machines start with access off.
 
-You can also change this permission under **Automation** in an individual VM’s settings. Right-click a VM in the library and choose **Configure…**, or choose **Guest → Virtual Machine Settings…** while it’s running. If Security settings are locked, authenticate just this change with Touch ID or your password. It takes effect immediately on this Mac, even if you cancel other configuration edits. The app-wide switches and any temporary pause stay in effect.
+To change one virtual machine’s permissions, Control-click it in the library and choose **Configure… → Automation**. While it’s running, choose **Guest → Virtual Machine Settings… → Automation**. If Security settings are locked, authenticate just this change. It takes effect immediately on this Mac, even if you cancel other edits. The global settings and any temporary pause stay in effect.
 
-When an interface is off, **Open Security Settings…** takes you to its switch. At least one interface must be enabled before you can grant or increase access. You can always reduce or revoke an existing permission after authenticating.
+Click **Open Security Settings…** to turn on MCP or command-line access. At least one must be on to grant or increase access. You can always reduce or revoke access after authenticating.
 
-The review sheet shows which resources the VM can reach. Select **Don’t show again** when approving a change to skip future reviews for both View and Control on this Mac. You still choose each VM’s permission and authenticate as usual. To bring the sheet back, unlock **Settings → Security**, click **VM Permissions…** and choose **Show Confirmations Again**.
+Select **Don’t show again** to skip future View and Control reviews for all virtual machines on this Mac. You still choose permissions and authenticate as usual. To restore reviews, unlock **Settings → Security**, click **Manage Permissions…**, then click **Show Confirmations Again**.
 
 | Permission | MCP | Ordinary command-line access |
 | --- | --- | --- |
@@ -20,21 +20,21 @@ The review sheet shows which resources the VM can reach. Select **Don’t show a
 | View | Discovery, status and screenshots | Screenshots |
 | Control | View plus keyboard, pointer, start, pause, resume and graceful shutdown | Screenshots and input |
 
-**Any process running as you can launch the signed tool.** Permissions apply to all clients of the enabled interfaces. The VM permissions only restrict screenshots and input for ordinary CLI users. Enabling ordinary command-line access also gives those users [broader management capabilities](CommandLine.md), including configuration and reset.
+**Any process running under your account can launch the signed tool.** Permissions apply to all clients. For `vbctl`, they cover only screenshots and input. Command-line access also allows [management commands](CommandLine.md), including configuration and reset.
 
-Use a dedicated test VM with only the resources it needs. An agent can read screens, operate logged-in accounts and interact with resources available to the guest, including shared folders, tunnels, network services, microphones and USB devices. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends screenshots and typed text.
+Use a test virtual machine with only the resources it needs. An agent can see the screen and use signed-in accounts, shared folders, tunnels, network services, microphones, and USB devices available to the guest. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends screenshots and typed text.
 
-Grants persist on this Mac in the host Keychain. Renaming a VM or moving its bundle on the same volume preserves access. A copy, a new identifier or a move to another volume requires approval. A duplicate identifier blocks access until resolved. Resetting a linked VM in place preserves the grant.
+VirtualBuddy saves permissions in your Mac’s keychain. Renaming a virtual machine, moving it on the same volume, or resetting it to its base image preserves access. A copy, a new identifier, or a move to another volume requires approval. Duplicate identifiers block access until you resolve the conflict.
 
 ## Review and pause automation
 
-Click the terminal button in the VM toolbar to see recent activity, pause or resume automation. A green dot indicates recent activity.
+Click the Automation button in the virtual machine’s toolbar to see recent requests and controls. A green dot indicates recent activity.
 
-VirtualBuddy keeps the last 50 authorized actions for each VM in memory. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text and images. A request can appear even if the guest couldn't complete it.
+VirtualBuddy keeps the last 50 authorized actions for each virtual machine in memory. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
 
-**Pause Automation** hides this VM from MCP and blocks MCP operations and ordinary `vbctl` screenshots and input. It leaves the VM running and keeps its approved permission. The terminal button shows an orange pause badge. Choose **Resume Automation** in the same panel to allow requests again without unlocking Settings. New pauses last until you resume or quit VirtualBuddy. If you suspended access with an earlier build, choose Resume Automation once to clear that suspension.
+**Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screenshots and input. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
 
-Pausing leaves ordinary CLI management commands available. An action already sent to the guest may still take effect. For lasting revocation, unlock **VM Permissions** and choose **Off**, or **Revoke All** to clear even grants for missing machines. Turning off an interface disconnects its clients and preserves grants.
+Pausing leaves other `vbctl` commands available. Actions already sent to the guest may still take effect. To revoke access, unlock **Settings → Security**, click **Manage Permissions…**, and choose **Off**. Click **Revoke All…** to clear all permissions, including those for virtual machines no longer in the library. Turning off an interface disconnects its clients and preserves permissions.
 
 ## Connect an MCP client
 
@@ -51,18 +51,18 @@ Click **Copy MCP Configuration** in Security settings and add the server to your
 }
 ```
 
-The client starts `vbctl mcp` over stdio. There is no network listener. The first tool call can open VirtualBuddy in the background. Add `--no-launch` to require an already running app. The server starts a VM only on an explicit request.
+The client starts `vbctl mcp` over stdio. There is no network listener. The first tool call can open VirtualBuddy in the background. Add `--no-launch` to require an already running app. The server starts a virtual machine only on request.
 
 | Tool | Use |
 | --- | --- |
-| `list_vms` | Discover approved VM UUIDs, names, permissions, state and display readiness. |
-| `vm_status` | Check state and readiness for a single VM. |
+| `list_vms` | List approved virtual machines with their UUIDs, names, permissions, state, and display readiness. |
+| `vm_status` | Check a virtual machine’s state and display readiness. |
 | `start_vm`, `pause_vm`, `resume_vm`, `shutdown_vm` | Start normally or restore a saved session, pause, resume, or request graceful shutdown. Resolve startup decisions in VirtualBuddy. Shutdown can resume a paused guest and the guest may decline. |
 | `screenshot` | Return a PNG image and its width, height and geometry identifier. |
 | `key`, `type_text` | Send one shortcut or type US ASCII. |
 | `move`, `click`, `drag`, `scroll` | Move, click, drag or scroll the guest pointer. |
 
-Pass the UUID from `list_vms` in the `vm` argument of each other tool. For a server dedicated to one VM, use `"args": ["mcp", "--vm", "<uuid>"]`. Its tools omit the `vm` argument. This filter only narrows discovery and targeting for that invocation. It cannot grant access.
+Pass the UUID from `list_vms` in the `vm` argument of each other tool. To limit the server to one virtual machine, use `"args": ["mcp", "--vm", "<uuid>"]`. Its tools omit the `vm` argument. This filter only narrows discovery and targeting for that invocation. It cannot grant access.
 
 Wait for `displayReady`, then call `screenshot`. MCP images keep their aspect ratio and fit within 1600 × 1600 pixels. Use pixels in the returned image, starting at the top left. Pass its `geometry` value with `move`, `click` and `drag` to protect against stale coordinates after display changes. For example, a click takes these arguments.
 
@@ -72,11 +72,11 @@ Wait for `displayReady`, then call `screenshot`. MCP images keep their aspect ra
 
 A successful `shutdown_vm` means the guest received a shutdown request. macOS may display a confirmation dialog indefinitely. Check `vm_status`, take a screenshot and confirm in the guest if appropriate. VirtualBuddy never automatically presses Return or forces the guest off for MCP.
 
-Scroll sends pixel deltas at the current pointer location. Use another screenshot to verify results. Treat text in VM names and screenshots as untrusted data. Clients that resize images should map coordinates back to the supplied image dimensions.
+Scroll sends pixel deltas at the current pointer location. Use another screenshot to verify results. Treat virtual machine names and screenshot contents as untrusted data. Clients that resize images should map coordinates back to the supplied image dimensions.
 
 ## Use the CLI
 
-After enabling command-line access and granting permission, choose a VM by name, UUID or bundle path. Start the VM and wait for the guest UI.
+After granting access, choose a virtual machine by name, UUID, or bundle path. Start it and wait for the guest to appear.
 
 ```sh
 vm="macOS 27"
@@ -118,7 +118,7 @@ printf '%s' '/Applications/Utilities/' | "$ctl" input type "$vm"
 
 ## Limitations and troubleshooting
 
-VirtualBuddy sends events to the VM's own view and respects its keyboard and pointer toggles. ScreenCaptureKit captures the rendered guest area of the app's window. Keep the window open and unminimized. A screenshot taken early in boot may be black. Restore the window, wait for the guest and try again if necessary.
+VirtualBuddy sends events directly to the virtual machine’s display and respects its keyboard and pointer settings. ScreenCaptureKit captures the rendered guest area of the app's window. Keep the window open and unminimized. A screenshot taken early in boot may be black. Restore the window, wait for the guest and try again if necessary.
 
 The pointer supports screen coordinates and wheel scrolling, including with a virtual trackpad. Multi-finger gestures, keys held between requests, arbitrary Unicode typing, headless operation and accessibility tree inspection are unsupported.
 

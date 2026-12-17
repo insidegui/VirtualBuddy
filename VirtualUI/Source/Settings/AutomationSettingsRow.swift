@@ -23,16 +23,16 @@ struct AutomationSettingsRow: View {
                 .disabled(!session.isUnlocked || commandLineRestricted || mcpRestricted)
 
                 if commandLineRestricted || mcpRestricted {
-                    ManagedRestrictionBannerView(title: "MCP access is disabled by your organization.")
+                    ManagedRestrictionBannerView(title: "Your organization has turned off MCP access.")
                 } else {
-                    SettingsCaption("Any process running as you can use MCP for approved VMs, even with command-line access off.")
+                    SettingsCaption("Any process running under your account can use MCP with approved virtual machines, even if command-line access is off.")
                 }
             } else {
-                SettingsCaption("The MCP server requires macOS 15 or later.")
+                SettingsCaption("MCP requires macOS 15 or later.")
             }
 
             HStack {
-                Button("VM Permissions…") { managing = true }
+                Button("Manage Permissions…") { managing = true }
                 if #available(macOS 15, *), session.isMCPAccessEnabled && !commandLineRestricted && !mcpRestricted {
                     Button(copied ? "Copied" : "Copy MCP Configuration") { copyConfiguration() }
                         .task(id: copied) {
@@ -44,7 +44,7 @@ struct AutomationSettingsRow: View {
             }
             .sheet(isPresented: $managing) { AutomationPermissions(session: session) }
 
-            SettingsCaption("VM permissions also apply to vbctl screenshots and input.")
+            SettingsCaption("Permissions also apply to screenshots and input with vbctl.")
         }
     }
 
@@ -70,9 +70,9 @@ private struct AutomationPermissions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("VM Automation Permissions", bundle: #bundle).font(.title2.bold())
-            Text("View allows MCP discovery, status and screenshots. Control adds keyboard and pointer input, startup, pause, resume and graceful shutdown.", bundle: #bundle)
-            Text("These permissions persist until revoked. They don't limit existing command-line management commands.", bundle: #bundle)
+            Text("Automation Permissions", bundle: #bundle).font(.title2.bold())
+            AutomationPermissionDescription()
+            Text("Permissions last until you revoke them. Other vbctl commands aren’t affected.", bundle: #bundle)
                 .foregroundStyle(.secondary)
 
             List(library.virtualMachines) { vm in
@@ -94,11 +94,11 @@ private struct AutomationPermissions: View {
             .frame(height: 275)
 
             if !session.canReadGrants {
-                SettingsCaption("VirtualBuddy couldn't read permissions. All VM automation is blocked.")
+                SettingsCaption("VirtualBuddy couldn’t read permissions. Automation is blocked.")
             } else if !session.isUnlocked {
                 SettingsCaption("Unlock Security settings to make changes.")
             } else if !availability.isEnabled(in: session) {
-                SettingsCaption("Enable MCP or command-line access in Security settings before granting access to a VM.")
+                SettingsCaption("To grant access, turn on MCP or command-line access in Security settings.")
             }
 
             HStack {
@@ -128,3 +128,10 @@ private struct AutomationPermissions: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("Automation Permissions") {
+    AutomationPermissions(session: .preview(commandLineAccess: true, mcpAccess: true))
+        .environmentObject(VMLibraryController.preview)
+}
+#endif

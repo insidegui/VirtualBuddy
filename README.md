@@ -44,11 +44,11 @@ If a macOS restore image requires newer device support on the host, the catalog 
 - [Run and debug Mac apps in a VM from Xcode](#run-a-macos-app-from-xcode).
 - [Create VMs from a shared base image](#create-vms-from-a-shared-base-image) and reset them between tests on a Mac running macOS 27 or later.
 - Forward loopback TCP ports and Unix sockets between your Mac and a macOS guest with [Service Tunnels](./Documentation/ServiceTunnels.md), even when the VM’s network adapter is off.
-- Control VMs from Terminal and scripts with [`vbctl`](./Documentation/CommandLine.md). Set [screenshot and input permissions](./Documentation/VMInput.md#choose-who-can-do-what) under **Configure… → Automation** in the library. If command-line access is off, click **Open Security Settings…** to enable it.
-- Connect AI agents with the [built-in MCP server](./Documentation/VMInput.md#connect-an-mcp-client) on macOS 15 or later. Enable MCP independently in **Settings → Security** and choose which VMs agents can view or control. You can skip the sharing review for future grants. Use the terminal button in the VM toolbar to [review recent requests and pause or resume automation](./Documentation/VMInput.md#review-and-pause-automation).
-- While a VM is running, choose **Guest → Virtual Machine Settings…** to change shared folders, display resolution or automation permissions. For macOS guests, changing resolution this way requires macOS 14 or later.
-- Toggle Dark Mode or choose **Automatically Sync with Host** from the VirtualBuddyGuest status button in the VM toolbar.
-- Right-click a VM in the library and choose **Get Info…** to see the macOS version and build that VirtualBuddyGuest last reported.
+- Control virtual machines from Terminal and scripts with [`vbctl`](./Documentation/CommandLine.md). Set [screenshot and input permissions](./Documentation/VMInput.md#choose-who-can-do-what) in **Configure… → Automation**.
+- Connect AI agents with the [built-in MCP server](./Documentation/VMInput.md#connect-an-mcp-client) on macOS 15 or later. In **Settings → Security**, turn on **Allow MCP access** and click **Manage Permissions…** to choose which virtual machines agents can view or control. MCP works with command-line access off.
+- While a virtual machine is running, use the Automation button in the toolbar to [review requests and pause or resume automation](./Documentation/VMInput.md#review-and-pause-automation). Choose **Guest → Virtual Machine Settings…** to change permissions, shared folders, or display resolution. Changing resolution for macOS guests requires macOS 14 or later.
+- Toggle Dark Mode or choose **Automatically Sync with Host** from the VirtualBuddyGuest button in the toolbar.
+- Control-click a virtual machine in the library and choose **Get Info…** to see the macOS version and build last reported by VirtualBuddyGuest.
 - Open a `.vbvm` bundle from another folder or drive to add it to the library without moving it. **Remove from Library** leaves the files in place.
 
 ## Tips and Tricks

@@ -16,7 +16,7 @@ enum VMDisplayCapture {
               let target = content.windows.first(where: { $0.windowID == window.windowNumber }),
               let display = view.virtualMachine?.graphicsDevices.first?.displays.first,
               display.sizeInPixels.width > 0, display.sizeInPixels.height > 0, !view.bounds.isEmpty else {
-            throw ControlError(.invalidState, "The VM's display must be visible and ready to capture.")
+            throw ControlError(.invalidState, "The virtual machine’s display must be visible and ready.")
         }
 
         let filter = SCContentFilter(desktopIndependentWindow: target)
@@ -33,7 +33,7 @@ enum VMDisplayCapture {
         try Task.checkCancellation()
         guard image.width == config.width, image.height == config.height, session.displayView() === view, view.window === window, display.sizeInPixels == size,
               view.convert(AVMakeRect(aspectRatio: size, insideRect: view.bounds), to: nil) == frame else {
-            throw ControlError(.invalidState, "The VM display changed during capture. Try again.")
+            throw ControlError(.invalidState, "The display changed during capture. Try again.")
         }
         return try await encode(image)
     }
@@ -46,7 +46,7 @@ enum VMDisplayCapture {
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { throw ControlError(.failure, "Couldn't encode the screenshot.") }
         guard data.length <= ControlProtocol.screenshotByteLimit else {
-            throw ControlError(.unsupported, "The screenshot is too large. Reduce the VM's display resolution.")
+            throw ControlError(.unsupported, "The screenshot is too large. Lower the virtual machine’s display resolution.")
         }
         return data as Data
     }

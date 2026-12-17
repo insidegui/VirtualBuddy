@@ -270,7 +270,7 @@ final class TunnelGuestService: GuestService {
     }
 
     private func startClient(_ rule: ServiceTunnel, action: @escaping @MainActor () async throws -> Void) throws {
-        guard clients.count < connectionLimit else { throw TunnelError("The VM has reached its connection limit.") }
+        guard clients.count < connectionLimit else { throw TunnelError("The virtual machine has reached its connection limit.") }
         guard clients.values.count(where: { $0.rule == rule.id }) < ruleConnectionLimit else {
             throw TunnelError("This tunnel has reached its connection limit.")
         }

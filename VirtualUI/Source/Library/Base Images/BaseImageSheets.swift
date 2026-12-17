@@ -35,15 +35,15 @@ struct CreateBaseImageSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 BaseImageSheetPoint(
                     symbol: "square.on.square",
-                    text: "Virtual machines created from the base image share its disk and only store what they change."
+                    text: "New virtual machines share the base image’s disk and store only their changes."
                 )
                 BaseImageSheetPoint(
                     symbol: "checkmark.circle",
-                    text: "The original virtual machine is left exactly as it is."
+                    text: "The original virtual machine stays unchanged."
                 )
                 BaseImageSheetPoint(
                     symbol: "person.crop.circle.badge.exclamationmark",
-                    text: "They all start out with the accounts, apps and settings this one has now."
+                    text: "Each starts with the same accounts, apps, and settings."
                 )
             }
         }
@@ -93,8 +93,8 @@ struct NewLinkedVirtualMachineSheet: View {
 
     private var subtitle: String {
         baseImages.count == 1
-            ? "Created from the base image “\(selectedBaseImage.name)”."
-            : "Created from a base image, without copying its disk."
+            ? "From the base image “\(selectedBaseImage.name)”"
+            : "From a base image"
     }
 
     var body: some View {
@@ -131,7 +131,7 @@ struct NewLinkedVirtualMachineSheet: View {
                     if newName != suggestName(selectedBaseImage) { isNameSuggested = false }
                 }
 
-            Text("It shares the disk of the base image and only stores what it changes. Its accounts, apps and settings start out the same as the base image’s.")
+            Text("The virtual machine starts with the same accounts, apps, and settings as the base image. It shares the disk and stores only its changes.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

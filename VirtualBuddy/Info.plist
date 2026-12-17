@@ -10,7 +10,7 @@
 				<string>vbvm</string>
 			</array>
 			<key>CFBundleTypeName</key>
-			<string>VirtualBuddy VM</string>
+			<string>VirtualBuddy Virtual Machine</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>LSHandlerRank</key>
@@ -86,7 +86,7 @@
 				<string>com.apple.package</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>VirtualBuddy VM</string>
+			<string>VirtualBuddy Virtual Machine</string>
 			<key>UTTypeIcons</key>
 			<dict/>
 			<key>UTTypeIdentifier</key>

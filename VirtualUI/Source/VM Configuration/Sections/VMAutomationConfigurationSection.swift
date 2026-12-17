@@ -20,7 +20,7 @@ struct VMAutomationConfigurationSection: View {
             return String(localized: "Unavailable", bundle: #bundle)
         }
         guard availability.isEnabled(in: session) else {
-            return String(localized: "Disabled in Settings", bundle: #bundle)
+            return String(localized: "Off in Settings", bundle: #bundle)
         }
         let paused = session.isAutomationPaused(for: identity)
         switch session.permission(for: identity) {
@@ -41,21 +41,17 @@ struct VMAutomationConfigurationSection: View {
             AutomationAccessNote(session: session)
 
             if !session.canReadGrants {
-                Text("VirtualBuddy couldn’t read automation permissions. Access is blocked.", bundle: #bundle)
+                Text("VirtualBuddy couldn’t read permissions. Automation is blocked.", bundle: #bundle)
                     .foregroundStyle(.secondary)
             } else if library.hasIdentifierConflict(vm) {
-                Text("Resolve the duplicate VM identifier in the library before allowing automation.", bundle: #bundle)
+                Text("To allow automation, choose Resolve Conflict in the library.", bundle: #bundle)
                     .foregroundStyle(.secondary)
             } else if availability.isEnabled(in: session) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("View allows screenshots. Control adds keyboard and pointer input. Other vbctl commands are unaffected.", bundle: #bundle)
-                    Text("With View, MCP can also find this VM and check its status. Control lets MCP start, pause, resume or shut it down.", bundle: #bundle)
-                }
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                AutomationPermissionDescription()
+                    .foregroundStyle(.secondary)
 
                 Label {
-                    Text("Changes to this permission apply immediately on this Mac.", bundle: #bundle)
+                    Text("Changes apply immediately on this Mac. Other vbctl commands aren’t affected.", bundle: #bundle)
                 } icon: {
                     Image(systemName: session.isUnlocked ? "lock.open" : "lock")
                 }
@@ -79,24 +75,24 @@ private struct AutomationAccessNote: View {
         if !cli || !mcp {
             VStack(alignment: .leading, spacing: 6) {
                 if availability.commandLineRestricted {
-                    ManagedRestrictionBannerView(title: "Your organization has disabled command-line and MCP access.")
+                    ManagedRestrictionBannerView(title: "Your organization has turned off command-line and MCP access.")
                 } else if #available(macOS 15, *) {
                     if availability.mcpRestricted {
-                        ManagedRestrictionBannerView(title: "Your organization has disabled MCP access.")
+                        ManagedRestrictionBannerView(title: "Your organization has turned off MCP access.")
                         if !cli {
-                            Text("Command-line access is off. Enable vbctl to allow automation.", bundle: #bundle)
+                            Text("To use vbctl, turn on command-line access.", bundle: #bundle)
                         }
                     } else if !cli && !mcp {
-                        Text("MCP and vbctl are off. Enable either one before granting access to this VM.", bundle: #bundle)
+                        Text("MCP and command-line access are off. Turn on either to allow automation.", bundle: #bundle)
                     } else if !cli {
-                        Text("MCP is on. Command-line access for vbctl is off.", bundle: #bundle)
+                        Text("Command-line access is off. MCP is on.", bundle: #bundle)
                     } else {
-                        Text("Command-line access for vbctl is on. MCP is off.", bundle: #bundle)
+                        Text("MCP is off. Command-line access is on.", bundle: #bundle)
                     }
                 } else {
                     Text("MCP requires macOS 15 or later.", bundle: #bundle)
                     if !cli {
-                        Text("Command-line access is off. Enable vbctl to allow automation.", bundle: #bundle)
+                        Text("To use vbctl, turn on command-line access.", bundle: #bundle)
                     }
                 }
 

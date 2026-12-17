@@ -195,10 +195,10 @@ struct VMConfigurationView: View {
     @ViewBuilder
     private var savedSessionNotice: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Resume and shut down this VM to change its hardware.", systemImage: "lock.fill")
+            Label("Hardware settings are locked.", systemImage: "lock.fill")
                 .font(.headline)
 
-            Text("This virtual machine has a saved session, which only works with the hardware it was saved with. You can also discard the saved session to unlock these settings.")
+            Text("To change the hardware, resume the virtual machine and shut it down, or discard the saved session.")
                 .foregroundStyle(.secondary)
 
             Button("Discard Saved Session…", role: .destructive) {
@@ -272,7 +272,7 @@ struct VMConfigurationView: View {
                     viewModel.updateBootStorageDevice(with: image)
                 }
             } else {
-                Text("Something went terribly wrong: VM doesn't have a boot storage device with a managed disk image.")
+                Text("The startup disk needs a managed disk image.")
                     .foregroundColor(.red)
             }
         } header: {

@@ -41,18 +41,18 @@ public final class VirtualMachineSessionUIManager: ObservableObject {
     public func sessionForDebugging(_ id: UUID, library: VMLibraryController) async throws -> VirtualMachineSessionUI {
         let matches = library.virtualMachines.filter { $0.uuid == id }
         guard matches.count == 1, let vm = matches.first else {
-            guard let first = matches.first else { throw Failure("The selected VM is missing from the library.") }
+            guard let first = matches.first else { throw Failure("The selected virtual machine is no longer in the library.") }
 
             throw Failure(IdentifierConflictText(vm: first, others: Array(matches.dropFirst()), library: library).ambiguityError)
         }
         guard !vm.needsInstall, vm.configuration.systemType == .mac, vm.configuration.guestAdditionsEnabled, vm.guestAppSupport == .full else {
-            throw Failure("Xcode debugging requires an installed macOS VM with full Guest App support enabled.")
+            throw Failure("Xcode debugging requires a macOS virtual machine with full VirtualBuddyGuest support.")
         }
         if session(for: vm) == nil { launch(vm, library: library, options: .default) }
-        guard let ui = session(for: vm) else { throw Failure("Could not open the VM.") }
+        guard let ui = session(for: vm) else { throw Failure("Couldn’t open the virtual machine.") }
         if ui.controller.canResume { try await ui.controller.resume() }
         else if ui.controller.canStart { await ui.startOrResume() }
-        guard ui.controller.state.isRunning else { throw Failure("Start or resume the selected VM to debug.") }
+        guard ui.controller.state.isRunning else { throw Failure("Start or resume the virtual machine to debug.") }
         return ui
     }
 

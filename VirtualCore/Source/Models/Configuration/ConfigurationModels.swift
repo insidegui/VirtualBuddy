@@ -925,7 +925,7 @@ public extension VBDisplayPreset {
     static let matchMainDisplay = VBDisplayPreset(
         name: "Match \"\(ProcessInfo.processInfo.vb_mainDisplayName)\"",
         device: .matchHost,
-        warning: "If things look small in the VM after boot, go to System Preferences and select a HiDPI scaled reslution for the display.",
+        warning: "If items look too small, choose a HiDPI resolution in the guest’s display settings.",
         isAvailable: {
             /// This preset is only relevant for displays with a notch.
             ProcessInfo.processInfo.vb_mainDisplayHasNotch

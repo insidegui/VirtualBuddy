@@ -235,7 +235,7 @@ private struct ProvisioningForm: View {
     var body: some View {
         XcodeRunSheet(title: request == nil ? "Preparing App for Debugging" : "Provision App for Debugging",
                       subtitle: request == nil ? "Xcode will launch your app in “\(name)” when signing finishes."
-                          : "To run your app in “\(name)”, its development profile must include the virtual machine’s provisioning UDID.") {
+                          : "Your app’s development profile must include the provisioning UDID for “\(name)”.") {
             if let request {
                 XcodeRunRow(symbol: "person.2", title: "Signing Team \(request.teamID)") {
                     Text(request.bundleIDs.joined(separator: "\n")).textSelection(.enabled)
@@ -257,7 +257,7 @@ private struct ProvisioningForm: View {
                 XcodeRunRow(symbol: "person.text.rectangle", title: "Device Registration") {
                     registrationStatus
                     if !request.automaticSigning {
-                        Text("Import development profiles for the listed apps and extensions, or check for profiles already installed on the host Mac.")
+                        Text("Import profiles for these apps and extensions or check this Mac for installed profiles.")
                     }
                 }
                 if let issue {
@@ -335,13 +335,13 @@ private struct ProvisioningForm: View {
         } else {
             switch registration {
             case .manual:
-                Text("Register the virtual machine with your team, then refresh the development profiles. You can also add a team API key in Other Options.")
+                Text("Register the virtual machine and refresh your profiles. To use a team API key, see Other Options.")
             case .unchecked:
-                Text("Check whether the virtual machine is registered with your signing team. VirtualBuddy asks for Touch ID or your password before using the team’s saved API key.")
+                Text("Check registration with your team’s API key. VirtualBuddy asks for Touch ID or your password first.")
             case .available:
                 Text("Use your team’s App Store Connect key to register the virtual machine.")
             case .registered:
-                Text("The virtual machine is registered. It may take time for new profiles to include it.")
+                Text("Registration is complete. New profiles may take time to include this virtual machine.")
             case .disabled:
                 Text("Registration for this virtual machine is disabled. Ask a signing team administrator to review it.")
             case .checking: EmptyView()

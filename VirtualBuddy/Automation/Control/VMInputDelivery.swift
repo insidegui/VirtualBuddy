@@ -32,7 +32,7 @@ struct VMInputDelivery {
         guard let view = session.displayView(requiring: action.devices),
               let window = view.window, let machine = view.virtualMachine,
               let display = machine.graphicsDevices.first?.displays.first else {
-            throw ControlError(.invalidState, "The VM view must be ready with the requested input devices connected.")
+            throw ControlError(.invalidState, "Wait for the display and input devices to be ready.")
         }
         self.session = session
         self.action = action
@@ -67,10 +67,10 @@ struct VMInputDelivery {
             }
             guard !interrupted, session.displayView(requiring: action.devices) === view,
                   view.window === window, view.virtualMachine === machine else {
-                throw ControlError(.invalidState, "The VM stopped accepting input.")
+                throw ControlError(.invalidState, "The virtual machine stopped accepting input.")
             }
             if action.devices.contains(.pointingDevice), display.sizeInPixels != size || view.convert(view.bounds, to: nil) != frame {
-                throw ControlError(.invalidState, "The VM display changed during the gesture.")
+                throw ControlError(.invalidState, "The display changed during the gesture.")
             }
         }
 

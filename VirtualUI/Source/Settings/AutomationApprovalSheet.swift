@@ -59,9 +59,9 @@ struct AutomationApprovalSheet: View {
                             .foregroundStyle(.primary)
                         Group {
                             if access == .control {
-                                Text("Any process running as you can view this VM’s screen and control its keyboard and pointer. This includes access to files, accounts and services available to the guest.", bundle: #bundle)
+                                Text("Any process running under your account can view and control this virtual machine and access its files, accounts, and services.", bundle: #bundle)
                             } else {
-                                Text("Any process running as you can view this VM’s screen, including any private information it displays.", bundle: #bundle)
+                                Text("Any process running under your account can see everything on this virtual machine’s screen.", bundle: #bundle)
                             }
                         }
                         .font(.body)
@@ -69,14 +69,14 @@ struct AutomationApprovalSheet: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 } footer: {
-                    Text("Sharing can change later. Service tunnel review rules still apply.", bundle: #bundle)
+                    Text("Sharing settings can change. Tunnel review rules still apply.", bundle: #bundle)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Section {
                     Toggle(isOn: $dontShowAgain) {
                         Text("Don’t show again", bundle: #bundle)
-                        Text("Applies to View and Control for every VM on this Mac.", bundle: #bundle)
+                        Text("Skip all View and Control reviews on this Mac.", bundle: #bundle)
                     }
                     .toggleStyle(.checkbox)
                 }
@@ -117,8 +117,8 @@ private struct AutomationSharingRows: View {
             switch sharing.clipboard {
             case .guestApp:
                 Text("Can sync with this Mac and other guests", bundle: #bundle)
-                    .help(Text("VirtualBuddyGuest can share clipboard contents between the host and virtual machines.", bundle: #bundle))
-            case .enabled: Text("Enabled", bundle: #bundle)
+                    .help(Text("VirtualBuddyGuest can share the Clipboard with this Mac and other guests.", bundle: #bundle))
+            case .enabled: Text("On", bundle: #bundle)
             case .disabled: Text("Off", bundle: #bundle)
             }
         } label: {

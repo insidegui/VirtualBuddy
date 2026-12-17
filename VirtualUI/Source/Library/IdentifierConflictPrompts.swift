@@ -87,12 +87,12 @@ struct IdentifierConflictText {
 
     /// Shown where the warning is, before the user asks for the explanation.
     var warningSummary: String {
-        "VirtualBuddy can’t tell this virtual machine apart from \(others). Click to fix."
+        "This virtual machine shares an identifier with \(others). Click to resolve the conflict."
     }
 
     /// For features that were asked to find one virtual machine and found several.
     var ambiguityError: String {
-        "VirtualBuddy can’t tell \(subject) and \(others) apart. To fix this, click the warning on one of them in the VirtualBuddy library, then try again."
+        "\(subject) and \(others) share an identifier. Click a warning in the library to resolve the conflict."
     }
 }
 

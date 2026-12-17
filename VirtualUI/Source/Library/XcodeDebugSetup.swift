@@ -131,7 +131,7 @@ private struct DebugCacheList: View {
                     }
                 }
             }
-            SettingsCaption("Xcode uses these symbols to show function names from the VM’s system libraries in stack traces. If you delete them, VirtualBuddy rebuilds the cache the next time you debug that macOS build.")
+            SettingsCaption("These symbols show function names in Xcode stack traces. VirtualBuddy restores deleted symbols the next time you debug that macOS build.")
         }
     }
 }

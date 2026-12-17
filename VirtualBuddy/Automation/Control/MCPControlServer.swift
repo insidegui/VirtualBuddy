@@ -63,7 +63,7 @@ final class MCPControlServer {
                 guard !Task.isCancelled else { return }
                 logger.notice("MCP request failed or was denied")
                 // Host and framework errors may contain paths, names or other private data.
-                let message = (error as? AutomationFailure)?.message ?? "The VM operation failed. Check its state in VirtualBuddy."
+                let message = (error as? AutomationFailure)?.message ?? "The request failed. Check the virtual machine’s status in VirtualBuddy."
                 try? await socket.send(AutomationReply.failure(message))
             }
         }
@@ -95,7 +95,7 @@ final class MCPControlServer {
 
     func handle(_ request: AutomationRequest) async throws -> (AutomationReply, Data?) {
         try Task.checkCancellation()
-        guard enabled() else { throw AutomationFailure("MCP access is disabled.") }
+        guard enabled() else { throw AutomationFailure("MCP access is off.") }
         guard request.version == AutomationRequest.version else {
             throw AutomationFailure("Restart VirtualBuddy and the MCP client to use matching versions.")
         }
@@ -112,7 +112,7 @@ final class MCPControlServer {
             return (.machines(machines), nil)
         }
         guard let vm = target(request) else {
-            throw AutomationFailure("The VM is unavailable or lacks permission. Check list_vms. Automation may be paused in the VM toolbar or restricted in Settings → Security.")
+            throw AutomationFailure("The virtual machine is unavailable. Check list_vms, look for paused automation in the toolbar, and review access in Security settings.")
         }
 
         switch request.action {
@@ -143,7 +143,7 @@ final class MCPControlServer {
         case .shutdown: operation = .shutdown
         case .pause: operation = .pause
         case .resume: operation = .resume
-        default: throw AutomationFailure("Invalid VM operation.")
+        default: throw AutomationFailure("Invalid virtual machine operation.")
         }
         interaction.record(operation, from: source, for: vm)
         logger.debug("Requested VM lifecycle change via MCP")
@@ -153,18 +153,18 @@ final class MCPControlServer {
                 _ = try await automation.start(vm, options: ControlStartOptions())
                 return
             }
-            guard let controller = automation.controller(for: vm) else { throw AutomationFailure("The VM isn't running.") }
+            guard let controller = automation.controller(for: vm) else { throw AutomationFailure("The virtual machine isn’t running.") }
             switch action {
             case .shutdown: try await automation.shutdown(vm, controller: controller)
             case .pause where controller.canPause: try await controller.pause()
             case .resume where controller.canResume: try await controller.resume()
-            default: throw AutomationFailure("The VM is in the wrong state. Check vm_status.")
+            default: throw AutomationFailure("This action isn’t available in the current state. Check vm_status.")
             }
         } catch let error as AutomationFailure {
             throw error
         } catch {
             try Task.checkCancellation()
-            throw AutomationFailure("The VM couldn't change state. Check vm_status and resolve any saved state or startup issues in VirtualBuddy.")
+            throw AutomationFailure("Check vm_status and resolve any startup or saved session issues in VirtualBuddy.")
         }
     }
 }

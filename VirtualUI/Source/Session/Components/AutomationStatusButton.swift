@@ -19,7 +19,7 @@ struct AutomationStatusButton: View {
             } label: {
                 AutomationIndicator(paused: paused, recent: recent)
             }
-            .help(paused ? Text("Automation paused. Show activity or resume automation.", bundle: #bundle)
+            .help(paused ? Text("Automation paused. Show activity and controls.", bundle: #bundle)
                           : Text("Show automation activity and controls", bundle: #bundle))
             .popover(isPresented: $showingActivity, arrowEdge: .bottom) {
                 AutomationActivityDetail(
@@ -136,7 +136,7 @@ private struct AutomationRequestList: View {
             Text("Recent Requests", bundle: #bundle).font(.subheadline.weight(.medium))
 
             if requests.isEmpty {
-                Text("No automation requests for this VM since VirtualBuddy opened.", bundle: #bundle)
+                Text("No requests since you opened VirtualBuddy.", bundle: #bundle)
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(.secondary)
             } else {
@@ -151,7 +151,7 @@ private struct AutomationRequestList: View {
                 .frame(height: CGFloat(min(requests.count, 5)) * 44)
 
                 if requests.contains(where: { $0.source.hasClientName }) {
-                    Text("MCP clients report their own names.", bundle: #bundle)
+                    Text("MCP client names aren’t verified.", bundle: #bundle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -208,12 +208,12 @@ private extension AutomationActivity.Source {
 private extension AutomationActivity.Operation {
     var title: LocalizedStringKey {
         switch self {
-        case .list: "List VMs"
-        case .status: "Check VM Status"
-        case .start: "Start VM"
-        case .shutdown: "Shut Down VM"
-        case .pause: "Pause VM"
-        case .resume: "Resume VM"
+        case .list: "List Virtual Machines"
+        case .status: "Check Status"
+        case .start: "Start"
+        case .shutdown: "Shut Down"
+        case .pause: "Pause"
+        case .resume: "Resume"
         case .screenshot: "Screenshot"
         case .key: "Key Press"
         case .type: "Type Text"

@@ -12,7 +12,7 @@ The guest needs the current VirtualBuddyGuest app running in a logged-in desktop
 
 ## Set up the Xcode scheme
 
-With a macOS virtual machine’s window focused, choose **Guest → Set Up Xcode Debugging…**. You can also right-click the virtual machine in the VirtualBuddy library and choose **Set Up Xcode Debugging…**. In the setup sheet, choose the app’s project or workspace and its app scheme. Enable **Custom LLDB Commands** if needed, then click **Create Scheme**. If you enabled the setting, relaunch Xcode. Choose the generated **App — VM** scheme with **My Mac** as the destination, then press **⌘R**.
+With a macOS virtual machine’s window focused, choose **Guest → Set Up Xcode Debugging…**. You can also right-click the virtual machine in the VirtualBuddy library and choose **Set Up Xcode Debugging…**. In the setup sheet, choose the app’s project or workspace and its app scheme. If needed, click **Turn On** for **Custom LLDB Commands**, then click **Create Scheme**. Quit and reopen Xcode if you changed the setting. Choose the generated scheme named after your app and virtual machine with **My Mac** as the destination, then press **⌘R**.
 
 ## Provisioning and device registration
 

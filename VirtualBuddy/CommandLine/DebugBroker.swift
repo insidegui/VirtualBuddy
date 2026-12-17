@@ -29,12 +29,12 @@ private final class VMDebugSession: RemoteDebugSession {
         let deadline = ContinuousClock.now.advanced(by: .seconds(120))
         while ui.controller.debugGuestSession?.isConnected != true {
             guard ui.controller.state.isRunning, ContinuousClock.now < deadline else {
-                throw MacDebugError("Log in to the VM and open the current VirtualBuddyGuest app, then run again.")
+                throw MacDebugError("Log in to the virtual machine, open the latest version of VirtualBuddyGuest, and try again.")
             }
             try await Task.sleep(for: .milliseconds(200))
         }
         guard let session = ui.controller.debugGuestSession, session.supportsDebugging else {
-            throw MacDebugError("Install the current VirtualBuddyGuest from the guest additions disk and open it in the VM.")
+            throw MacDebugError("In the virtual machine, install and open VirtualBuddyGuest from the Guest disk.")
         }
         self.controller = ui.controller
         self.session = session
@@ -57,7 +57,7 @@ private final class VMDebugSession: RemoteDebugSession {
         let connection = try await controller.connectDebugger(to: endpoint.port)
         let remote = try DebugSocket(owning: dup(connection.fileDescriptor))
         let token = try await remote.receive(UUID.self, within: .seconds(10))
-        guard token == run else { throw MacDebugError("Unexpected debugger session from the VM.") }
+        guard token == run else { throw MacDebugError("Unexpected debugger session from the virtual machine.") }
         self.connection = connection
         return (endpoint.bundlePath, remote)
     }

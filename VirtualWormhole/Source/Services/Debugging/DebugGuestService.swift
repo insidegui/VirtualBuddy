@@ -112,7 +112,7 @@ final class DebugGuestService: GuestService {
     private func perform(_ request: DebugRequest) async throws -> DebugReply {
         try requireSession(request.session)
         if case .prepare = request.action {
-            guard run == nil else { throw MacDebugError("A debugger session is already active in this VM.") }
+            guard run == nil else { throw MacDebugError("A debugger is already connected to this virtual machine.") }
             let root = FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Application Support/VirtualBuddy/Debugging")
             let run = try TargetDebugRun(id: request.run, storageRoot: root)
@@ -154,7 +154,7 @@ final class DebugGuestService: GuestService {
     }
 
     func request(_ action: DebugRequest.Action, run: UUID) async throws -> DebugReply {
-        guard available, let token = session else { throw MacDebugError("Update VirtualBuddyGuest in the VM and log in to its desktop.") }
+        guard available, let token = session else { throw MacDebugError("Update VirtualBuddyGuest and log in to the virtual machine.") }
         let reply = try await connection.request(DebugRequest(session: token, run: run, action: action), reply: DebugReply.self, timeout: .seconds(1200))
         try requireSession(token)
         if case .failure(let reason) = reply { throw MacDebugError(reason) }

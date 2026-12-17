@@ -7,7 +7,7 @@ extension VMKeyStroke.Modifier: ExpressibleByArgument {}
 extension VBCtl {
     struct Screenshot: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Capture the running VM's display as PNG on standard output.",
+            abstract: "Write a PNG screenshot of the running virtual machine to standard output.",
             discussion: "Redirect output to a file or use --json to get a base64-encoded PNG."
         )
 
@@ -24,7 +24,7 @@ extension VBCtl {
 
     struct Input: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Send input to a running VM through its virtual keyboard and pointer.",
+            abstract: "Send keyboard and pointer input to a running virtual machine.",
             discussion: "Coordinates are pixels in a vbctl screenshot, measured from the top left.",
             subcommands: [Key.self, TypeText.self, Move.self, Click.self, Drag.self, Scroll.self]
         )
@@ -33,17 +33,17 @@ extension VBCtl {
 
 extension VBCtl.Input {
     struct Key: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Press a key or shortcut, such as command+shift+g, return or left.")
+        static let configuration = CommandConfiguration(abstract: "Press a key or shortcut, such as command+shift+g, return, or left.")
 
         @OptionGroup var machine: MachineArgument
-        @Argument(help: "A key optionally preceded by command+, shift+, option+ or control+.") var chord: String
+        @Argument(help: "A key optionally preceded by command+, shift+, option+, or control+.") var chord: String
         @OptionGroup var options: ControlOptions
 
         func run() async throws { try await options.run(.input(vm: machine.reference, action: .key(chord))) }
     }
 
     struct TypeText: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(commandName: "type", abstract: "Type US ASCII using the guest's US keyboard layout.")
+        static let configuration = CommandConfiguration(commandName: "type", abstract: "Type ASCII text using the guest’s U.S. keyboard layout.")
 
         @OptionGroup var machine: MachineArgument
         @Argument(help: "Text to type. Omit to read standard input, including the final newline.") var text: String?

@@ -12,7 +12,7 @@ struct VirtualBuddyMCP {
             if args.first == "--vm" {
                 args = args.dropFirst()
                 guard let value = args.first, let id = UUID(uuidString: value) else {
-                    throw AutomationFailure("Expected a VM UUID.")
+                    throw AutomationFailure("Enter the virtual machine’s UUID.")
                 }
                 vm = id
                 args = args.dropFirst()
@@ -56,7 +56,7 @@ struct HostConnection: Sendable {
     @MainActor
     private func connect() async throws -> DebugSocket {
         if let socket = try open() { return socket }
-        let unavailable = AutomationFailure("VirtualBuddy is unavailable. Check MCP access in Settings → Security and make sure the correct copy is running.")
+        let unavailable = AutomationFailure("Check that the correct copy of VirtualBuddy is running and MCP access is on in Security settings.")
         let shouldLaunch = NSRunningApplication.runningApplications(withBundleIdentifier: endpoint.hostID).isEmpty
         if shouldLaunch {
             guard launch, let executable = Bundle.main.executableURL else { throw unavailable }
@@ -112,7 +112,7 @@ struct HostConnection: Sendable {
             throw error
         } catch {
             try Task.checkCancellation()
-            throw AutomationFailure("Lost the connection to VirtualBuddy. Check access and VM status before retrying. Some actions may already have completed.")
+            throw AutomationFailure("VirtualBuddy disconnected. Some actions may have completed. Check access and status before retrying.")
         }
     }
 }

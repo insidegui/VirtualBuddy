@@ -126,6 +126,6 @@ That check establishes what's talking to the app, not what started it. While com
 - `vbctl` can't change security settings, approve deep link clients, or approve service tunnels.
 - Service tunnels it adds are reviewed at the level you chose.
 
-The MCP server has a separate socket and its own switch in Security settings. The signed helper can only request approved automation operations. Existing CLI management commands retain their ordinary permissions. CLI screenshots and input also require per-VM approval. Set it under **Automation** in the VM’s settings or **VM Permissions…** in Security settings. See [VM automation](VMInput.md) for details.
+MCP has its own socket and switch in Security settings. The signed helper can request only approved automation actions. For `vbctl`, only screenshots and input require [automation permissions](VMInput.md). Other management commands keep their existing permissions. Choose **Manage Permissions…** in Security settings or **Automation** in the virtual machine’s settings.
 
 On a managed Mac, your organization can [disable command-line access](ManagedPreferences.md#disable-command-line-access).

@@ -116,11 +116,11 @@ final class VMInteractionService {
         try Task.checkCancellation()
         guard access(vm).allows(required) else {
             logger.notice("Denied VM interaction")
-            throw ControlError(.accessDisabled, "Check whether automation is paused in the VM toolbar and verify this VM’s permission and identifier in Settings → Security.")
+            throw ControlError(.accessDisabled, "Check the toolbar for paused automation and verify the virtual machine’s permissions and identifier in Security settings.")
         }
         record(operation, from: source, for: vm)
         guard let session = automation.sessionManager.session(for: vm), session.controller.state.isRunning else {
-            throw ControlError(.invalidState, "The VM must be running.")
+            throw ControlError(.invalidState, "The virtual machine must be running.")
         }
         return session
     }
@@ -129,7 +129,7 @@ final class VMInteractionService {
                source: AutomationActivity.Source = .commandLine, token: UUID? = nil) async throws {
         let session = try session(vm, requiring: .control, operation: action.operation, source: source)
         guard activeInput.insert(vm.uuid).inserted else {
-            throw ControlError(.invalidState, "Another input command is in progress for this VM.")
+            throw ControlError(.invalidState, "Another input command is in progress.")
         }
         defer { activeInput.remove(vm.uuid) }
         var gesture = action
@@ -151,7 +151,7 @@ final class VMInteractionService {
         let session = try session(vm, requiring: .view, operation: .screenshot, source: source)
         let scaled = source != .commandLine
         guard #available(macOS 14.4, *) else {
-            throw ControlError(.unsupported, "Capturing a VM window requires macOS 14.4 or later.")
+            throw ControlError(.unsupported, "Window capture requires macOS 14.4 or later.")
         }
         guard !capturingDisplay else { throw ControlError(.invalidState, "A screenshot is already in progress.") }
         capturingDisplay = true
@@ -162,7 +162,7 @@ final class VMInteractionService {
         } else if let updated = DisplayGeometry(session) {
             current = updated
         } else {
-            throw ControlError(.invalidState, "Open the VM window and make sure its display is ready and not minimized.")
+            throw ControlError(.invalidState, "Open the virtual machine window and wait for the display to appear.")
         }
 
         logger.debug("Capturing VM display")
