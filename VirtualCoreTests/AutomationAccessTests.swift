@@ -30,18 +30,106 @@ struct AutomationAccessTests {
         let second = SecuritySettingsSession(storage: storage) { _ in }
         #expect(second.permission(for: vm).allows(.view))
         #expect(second.permission(for: vm).allows(.control))
-        try second.suspendAutomation(for: vm.uuid)
-        #expect(first.effectiveAccess(for: identity) == .off)
-        #expect(second.isSuspended(vm.uuid))
         #expect(throws: Failure.self) { try second.setAccess(.control, for: identity) }
         #expect(throws: Failure.self) { try second.forgetAutomationGrants() }
         try await second.unlock()
         try second.setAccess(.view, for: identity)
-        #expect(!second.isSuspended(vm.uuid))
         #expect(first.effectiveAccess(for: identity) == .view)
         try second.setAccess(.off, for: identity)
         #expect(first.effectiveAccess(for: identity) == .off)
         #expect(!second.hasGrants)
+    }
+
+    @Test func toolbarPauseIsTemporaryAndPreservesTheApprovedLevel() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vm = try makeVM()
+        let identity = try AutomationIdentity(vm)
+        let session = SecuritySettingsSession(storage: storage) { _ in }
+        try await session.unlock()
+        try session.setAccess(.control, for: identity)
+        session.lock()
+        let saved = try storage.savedAutomationGrants()
+        var changes = [VMAccess]()
+        let observer = session.observeChanges { changes.append(session.effectiveAccess(for: identity)) }
+        defer { withExtendedLifetime(observer) {} }
+
+        session.pauseAutomation(for: identity)
+        session.reload()
+        #expect(session.permission(for: vm) == .control)
+        #expect(session.isAutomationPaused(for: identity))
+        #expect(session.effectiveAccess(for: identity) == .off)
+        #expect(try storage.savedAutomationGrants() == saved)
+        let relaunched = SecuritySettingsSession(storage: storage) { _ in }
+        #expect(relaunched.effectiveAccess(for: identity) == .control)
+
+        try session.resumeAutomation(for: identity)
+        #expect(!session.isUnlocked)
+        #expect(!session.isAutomationPaused(for: identity))
+        #expect(changes == [.off, .control])
+        #expect(try storage.savedAutomationGrants() == saved)
+    }
+
+    @Test func resumeHonorsDowngradeAndRevocationWhilePaused() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let identity = try AutomationIdentity(makeVM())
+        let session = SecuritySettingsSession(storage: storage) { _ in }
+        try await session.unlock()
+        try session.setAccess(.control, for: identity)
+        session.pauseAutomation(for: identity)
+        try session.setAccess(.view, for: identity)
+        #expect(session.effectiveAccess(for: identity) == .off)
+        try session.resumeAutomation(for: identity)
+        #expect(session.effectiveAccess(for: identity) == .view)
+        session.pauseAutomation(for: identity)
+        try session.setAccess(.off, for: identity)
+        #expect(throws: Failure.self) { try session.resumeAutomation(for: identity) }
+        #expect(session.effectiveAccess(for: identity) == .off)
+        #expect(!session.hasGrants)
+    }
+
+    @Test func previousToolbarSuspensionRequiresExplicitResumeForOriginalBundle() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let vm = try makeVM()
+        let identity = try AutomationIdentity(vm)
+        var grants = AutomationGrants()
+        grants.machines[identity.uuid] = .init(identity: identity, access: .view, suspended: true)
+        try storage.store(grants)
+        let session = SecuritySettingsSession(storage: storage) { _ in }
+        #expect(session.permission(for: vm) == .view)
+        #expect(session.isAutomationPaused(for: identity))
+        #expect(session.effectiveAccess(for: identity) == .off)
+
+        let copy = root.appendingPathComponent("Copy.vbvm")
+        try FileManager.default.copyItem(at: vm.bundleURL, to: copy)
+        let other = try AutomationIdentity(VBVirtualMachine(bundleURL: copy, isNewInstall: false))
+        #expect(throws: Failure.self) { try session.resumeAutomation(for: other) }
+        #expect(try storage.automationGrants() == grants)
+        try session.resumeAutomation(for: identity)
+        #expect(!session.isUnlocked)
+        #expect(session.effectiveAccess(for: identity) == .view)
+        #expect(session.effectiveAccess(for: other) == .off)
+        #expect(try storage.automationGrants().grant(for: identity)?.suspended == false)
+    }
+
+    @Test func requestHistoryIsBoundedInMemoryAndClearedOnRevoke() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let identity = try AutomationIdentity(makeVM())
+        let session = SecuritySettingsSession(storage: storage) { _ in }
+        try await session.unlock()
+        try session.setAccess(.view, for: identity)
+        let saved = try storage.savedAutomationGrants()
+        for _ in 0..<55 {
+            session.recordAutomationRequest(.status, from: .mcp(clientName: String(repeating: "a", count: 100)), for: identity)
+        }
+        session.recordAutomationRequest(.screenshot, from: .mcp(clientName: " \nAgent\u{202e} "), for: identity)
+        let history = session.recentAutomationRequests(for: identity)
+        #expect(history.count == 50)
+        #expect(history.first?.operation == .screenshot)
+        #expect(history.first?.source == .mcp(clientName: "Agent"))
+        #expect(history.last?.source == .mcp(clientName: String(repeating: "a", count: 64)))
+        #expect(try storage.savedAutomationGrants() == saved)
+        try session.setAccess(.off, for: identity)
+        #expect(session.recentAutomationRequests(for: identity).isEmpty)
     }
 
     @Test func grantFollowsRenameButDoesNotTransferToAnotherBundleOrIdentifier() async throws {

@@ -12,7 +12,7 @@ public enum VMAccess: String, Codable, CaseIterable, Sendable {
 
 /// The directory's identity prevents an out-of-band copy from inheriting access.
 /// The VM identifier prevents reassignment from transferring it to another VM.
-public struct AutomationIdentity: Codable, Equatable, Sendable {
+public struct AutomationIdentity: Codable, Hashable, Sendable {
     public let uuid: UUID
     let directory: String
 
@@ -26,15 +26,16 @@ struct AutomationGrants: Codable, Equatable {
     struct Grant: Codable, Equatable {
         var identity: AutomationIdentity
         var access: VMAccess
+        /// Older builds stored toolbar suspensions here. Only an explicit resume clears one.
         var suspended: Bool
     }
 
     var version = 1
     var machines = [UUID: Grant]()
 
-    func access(for identity: AutomationIdentity) -> VMAccess {
-        guard let grant = machines[identity.uuid], grant.identity == identity, !grant.suspended else { return .off }
-        return grant.access
+    func grant(for identity: AutomationIdentity) -> Grant? {
+        guard let grant = machines[identity.uuid], grant.identity == identity else { return nil }
+        return grant
     }
 }
 

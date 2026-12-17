@@ -45,7 +45,7 @@ If a macOS restore image requires newer device support on the host, the catalog 
 - [Create VMs from a shared base image](#create-vms-from-a-shared-base-image) and reset them between tests on a Mac running macOS 27 or later.
 - Forward loopback TCP ports and Unix sockets between your Mac and a macOS guest with [Service Tunnels](./Documentation/ServiceTunnels.md), even when the VM’s network adapter is off.
 - Control VMs from Terminal and scripts with [`vbctl`](./Documentation/CommandLine.md). Turn on command-line access in **VirtualBuddy → Settings → Security**. Authorize screenshots and keyboard and pointer input for individual VMs.
-- Connect AI agents with the [built-in MCP server](./Documentation/VMInput.md#connect-an-mcp-client) on macOS 15 or later. Enable MCP independently of command-line access and choose which VMs agents can view or control.
+- Connect AI agents with the [built-in MCP server](./Documentation/VMInput.md#connect-an-mcp-client) on macOS 15 or later. Enable MCP independently of command-line access and choose which VMs agents can view or control. Use the terminal button in the VM toolbar to [review recent requests and pause or resume automation](./Documentation/VMInput.md#review-and-pause-automation).
 - While a VM is running, choose **Guest → Virtual Machine Settings…** to change shared folders or display resolution. For macOS guests, changing resolution this way requires macOS 14 or later.
 - Toggle Dark Mode or choose **Automatically Sync with Host** from the VirtualBuddyGuest status button in the VM toolbar.
 - Right-click a VM in the library and choose **Get Info…** to see the macOS version and build that VirtualBuddyGuest last reported.

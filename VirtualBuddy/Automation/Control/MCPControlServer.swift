@@ -99,39 +99,53 @@ final class MCPControlServer {
         guard request.version == AutomationRequest.version else {
             throw AutomationFailure("Restart VirtualBuddy and the MCP client to use matching versions.")
         }
+        let source = AutomationActivity.Source.mcp(clientName: request.clientName)
         if case .list = request.action {
             let machines = automation.library.virtualMachines
                 .filter { request.vm == nil || $0.uuid == request.vm }
-                .compactMap(status)
+                .compactMap { vm -> AutomationMachine? in
+                    guard let machine = status(vm) else { return nil }
+                    interaction.record(.list, from: source, for: vm)
+                    return machine
+                }
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             return (.machines(machines), nil)
         }
         guard let vm = target(request) else {
-            throw AutomationFailure("The VM is unavailable or lacks permission. Check list_vms and Settings → Security.")
+            throw AutomationFailure("The VM is unavailable or lacks permission. Check list_vms. Automation may be paused in the VM toolbar or restricted in Settings → Security.")
         }
 
         switch request.action {
-        case .list, .status: break
+        case .list: break
+        case .status: interaction.record(.status, from: source, for: vm)
         case .input, .screenshot:
             do {
                 if case .input(let action, let geometry) = request.action {
-                    try await interaction.input(action, to: vm, timeout: 60, scaled: true, token: geometry)
+                    try await interaction.input(action, to: vm, timeout: 60, source: source, token: geometry)
                 } else {
-                    let capture = try await interaction.capture(vm, scaled: true)
+                    let capture = try await interaction.capture(vm, source: source)
                     return (.screenshot(capture.image), capture.data)
                 }
             } catch let error as ControlError {
                 throw AutomationFailure(error.message)
             }
         case .start, .shutdown, .pause, .resume:
-            try await changeState(request.action, of: vm)
+            try await changeState(request.action, of: vm, from: source)
         }
         guard let result = status(vm) else { throw AutomationFailure("Access was revoked.") }
         return (.status(result), nil)
     }
 
-    private func changeState(_ action: AutomationRequest.Action, of vm: VBVirtualMachine) async throws {
-        interaction.security.recordAutomationActivity(for: vm.uuid)
+    private func changeState(_ action: AutomationRequest.Action, of vm: VBVirtualMachine, from source: AutomationActivity.Source) async throws {
+        let operation: AutomationActivity.Operation
+        switch action {
+        case .start: operation = .start
+        case .shutdown: operation = .shutdown
+        case .pause: operation = .pause
+        case .resume: operation = .resume
+        default: throw AutomationFailure("Invalid VM operation.")
+        }
+        interaction.record(operation, from: source, for: vm)
         logger.debug("Requested VM lifecycle change via MCP")
         do {
             if case .start = action {

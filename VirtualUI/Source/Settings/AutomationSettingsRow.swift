@@ -92,7 +92,11 @@ private struct AutomationPermissions: View {
                     if library.hasIdentifierConflict(vm) {
                         Text("Duplicate identifier", bundle: #bundle).foregroundStyle(.secondary)
                     } else {
-                        if session.isSuspended(vm.uuid) { Text("Suspended", bundle: #bundle).foregroundStyle(.orange) }
+                        if let identity = try? AutomationIdentity(vm), session.isAutomationPaused(for: identity) {
+                            Text("Paused", bundle: #bundle)
+                                .foregroundStyle(.orange)
+                                .help(Text("Resume automation from the VM toolbar.", bundle: #bundle))
+                        }
                         Picker("Permission", selection: Binding {
                             session.permission(for: vm)
                         } set: { access in

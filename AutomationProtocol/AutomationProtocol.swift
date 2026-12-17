@@ -17,6 +17,8 @@ struct AutomationRequest: Codable, Sendable {
     var version = Self.version
     var vm: UUID?
     var action: Action
+    /// Optional, self-reported display metadata. Never used to make access decisions.
+    var clientName: String?
 }
 
 struct AutomationMachine: Codable, Sendable {

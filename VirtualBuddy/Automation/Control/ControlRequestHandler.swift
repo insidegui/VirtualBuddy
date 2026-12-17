@@ -96,7 +96,7 @@ final class ControlRequestHandler {
             try await interaction.input(action, to: target, timeout: timeout)
             return .message("Sent input to \(target.name.wrappedInSmartQuotes).")
         case .screenshot(let reference):
-            return .screenshot(try await interaction.capture(machine(reference), scaled: false).data)
+            return .screenshot(try await interaction.capture(machine(reference)).data)
 
         case .shareList(let vm):
             return .shares(shares(of: try machine(vm)))

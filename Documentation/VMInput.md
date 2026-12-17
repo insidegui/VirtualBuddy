@@ -20,7 +20,15 @@ Use a dedicated test VM with only the resources it needs. An agent can read scre
 
 Grants persist on this Mac in the host Keychain. Renaming a VM or moving its bundle on the same volume preserves access. A copy, a new identifier or a move to another volume requires approval. A duplicate identifier blocks access until resolved. Resetting a linked VM in place preserves the grant.
 
-The terminal icon in the VM toolbar highlights recent activity. Click it to **suspend automation** immediately, including screenshots and input from scripts. Use unlocked **VM Permissions** to grant access again, choose **Off** to revoke it, or **Revoke All** to clear even grants for missing machines. Turning off an interface disconnects its clients and preserves grants. An action already sent to the guest may still take effect.
+## Review and pause automation
+
+Click the terminal button in the VM toolbar to see recent activity, pause or resume automation. A green dot indicates recent activity.
+
+VirtualBuddy keeps the last 50 authorized actions for each VM in memory. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text and images. A request can appear even if the guest couldn't complete it.
+
+**Pause Automation** hides this VM from MCP and blocks MCP operations and ordinary `vbctl` screenshots and input. It leaves the VM running and keeps its approved permission. The terminal button shows an orange pause badge. Choose **Resume Automation** in the same panel to allow requests again without unlocking Settings. New pauses last until you resume or quit VirtualBuddy. If you suspended access with an earlier build, choose Resume Automation once to clear that suspension.
+
+Pausing leaves ordinary CLI management commands available. An action already sent to the guest may still take effect. For lasting revocation, unlock **VM Permissions** and choose **Off**, or **Revoke All** to clear even grants for missing machines. Turning off an interface disconnects its clients and preserves grants.
 
 ## Connect an MCP client
 

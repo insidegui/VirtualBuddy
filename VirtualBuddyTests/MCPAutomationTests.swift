@@ -82,10 +82,40 @@ struct MCPAutomationTests {
             }
             try service.security.setAccess(.control, for: AutomationIdentity(vm))
             #expect(service.permits(input))
-            try service.security.suspendAutomation(for: vm.uuid)
+            let identity = try AutomationIdentity(vm)
+            service.security.lock()
+            service.security.pauseAutomation(for: identity)
             #expect(!service.permits(screenshot))
             #expect(!service.permits(input))
             #expect(try await self.denied(server, .init(vm: vm.uuid, action: .status)))
+            #expect(try await self.denied(server, .init(vm: vm.uuid, action: .resume)))
+            let (reply, _) = try await server.handle(.init(action: .list))
+            guard case .machines(let paused) = reply else { Issue.record("Expected list" as Comment); return }
+            #expect(paused.isEmpty)
+            try service.security.resumeAutomation(for: identity)
+            #expect(service.permits(screenshot))
+            #expect(service.permits(input))
+            #expect(try await !self.denied(server, .init(vm: vm.uuid, action: .status)))
+        }
+    }
+
+    @Test func onlyAuthorizedRequestsAppearInTheTargetMachineHistory() async throws {
+        try await withLibrary { server, service, vm, hidden in
+            let identity = try AutomationIdentity(vm)
+            let other = try AutomationIdentity(hidden)
+            _ = try await server.handle(.init(action: .list, clientName: "Test Client"))
+            _ = try await server.handle(.init(vm: vm.uuid, action: .status))
+            let request = AutomationRequest(vm: vm.uuid, action: .input(.type("sensitive"), geometry: nil), clientName: "Test Client")
+            #expect(try await self.denied(server, request))
+            #expect(service.security.recentAutomationRequests(for: identity).count == 2)
+            try service.security.setAccess(.control, for: identity)
+            // The VM is stopped. Authorized requests are recorded even when the guest can't act.
+            await #expect(throws: AutomationFailure.self) { try await server.handle(request) }
+            await #expect(throws: ControlError.self) { try await service.capture(vm) }
+            let history = service.security.recentAutomationRequests(for: identity)
+            #expect(history.map(\.operation) == [.screenshot, .type, .status, .list])
+            #expect(history.map(\.source) == [.commandLine, .mcp(clientName: "Test Client"), .mcp(clientName: nil), .mcp(clientName: "Test Client")])
+            #expect(service.security.recentAutomationRequests(for: other).isEmpty)
         }
     }
 

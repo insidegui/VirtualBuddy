@@ -5,7 +5,7 @@ import Observation
 /// The only way to change the host's security settings.
 ///
 /// Settings stay readable at all times. Granting access or changing policy requires proof of presence
-/// with Touch ID or the account password. Emergency suspension can only remove access.
+/// with Touch ID or the account password. A toolbar pause temporarily masks an existing grant.
 /// The proof lasts until ``lock()``, which the settings window
 /// calls when it goes away.
 @MainActor @Observable
@@ -21,8 +21,8 @@ public final class SecuritySettingsSession {
 
     public private(set) var isMCPAccessEnabled = false
     private var grants: AutomationGrants?
-    private var suspended = Set<UUID>()
-    public private(set) var lastAutomationActivity = [UUID: Date]()
+    private var paused = Set<AutomationIdentity>()
+    private var recentRequests = [AutomationIdentity: [AutomationActivity]]()
 
     @ObservationIgnored private let storage: SecuritySettingsStorage
     @ObservationIgnored private let authenticate: @MainActor (_ reason: String) async throws -> Void
@@ -88,22 +88,33 @@ public final class SecuritySettingsSession {
     public var hasGrants: Bool { grants?.machines.isEmpty == false }
 
     public func permission(for vm: VBVirtualMachine) -> VMAccess {
-        guard let identity = try? AutomationIdentity(vm), !suspended.contains(vm.uuid) else { return .off }
-        return grants?.access(for: identity) ?? .off
+        guard let identity = try? AutomationIdentity(vm) else { return .off }
+        return permission(for: identity)
+    }
+
+    /// The level the user approved, independent of temporary pauses.
+    public func permission(for identity: AutomationIdentity) -> VMAccess {
+        grants?.grant(for: identity)?.access ?? .off
     }
 
     /// Enforcement always reads the host's current record. The observable copy is for UI only.
     public func effectiveAccess(for identity: AutomationIdentity) -> VMAccess {
-        guard !suspended.contains(identity.uuid) else { return .off }
-        return (try? storage.automationGrants().access(for: identity)) ?? .off
+        guard !paused.contains(identity), let grant = try? storage.automationGrants().grant(for: identity),
+              !grant.suspended else { return .off }
+        return grant.access
     }
 
     public func setAccess(_ access: VMAccess, for identity: AutomationIdentity) throws {
         try requireUnlocked()
         var current = try storage.automationGrants()
-        current.machines[identity.uuid] = access == .off ? nil : .init(identity: identity, access: access, suspended: false)
+        let previous = current.machines[identity.uuid]
+        let legacyPause = current.grant(for: identity)?.suspended ?? false
+        current.machines[identity.uuid] = access == .off ? nil : .init(identity: identity, access: access, suspended: legacyPause)
         try storage.store(current)
-        suspended.remove(identity.uuid)
+        if let previous, access == .off || previous.identity != identity {
+            paused.remove(previous.identity)
+            recentRequests[previous.identity] = nil
+        }
         SecuritySettingsLog.logger.notice("VM automation permission changed to \(access.rawValue, privacy: .public)")
         reload()
         notify()
@@ -112,31 +123,48 @@ public final class SecuritySettingsSession {
     public func forgetAutomationGrants() throws {
         try requireUnlocked()
         try storage.store(AutomationGrants())
-        suspended.removeAll()
+        paused.removeAll()
+        recentRequests.removeAll()
         SecuritySettingsLog.logger.notice("Cleared all VM automation permissions")
         reload()
         notify()
     }
 
-    public func recordAutomationActivity(for id: UUID) {
-        lastAutomationActivity[id] = Date()
+    public func recentAutomationRequests(for identity: AutomationIdentity) -> [AutomationActivity] {
+        recentRequests[identity] ?? []
     }
 
-    public func isSuspended(_ id: UUID) -> Bool {
-        suspended.contains(id) || grants?.machines[id]?.suspended == true
+    public func recordAutomationRequest(_ operation: AutomationActivity.Operation, from source: AutomationActivity.Source, for identity: AutomationIdentity) {
+        var history = recentRequests[identity] ?? []
+        history.insert(AutomationActivity(operation, from: source), at: 0)
+        if history.count > 50 { history.removeLast() }
+        recentRequests[identity] = history
     }
 
-    /// Emergency stop can only reduce access. Even a failed write stops this process immediately.
-    public func suspendAutomation(for id: UUID) throws {
-        suspended.insert(id)
-        defer {
-            reload()
-            notify()
-        }
+    public func isAutomationPaused(for identity: AutomationIdentity) -> Bool {
+        paused.contains(identity) || grants?.grant(for: identity)?.suspended == true
+    }
+
+    public func pauseAutomation(for identity: AutomationIdentity) {
+        guard permission(for: identity) != .off, paused.insert(identity).inserted else { return }
+        notify()
+    }
+
+    public func resumeAutomation(for identity: AutomationIdentity) throws {
+        // Re-read the exact grant. A stale window must never reinstate revoked access.
         var current = try storage.automationGrants()
-        current.machines[id]?.suspended = true
-        try storage.store(current)
-        SecuritySettingsLog.logger.notice("Suspended VM automation")
+        guard let grant = current.grant(for: identity), grant.access != .off else {
+            reload()
+            throw Failure("This virtual machine no longer has automation access.")
+        }
+        if grant.suspended {
+            // Migrate a pause from the old toolbar only when the user chooses Resume.
+            current.machines[identity.uuid]?.suspended = false
+            try storage.store(current)
+        }
+        paused.remove(identity)
+        grants = current
+        notify()
     }
 
     public func setCommandLineAccessEnabled(_ enabled: Bool) throws {

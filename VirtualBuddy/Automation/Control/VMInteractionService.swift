@@ -40,6 +40,17 @@ final class DisplayGeometry {
 }
 
 extension VMInput {
+    var operation: AutomationActivity.Operation {
+        switch self {
+        case .key: .key
+        case .type: .type
+        case .move: .move
+        case .click: .click
+        case .drag: .drag
+        case .scroll: .scroll
+        }
+    }
+
     func rescaled(from image: CGSize, to display: CGSize) throws -> Self {
         func scale(_ point: Pixel) throws -> Pixel {
             guard point.x >= 0, point.y >= 0, point.x < Int(image.width), point.y < Int(image.height) else {
@@ -95,26 +106,34 @@ final class VMInteractionService {
         return access(vm).allows(required)
     }
 
-    private func session(_ vm: VBVirtualMachine, requiring required: VMAccess) throws -> VirtualMachineSessionUI {
+    func record(_ operation: AutomationActivity.Operation, from source: AutomationActivity.Source, for vm: VBVirtualMachine) {
+        guard let identity = try? AutomationIdentity(vm) else { return }
+        security.recordAutomationRequest(operation, from: source, for: identity)
+    }
+
+    private func session(_ vm: VBVirtualMachine, requiring required: VMAccess, operation: AutomationActivity.Operation,
+                         source: AutomationActivity.Source) throws -> VirtualMachineSessionUI {
         try Task.checkCancellation()
         guard access(vm).allows(required) else {
             logger.notice("Denied VM interaction")
-            throw ControlError(.accessDisabled, "Check this VM’s automation permission and identifier in VirtualBuddy Settings → Security.")
+            throw ControlError(.accessDisabled, "Check whether automation is paused in the VM toolbar and verify this VM’s permission and identifier in Settings → Security.")
         }
+        record(operation, from: source, for: vm)
         guard let session = automation.sessionManager.session(for: vm), session.controller.state.isRunning else {
             throw ControlError(.invalidState, "The VM must be running.")
         }
         return session
     }
 
-    func input(_ action: VMInput, to vm: VBVirtualMachine, timeout: Double?, scaled: Bool = false, token: UUID? = nil) async throws {
-        let session = try session(vm, requiring: .control)
+    func input(_ action: VMInput, to vm: VBVirtualMachine, timeout: Double?,
+               source: AutomationActivity.Source = .commandLine, token: UUID? = nil) async throws {
+        let session = try session(vm, requiring: .control, operation: action.operation, source: source)
         guard activeInput.insert(vm.uuid).inserted else {
             throw ControlError(.invalidState, "Another input command is in progress for this VM.")
         }
         defer { activeInput.remove(vm.uuid) }
         var gesture = action
-        if scaled {
+        if case .mcp = source {
             switch action {
             case .move, .click, .drag:
                 guard let current = geometry[vm.uuid], current.id == token, current.matches(session) else {
@@ -124,13 +143,13 @@ final class VMInteractionService {
             default: break
             }
         }
-        security.recordAutomationActivity(for: vm.uuid)
         logger.debug("Delivering VM input")
         try await VMInputDelivery(session: session, action: gesture).send(timeout: timeout)
     }
 
-    func capture(_ vm: VBVirtualMachine, scaled: Bool) async throws -> (data: Data, image: AutomationImage) {
-        let session = try session(vm, requiring: .view)
+    func capture(_ vm: VBVirtualMachine, source: AutomationActivity.Source = .commandLine) async throws -> (data: Data, image: AutomationImage) {
+        let session = try session(vm, requiring: .view, operation: .screenshot, source: source)
+        let scaled = source != .commandLine
         guard #available(macOS 14.4, *) else {
             throw ControlError(.unsupported, "Capturing a VM window requires macOS 14.4 or later.")
         }
@@ -146,7 +165,6 @@ final class VMInteractionService {
             throw ControlError(.invalidState, "Open the VM window and make sure its display is ready and not minimized.")
         }
 
-        security.recordAutomationActivity(for: vm.uuid)
         logger.debug("Capturing VM display")
         let output = scaled ? DisplayGeometry.scaledSize(current.size) : current.size
         let data = try await VMDisplayCapture.screenshot(of: session, geometry: current, output: output)

@@ -89,8 +89,10 @@ public struct VirtualMachineSessionView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                AutomationStatusButton(vm: controller.virtualMachineModel)
+            if let identity = ui.automationIdentity {
+                ToolbarItem(placement: .primaryAction) {
+                    AutomationStatusButton(identity: identity)
+                }
             }
 
             if controller.isRunning {

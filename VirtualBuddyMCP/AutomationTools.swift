@@ -73,12 +73,13 @@ enum AutomationTools: String, CaseIterable, Sendable {
             ]
             let tool = Tool(name: operation.rawValue, description: operation.description, inputSchema: schema,
                             annotations: operation.readOnly ? [.readOnly] : [.openWorld])
-            await server.addTool(tool) { arguments, _ in
+            await server.addTool(tool) { arguments, context in
                 guard arguments.keys.allSatisfy({ fields.properties[$0] != nil }),
                       fields.required.allSatisfy({ arguments[$0] != nil }) else {
                     throw AutomationFailure("Missing or unexpected arguments. Check the tool's input schema.")
                 }
-                let request = try operation.request(arguments, pinned: vm)
+                var request = try operation.request(arguments, pinned: vm)
+                request.clientName = context.clientInfo.map { String($0.name.unicodeScalars.prefix(64)) }
                 return try await client.call(request)
             }
         }
