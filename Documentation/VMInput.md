@@ -10,6 +10,10 @@ VirtualBuddy can send keyboard and pointer events directly to a VM and take scre
 
 You can also change this permission under **Automation** in an individual VM’s settings. Right-click a VM in the library and choose **Configure…**, or choose **Guest → Virtual Machine Settings…** while it’s running. If Security settings are locked, authenticate just this change with Touch ID or your password. It takes effect immediately on this Mac, even if you cancel other configuration edits. The app-wide switches and any temporary pause stay in effect.
 
+When an interface is off, **Open Security Settings…** takes you to its switch. At least one interface must be enabled before you can grant or increase access. You can always reduce or revoke an existing permission after authenticating.
+
+The review sheet shows which resources the VM can reach. Select **Don’t show again** when approving a change to skip future reviews for both View and Control on this Mac. You still choose each VM’s permission and authenticate as usual. To bring the sheet back, unlock **Settings → Security**, click **VM Permissions…** and choose **Show Confirmations Again**.
+
 | Permission | MCP | Ordinary command-line access |
 | --- | --- | --- |
 | Off | Hidden from discovery and unavailable to tools | No screenshots or input |

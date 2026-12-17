@@ -124,14 +124,15 @@ struct MCPAutomationTests {
             let identity = try AutomationIdentity(vm)
             let library = service.automation.library
             let session = service.security
+            try session.setCommandLineAccessEnabled(true)
             session.lock()
             await #expect(throws: Failure.self) {
-                try await session.changeAutomationAccess(.control, for: identity, replacing: .view, in: library, authenticateIfLocked: false)
+                try await session.changeAutomationAccess(.control, for: identity, replacing: .view, in: library, authenticateIfLocked: false, review: .confirmed)
             }
             #expect(!service.permits(.init(command: .input(vm: vm.name, action: .key("return")))))
-            try await session.changeAutomationAccess(.control, for: identity, replacing: .view, in: library, authenticateIfLocked: true)
+            try await session.changeAutomationAccess(.control, for: identity, replacing: .view, in: library, authenticateIfLocked: true, review: .confirmed)
             #expect(!session.isUnlocked)
-            #expect(!session.isCommandLineAccessEnabled)
+            #expect(session.isCommandLineAccessEnabled)
             #expect(!session.isMCPAccessEnabled)
             #expect(session.permission(for: other) == .off)
             #expect(throws: Failure.self) { try session.setMCPAccessEnabled(true) }
@@ -150,6 +151,91 @@ struct MCPAutomationTests {
         }
     }
 
+    @Test func globallyDisabledInterfacesBlockIncreasesButAllowRevocation() async throws {
+        try await withLibrary { _, service, vm, other in
+            let session = service.security
+            let library = service.automation.library
+            let original = try AutomationIdentity(vm)
+            let second = try AutomationIdentity(other)
+            await #expect(throws: Failure.self) {
+                try await session.changeAutomationAccess(.control, for: original, replacing: .view, in: library,
+                                                          authenticateIfLocked: false, review: .dontShowAgain)
+            }
+            await #expect(throws: Failure.self) {
+                try await session.changeAutomationAccess(.view, for: second, replacing: .off, in: library,
+                                                          authenticateIfLocked: false, review: .confirmed)
+            }
+            #expect(!session.skipsAutomationConfirmation)
+            #expect(session.permission(for: vm) == .view)
+            #expect(session.permission(for: other) == .off)
+            try await session.changeAutomationAccess(.off, for: original, replacing: .view, in: library, authenticateIfLocked: false)
+            #expect(!session.hasGrants)
+        }
+    }
+
+    @Test func disablingTheLastInterfaceDuringAuthenticationCancelsTheIncrease() async throws {
+        try await withLibrary { _, service, vm, _ in
+            let storage = SecuritySettingsStorage.inMemory()
+            let settings = SecuritySettingsSession(storage: storage) { _ in }
+            try await settings.unlock()
+            try settings.setCommandLineAccessEnabled(true)
+            let editor = SecuritySettingsSession(storage: storage) { _ in
+                try settings.setCommandLineAccessEnabled(false)
+            }
+            let identity = try AutomationIdentity(vm)
+            await #expect(throws: Failure.self) {
+                try await editor.changeAutomationAccess(.view, for: identity, replacing: .off, in: service.automation.library,
+                                                        authenticateIfLocked: true, review: .dontShowAgain)
+            }
+            let saved = try storage.automationGrants()
+            #expect(saved.machines.isEmpty)
+            #expect(saved.skipConfirmation != true)
+        }
+    }
+
+    @Test func skippingConfirmationPersistsAcrossVMsWithoutGrantingOrUnlockingAnythingElse() async throws {
+        try await withLibrary { _, service, vm, other in
+            let library = service.automation.library
+            let storage = SecuritySettingsStorage.inMemory()
+            let session = SecuritySettingsSession(storage: storage) { _ in }
+            let first = try AutomationIdentity(vm)
+            let second = try AutomationIdentity(other)
+            try await session.unlock()
+            if #available(macOS 15, *) {
+                try session.setMCPAccessEnabled(true)
+            } else {
+                try session.setCommandLineAccessEnabled(true)
+            }
+            await #expect(throws: Failure.self) {
+                try await session.changeAutomationAccess(.view, for: first, replacing: .off, in: library, authenticateIfLocked: false)
+            }
+            try await session.changeAutomationAccess(.view, for: first, replacing: .off, in: library,
+                                                      authenticateIfLocked: false, review: .dontShowAgain)
+            #expect(session.skipsAutomationConfirmation)
+            #expect(session.permission(for: other) == .off)
+
+            var authentications = 0
+            let relaunched = SecuritySettingsSession(storage: storage) { _ in authentications += 1 }
+            #expect(relaunched.skipsAutomationConfirmation)
+            #expect(throws: Failure.self) { try relaunched.restoreAutomationConfirmations() }
+            await #expect(throws: Failure.self) {
+                try await relaunched.changeAutomationAccess(.control, for: second, replacing: .off, in: library, authenticateIfLocked: false)
+            }
+            try await relaunched.changeAutomationAccess(.control, for: second, replacing: .off, in: library, authenticateIfLocked: true)
+            #expect(authentications == 1)
+            #expect(!relaunched.isUnlocked)
+            #expect(relaunched.permission(for: other) == .control)
+            try await relaunched.unlock()
+            try relaunched.restoreAutomationConfirmations()
+            #expect(!relaunched.skipsAutomationConfirmation)
+            #expect(relaunched.permission(for: vm) == .view)
+            #expect(relaunched.permission(for: other) == .control)
+            await #expect(throws: Failure.self) {
+                try await relaunched.changeAutomationAccess(.control, for: first, replacing: .view, in: library, authenticateIfLocked: false)
+            }
+        }
+    }
+
     @Test func cancelledOrOutdatedPermissionChangesCannotGrantAccess() async throws {
         try await withLibrary { _, service, vm, _ in
             let identity = try AutomationIdentity(vm)
@@ -157,21 +243,24 @@ struct MCPAutomationTests {
             let storage = SecuritySettingsStorage.inMemory()
             let cancelled = SecuritySettingsSession(storage: storage) { _ in throw CancellationError() }
             await #expect(throws: CancellationError.self) {
-                try await cancelled.changeAutomationAccess(.view, for: identity, replacing: .off, in: library, authenticateIfLocked: true)
+                try await cancelled.changeAutomationAccess(.view, for: identity, replacing: .off, in: library, authenticateIfLocked: true, review: .dontShowAgain)
             }
             #expect(!cancelled.hasGrants)
+            #expect(!cancelled.skipsAutomationConfirmation)
 
             let settings = SecuritySettingsSession(storage: storage) { _ in }
             try await settings.unlock()
+            try settings.setCommandLineAccessEnabled(true)
             try settings.setAccess(.view, for: identity)
             let stale = SecuritySettingsSession(storage: storage) { _ in
                 // A user revokes the grant while the VM window is asking for authentication.
                 try settings.setAccess(.off, for: identity)
             }
             await #expect(throws: Failure.self) {
-                try await stale.changeAutomationAccess(.control, for: identity, replacing: .view, in: library, authenticateIfLocked: true)
+                try await stale.changeAutomationAccess(.control, for: identity, replacing: .view, in: library, authenticateIfLocked: true, review: .dontShowAgain)
             }
             #expect(stale.permission(for: vm) == .off)
+            #expect(!stale.skipsAutomationConfirmation)
             #expect(settings.effectiveAccess(for: identity) == .off)
         }
     }
@@ -179,9 +268,10 @@ struct MCPAutomationTests {
     @Test func duplicateIdentifierBlocksEvenTheApprovedOriginal() async throws {
         try await withLibrary(duplicate: true) { server, service, vm, _ in
             let identity = try AutomationIdentity(vm)
+            try service.security.setCommandLineAccessEnabled(true)
             await #expect(throws: Failure.self) {
                 try await service.security.changeAutomationAccess(.control, for: identity, replacing: .view,
-                                                                  in: service.automation.library, authenticateIfLocked: true)
+                                                                  in: service.automation.library, authenticateIfLocked: true, review: .confirmed)
             }
             #expect(!service.permits(.init(command: .screenshot(vm: vm.name))))
             #expect(try await self.denied(server, .init(vm: vm.uuid, action: .status)))

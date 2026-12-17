@@ -66,6 +66,7 @@ private struct AutomationPermissions: View {
     @EnvironmentObject private var library: VMLibraryController
     @Environment(\.dismiss) private var dismiss
     @State private var forgetting = false
+    private var availability = AutomationAvailability()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -96,11 +97,20 @@ private struct AutomationPermissions: View {
                 SettingsCaption("VirtualBuddy couldn't read permissions. All VM automation is blocked.")
             } else if !session.isUnlocked {
                 SettingsCaption("Unlock Security settings to make changes.")
+            } else if !availability.isEnabled(in: session) {
+                SettingsCaption("Enable MCP or command-line access in Security settings before granting access to a VM.")
             }
 
             HStack {
                 Button("Revoke All…", role: .destructive) { forgetting = true }
                     .disabled(!session.isUnlocked || (session.canReadGrants && !session.hasGrants))
+                if session.skipsAutomationConfirmation {
+                    Button("Show Confirmations Again") {
+                        do { try session.restoreAutomationConfirmations() }
+                        catch { NSAlert(error: error).runModal() }
+                    }
+                    .disabled(!session.isUnlocked)
+                }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }

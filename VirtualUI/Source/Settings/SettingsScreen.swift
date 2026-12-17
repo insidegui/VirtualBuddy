@@ -31,6 +31,20 @@ extension SettingsTab {
 
 private let kSelectedTabKey = "SettingsScreen.selectedTab"
 
+struct OpenSecuritySettingsButton: View {
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(kSelectedTabKey) private var selectedTab: SettingsTab = .general
+
+    var body: some View {
+        Button {
+            selectedTab = .security
+            openSettings()
+        } label: {
+            Text("Open Security Settings…", bundle: #bundle)
+        }
+    }
+}
+
 public struct SettingsScreen: View {
 
     #if DEBUG

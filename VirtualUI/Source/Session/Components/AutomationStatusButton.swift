@@ -1,4 +1,3 @@
-import ManagedPreferencesUI
 import SwiftUI
 import VirtualCore
 
@@ -6,24 +5,13 @@ struct AutomationStatusButton: View {
     let identity: AutomationIdentity
     private let session = SecuritySettingsSession.shared
 
-    @ManagedValue(for: .disableCommandLineAccess, schema: VirtualBuddyManagedPreferences.schema, default: false)
-    private var commandLineRestricted: Bool
-    @ManagedValue(for: .disableMCPAccess, schema: VirtualBuddyManagedPreferences.schema, default: false)
-    private var mcpRestricted: Bool
-
+    private var availability = AutomationAvailability()
     @State private var showingActivity = false
     @State private var recent = false
 
-    private var enabled: Bool {
-        guard !commandLineRestricted else { return false }
-        if session.isCommandLineAccessEnabled { return true }
-        if #available(macOS 15, *) { return session.isMCPAccessEnabled && !mcpRestricted }
-        return false
-    }
-
     var body: some View {
         let access = session.permission(for: identity)
-        if enabled && access != .off {
+        if availability.isEnabled(in: session) && access != .off {
             let paused = session.isAutomationPaused(for: identity)
             let lastRequest = session.recentAutomationRequests(for: identity).first?.date
             Button {

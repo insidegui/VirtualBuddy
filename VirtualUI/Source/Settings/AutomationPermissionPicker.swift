@@ -14,7 +14,8 @@ struct AutomationPermissionPicker: View {
     let context: Context
 
     @EnvironmentObject private var library: VMLibraryController
-    @State private var review: Change?
+    private var availability = AutomationAvailability()
+    @State private var review: Review?
     @State private var pending: Change?
 
     private struct Change: Identifiable {
@@ -22,8 +23,14 @@ struct AutomationPermissionPicker: View {
         let identity: AutomationIdentity
         let previous: VMAccess
         let access: VMAccess
+        var confirmation: SecuritySettingsSession.AutomationReview = .notShown
+    }
+
+    private struct Review: Identifiable {
+        var id: UUID { change.id }
+        let change: Change
         let name: String
-        let sharing: String
+        let sharing: AutomationSharingSummary
     }
 
     var body: some View {
@@ -31,6 +38,8 @@ struct AutomationPermissionPicker: View {
             if library.hasIdentifierConflict(vm) {
                 Text("Duplicate identifier", bundle: #bundle).foregroundStyle(.secondary)
             } else if let identity = try? AutomationIdentity(vm), session.canReadGrants {
+                let current = session.permission(for: identity)
+                let enabled = availability.isEnabled(in: session)
                 if session.isAutomationPaused(for: identity) {
                     Text("Paused", bundle: #bundle)
                         .foregroundStyle(.orange)
@@ -42,25 +51,28 @@ struct AutomationPermissionPicker: View {
                     select(access, for: identity)
                 }) {
                     Text("Off", bundle: #bundle).tag(VMAccess.off)
-                    Text("View", bundle: #bundle).tag(VMAccess.view)
-                    Text("Control", bundle: #bundle).tag(VMAccess.control)
+                    Text("View", bundle: #bundle)
+                        .selectionDisabled(!enabled && VMAccess.view.isIncrease(from: current))
+                        .tag(VMAccess.view)
+                    Text("Control", bundle: #bundle)
+                        .selectionDisabled(!enabled && VMAccess.control.isIncrease(from: current))
+                        .tag(VMAccess.control)
                 } label: {
                     Text("Automation permission for \(vm.name)", bundle: #bundle)
                 }
                 .labelsHidden()
                 .frame(width: 105)
-                .disabled(pending != nil || (context == .securitySettings && !session.isUnlocked))
+                .disabled(pending != nil || (!enabled && current == .off) || (context == .securitySettings && !session.isUnlocked))
             } else {
                 Text("Unavailable", bundle: #bundle).foregroundStyle(.secondary)
             }
         }
-        .alert("Allow Automation?", isPresented: Binding(get: { review != nil }, set: { if !$0 { review = nil } }), presenting: review) { item in
-            Button("Cancel", role: .cancel) { }
-            Button(item.access == .control ? "Allow Control" : "Allow Viewing") {
-                pending = item
+        .sheet(item: $review) { item in
+            AutomationApprovalSheet(name: item.name, access: item.change.access, sharing: item.sharing) { skip in
+                var approved = item.change
+                approved.confirmation = skip ? .dontShowAgain : .confirmed
+                pending = approved
             }
-        } message: { item in
-            Text("Any process running as you can use the enabled interfaces to see the screen of “\(item.name)”. Control also gives it access to everything the guest can reach.\n\n\(item.sharing)\n\nSharing settings can change later. Existing tunnel review rules still apply.", bundle: #bundle)
         }
         .task(id: pending?.id) {
             guard let change = pending else { return }
@@ -68,7 +80,7 @@ struct AutomationPermissionPicker: View {
             do {
                 try await session.changeAutomationAccess(
                     change.access, for: change.identity, replacing: change.previous, in: library,
-                    authenticateIfLocked: context == .virtualMachine
+                    authenticateIfLocked: context == .virtualMachine, review: change.confirmation
                 )
             } catch is CancellationError {
                 return
@@ -83,32 +95,13 @@ struct AutomationPermissionPicker: View {
     private func select(_ access: VMAccess, for identity: AutomationIdentity) {
         let previous = session.permission(for: identity)
         guard previous != access, pending == nil else { return }
-        let requiresReview = access != .off && previous != .control
-        let change = Change(identity: identity, previous: previous, access: access, name: vm.name,
-                            sharing: requiresReview ? sharingSummary(vm) : "")
-        if requiresReview {
-            review = change
+        let increase = access.isIncrease(from: previous)
+        guard !increase || availability.isEnabled(in: session) else { return }
+        let change = Change(identity: identity, previous: previous, access: access)
+        if increase && !session.skipsAutomationConfirmation {
+            review = Review(change: change, name: vm.name, sharing: AutomationSharingSummary(vm: vm, library: library))
         } else {
             pending = change
         }
-    }
-
-    private func sharingSummary(_ vm: VBVirtualMachine) -> String {
-        let controller = library.activeController(for: vm.id)
-        let config = controller?.liveConfiguration ?? vm.configuration
-        let folders = config.sharedFolders.filter(\.isEnabled)
-        let tunnels = (controller?.virtualMachineModel ?? vm).serviceTunnelSettings.reviewValue ?? []
-        var lines = [
-            config.systemType == .mac ? "VirtualBuddyGuest can sync the host clipboard with this and other guests."
-                : (config.clipboardSharingEnabled ? "Clipboard sharing is configured." : "Clipboard sharing is off."),
-            "\(folders.count) enabled shared folders (\(folders.filter { !$0.isReadOnly }.count) writable)",
-            "\(tunnels.filter(\.isEnabled).count) enabled service tunnels",
-            "\(config.hardware.usbDevices.count) configured USB devices"
-        ]
-        if #available(macOS 27, *), let usb = controller?.usbDeviceController {
-            lines.append("\(usb.devices.filter(\.isAttached).count) attached USB devices")
-        }
-        if config.hardware.soundDevices.contains(where: \.enableInput) { lines.append("Microphone input is configured.") }
-        return lines.joined(separator: "\n")
     }
 }

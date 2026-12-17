@@ -5,6 +5,10 @@ import OSLog
 public enum VMAccess: String, Codable, CaseIterable, Sendable {
     case off, view, control
 
+    public func isIncrease(from previous: VMAccess) -> Bool {
+        self != .off && !previous.allows(self)
+    }
+
     public func allows(_ required: VMAccess) -> Bool {
         self == .control || (self == .view && required == .view)
     }
@@ -30,6 +34,8 @@ struct AutomationGrants: Codable, Equatable {
         var suspended: Bool
     }
 
+    // A missing value in an existing record keeps the confirmation sheet enabled.
+    var skipConfirmation: Bool?
     var version = 1
     var machines = [UUID: Grant]()
 

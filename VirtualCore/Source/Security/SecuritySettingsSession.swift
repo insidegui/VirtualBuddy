@@ -1,5 +1,6 @@
 import Foundation
 import LocalAuthentication
+import ManagedPreferencesKit
 import Observation
 
 /// The only way to change the host's security settings.
@@ -105,11 +106,27 @@ public final class SecuritySettingsSession {
         return grant.access
     }
 
+    public enum AutomationReview {
+        case notShown
+        case confirmed
+        case dontShowAgain
+    }
+
+    public var skipsAutomationConfirmation: Bool { grants?.skipConfirmation == true }
+
+    public func restoreAutomationConfirmations() throws {
+        try requireUnlocked()
+        var current = try storage.automationGrants()
+        current.skipConfirmation = nil
+        try storage.store(current)
+        reload()
+    }
+
     /// Changing an individual VM from its own window must never unlock unrelated security settings.
     /// Check the target and the permission again after the review and authentication prompts.
     public func changeAutomationAccess(
         _ access: VMAccess, for identity: AutomationIdentity, replacing previous: VMAccess,
-        in library: VMLibraryController, authenticateIfLocked: Bool
+        in library: VMLibraryController, authenticateIfLocked: Bool, review: AutomationReview = .notShown
     ) async throws {
         if !isUnlocked {
             guard authenticateIfLocked else { throw Failure("Unlock the security settings before changing them.") }
@@ -120,10 +137,25 @@ public final class SecuritySettingsSession {
               !library.hasIdentifierConflict(vm), try AutomationIdentity(vm) == identity else {
             throw Failure("The virtual machine changed. Review it again.")
         }
-        let current = try storage.automationGrants()
+        var current = try storage.automationGrants()
         guard (current.grant(for: identity)?.access ?? .off) == previous else {
             reload()
             throw Failure("The automation permission changed. Review it again.")
+        }
+        if access.isIncrease(from: previous) {
+            // Either switch or the managed policy can change while a sheet is open.
+            let preferences = VirtualBuddyManagedPreferences.schema.reader()
+            if !CommandLineAccess.isEnabled(storage: storage, preferences: preferences) {
+                guard #available(macOS 15, *), MCPAccess.isEnabled(storage: storage, preferences: preferences) else {
+                    throw Failure("Enable MCP or command-line access in Settings → Security first.")
+                }
+            }
+            guard review != .notShown || current.skipConfirmation == true else {
+                reload()
+                throw Failure("Review this permission change before granting access.")
+            }
+            // Save the checkbox and grant together, only after successful authentication.
+            if review == .dontShowAgain { current.skipConfirmation = true }
         }
         try saveAccess(access, for: identity, in: current)
     }

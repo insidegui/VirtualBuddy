@@ -1,4 +1,3 @@
-import ManagedPreferencesUI
 import SwiftUI
 import VirtualCore
 
@@ -8,6 +7,7 @@ struct VMAutomationConfigurationSection: View {
 
     @EnvironmentObject private var library: VMLibraryController
     @Environment(\.vmConfigurationContext) private var context
+    private var availability = AutomationAvailability()
     @AppStorage("config.automation.collapsed") private var collapsed = true
 
     init(vm: VBVirtualMachine, session: SecuritySettingsSession? = nil) {
@@ -18,6 +18,9 @@ struct VMAutomationConfigurationSection: View {
     private var summary: String {
         guard session.canReadGrants, !library.hasIdentifierConflict(vm), let identity = try? AutomationIdentity(vm) else {
             return String(localized: "Unavailable", bundle: #bundle)
+        }
+        guard availability.isEnabled(in: session) else {
+            return String(localized: "Disabled in Settings", bundle: #bundle)
         }
         let paused = session.isAutomationPaused(for: identity)
         switch session.permission(for: identity) {
@@ -35,13 +38,15 @@ struct VMAutomationConfigurationSection: View {
                 AutomationPermissionPicker(vm: vm, session: session, context: .virtualMachine)
             }
 
+            AutomationAccessNote(session: session)
+
             if !session.canReadGrants {
                 Text("VirtualBuddy couldn’t read automation permissions. Access is blocked.", bundle: #bundle)
                     .foregroundStyle(.secondary)
             } else if library.hasIdentifierConflict(vm) {
                 Text("Resolve the duplicate VM identifier in the library before allowing automation.", bundle: #bundle)
                     .foregroundStyle(.secondary)
-            } else {
+            } else if availability.isEnabled(in: session) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("View allows screenshots. Control adds keyboard and pointer input. Other vbctl commands are unaffected.", bundle: #bundle)
                     Text("With View, MCP can also find this VM and check its status. Control lets MCP start, pause, resume or shut it down.", bundle: #bundle)
@@ -49,7 +54,13 @@ struct VMAutomationConfigurationSection: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-                AutomationAccessNote(session: session)
+                Label {
+                    Text("Changes to this permission apply immediately on this Mac.", bundle: #bundle)
+                } icon: {
+                    Image(systemName: session.isUnlocked ? "lock.open" : "lock")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         } header: {
             SummaryHeader("Automation", systemImage: "terminal", summary: summary)
@@ -60,46 +71,55 @@ struct VMAutomationConfigurationSection: View {
 private struct AutomationAccessNote: View {
     let session: SecuritySettingsSession
 
-    @ManagedValue(for: .disableCommandLineAccess, schema: VirtualBuddyManagedPreferences.schema, default: false)
-    private var commandLineRestricted: Bool
-    @ManagedValue(for: .disableMCPAccess, schema: VirtualBuddyManagedPreferences.schema, default: false)
-    private var mcpRestricted: Bool
+    private var availability = AutomationAvailability()
 
     var body: some View {
-        if commandLineRestricted {
-            ManagedRestrictionBannerView(title: "Your organization has disabled command-line and MCP access.")
-        } else if #available(macOS 15, *), mcpRestricted {
-            ManagedRestrictionBannerView(title: "Your organization has disabled MCP access.")
-        }
-
-        VStack(alignment: .leading, spacing: 4) {
-            if !commandLineRestricted {
-                if #available(macOS 15, *), !mcpRestricted {
-                    switch (session.isMCPAccessEnabled, session.isCommandLineAccessEnabled) {
-                    case (false, false): Text("MCP and vbctl are off. Enable either in Settings → Security.", bundle: #bundle)
-                    case (true, false): Text("MCP is on. Enable vbctl separately in Settings → Security.", bundle: #bundle)
-                    case (false, true): Text("vbctl is on. Enable MCP separately in Settings → Security.", bundle: #bundle)
-                    case (true, true): Text("MCP and vbctl are both enabled in Settings → Security.", bundle: #bundle)
+        let cli = availability.allowsCommandLine(in: session)
+        let mcp = availability.allowsMCP(in: session)
+        if !cli || !mcp {
+            VStack(alignment: .leading, spacing: 6) {
+                if availability.commandLineRestricted {
+                    ManagedRestrictionBannerView(title: "Your organization has disabled command-line and MCP access.")
+                } else if #available(macOS 15, *) {
+                    if availability.mcpRestricted {
+                        ManagedRestrictionBannerView(title: "Your organization has disabled MCP access.")
+                        if !cli {
+                            Text("Command-line access is off. Enable vbctl to allow automation.", bundle: #bundle)
+                        }
+                    } else if !cli && !mcp {
+                        Text("MCP and vbctl are off. Enable either one before granting access to this VM.", bundle: #bundle)
+                    } else if !cli {
+                        Text("MCP is on. Command-line access for vbctl is off.", bundle: #bundle)
+                    } else {
+                        Text("Command-line access for vbctl is on. MCP is off.", bundle: #bundle)
                     }
-                } else if !session.isCommandLineAccessEnabled {
-                    Text("Enable command-line access in Settings → Security.", bundle: #bundle)
+                } else {
+                    Text("MCP requires macOS 15 or later.", bundle: #bundle)
+                    if !cli {
+                        Text("Command-line access is off. Enable vbctl to allow automation.", bundle: #bundle)
+                    }
                 }
+
+                OpenSecuritySettingsButton()
+                    .buttonStyle(.link)
             }
-            Label {
-                Text("Changes to this permission apply immediately on this Mac.", bundle: #bundle)
-            } icon: {
-                Image(systemName: session.isUnlocked ? "lock.open" : "lock")
-            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 #if DEBUG
 #Preview("Automation Permissions") {
     VMAutomationConfigurationSection(vm: .previewBlurHash, session: .preview(commandLineAccess: true))
+        .environmentObject(VMLibraryController.preview)
+        .environment(\.vmConfigurationContext, .live)
+        .font(.system(size: 12))
+        .padding(20)
+        .frame(width: 500)
+}
+
+#Preview("Automation Disabled") {
+    VMAutomationConfigurationSection(vm: .previewBlurHash, session: .preview())
         .environmentObject(VMLibraryController.preview)
         .environment(\.vmConfigurationContext, .live)
         .font(.system(size: 12))
