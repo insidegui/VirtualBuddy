@@ -34,10 +34,10 @@ import Combine
 
     private var cancellables = Set<AnyCancellable>()
 
-    private lazy var debugBroker = DebugBroker(library: library)
+    private lazy var debugBroker = DebugBroker(library: library, interaction: commandHandler.interaction)
 
     private lazy var commandHandler = ControlRequestHandler(automation: VMAutomationService(library: library, sessionManager: sessionManager))
-    private lazy var mcpServer = MCPControlServer(interaction: commandHandler.interaction)
+    private lazy var mcpServer = MCPControlServer(interaction: commandHandler.interaction, activity: debugBroker.activity)
     private var automationMonitor: AutomationAccessMonitor?
 
     private lazy var controlServer: ControlServer = {
@@ -91,6 +91,7 @@ import Combine
 
     /// The debugger socket exists only while developer features are enabled and allowed.
     private func setAcceptsDebugRuns(_ accepts: Bool) {
+        debugBroker.reauthorizeAutomation()
         guard accepts else { return debugBroker.stopListening() }
 
         do {
@@ -115,6 +116,7 @@ import Combine
     }
 
     private func refreshAutomationAccess() {
+        debugBroker.reauthorizeAutomation()
         controlServer.reauthorize()
         commandHandler.interaction.pruneScreenHistory()
         do {

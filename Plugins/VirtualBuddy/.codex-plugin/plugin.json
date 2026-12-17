@@ -1,0 +1,7 @@
+{
+  "name": "virtualbuddy",
+  "version": "1.0.0",
+  "description": "Run and debug Mac apps in VirtualBuddy with Xcode, interact with guests, and verify fixes across macOS releases.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

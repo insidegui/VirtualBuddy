@@ -91,6 +91,7 @@
     },
   ],
   "files": [
+    { "path": "Plugins", "type": "folder", "target-membership": [ "VirtualBuddy/resources" ] },
     { "kind": "folder", "path": "VirtualBuddyMCP", "target-membership": [ "VirtualBuddyMCP" ] },
     { "kind": "folder", "path": "AutomationProtocol", "target-membership": [ "VirtualBuddy", "VirtualBuddyMCP" ] },
     {

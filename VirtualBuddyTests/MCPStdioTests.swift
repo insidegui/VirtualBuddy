@@ -46,14 +46,22 @@ struct MCPStdioTests {
         let tools = try #require(list["tools"] as? [[String: Any]])
         let names = Set(tools.compactMap { $0["name"] as? String })
         #expect(names == ["list_vms", "vm_status", "start_vm", "shutdown_vm", "pause_vm", "resume_vm",
+                          "xcode_debug_status", "ensure_xcode_debug_scheme", "wait_for_debug_run", "get_workflow",
                           "screenshot", "wait_for_screen", "observe_screen", "record_screen", "key", "type_text", "move", "click", "drag", "scroll"])
         for tool in tools {
             let schema = try #require(tool["inputSchema"] as? [String: Any])
             let required = try #require(schema["required"] as? [String])
             let name = try #require(tool["name"] as? String)
-            #expect(required.contains("vm") == (!pinned && name != "list_vms"))
+            #expect(required.contains("vm") == (!pinned && !["list_vms", "get_workflow"].contains(name)))
             #expect(required.contains("geometry") == ["move", "click", "drag"].contains(name))
             let properties = try #require(schema["properties"] as? [String: [String: Any]])
+            if name == "xcode_debug_status" || name == "ensure_xcode_debug_scheme" {
+                #expect(required.contains("workspace") && required.contains("scheme"))
+            }
+            if name == "wait_for_debug_run" {
+                #expect(required.contains("bindingID") && required.contains("nextRunID"))
+                #expect(!required.contains("timeout"))
+            }
             if ["move", "click", "drag", "scroll", "type_text", "key"].contains(name) {
                 #expect(properties["observe"]?["required"] as? [String] == ["until"])
                 #expect(!required.contains("observe"))
@@ -73,7 +81,29 @@ struct MCPStdioTests {
         let error = try result(await lines.next())
         #expect(error["isError"] as? Bool == true)
 
+        try send(#"{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"get_workflow","arguments":{"name":"virtualbuddy-xcode-debugging"}}}"#)
+        let guide = try result(await lines.next())
+        let blocks = try #require(guide["content"] as? [[String: Any]])
+        #expect((blocks.first?["text"] as? String)?.contains("attachDebugger=true") == true)
+        try send(#"{"jsonrpc":"2.0","id":41,"method":"resources/list","params":{}}"#)
+        let resources = try result(await lines.next())
+        let entries = try #require(resources["resources"] as? [[String: Any]])
+        #expect(entries.count == 3)
+        #expect(entries.allSatisfy { ($0["uri"] as? String)?.hasSuffix("/SKILL.md") == true })
+
+        try send(#"{"jsonrpc":"2.0","id":42,"method":"skills/list","params":{}}"#)
+        let catalog = try result(await lines.next())
+        let skills = try #require(catalog["skills"] as? [[String: Any]])
+        #expect(skills.count == 3)
+        try send(#"{"jsonrpc":"2.0","id":43,"method":"resources/read","params":{"uri":"skill://virtualbuddy-xcode-debugging/references/troubleshooting.md"}}"#)
+        let reference = try result(await lines.next())
+        let contents = try #require(reference["contents"] as? [[String: Any]])
+        #expect((contents.first?["text"] as? String)?.contains("preparingSymbols") == true)
+
         let invalid: [(String, String)] = [
+            ("xcode_debug_status", #""workspace":"relative.xcodeproj","scheme":"App""#),
+            ("ensure_xcode_debug_scheme", #""workspace":"/folder/../App.xcodeproj","scheme":"App""#),
+            ("wait_for_debug_run", #""bindingID":"bad","nextRunID":"bad""#),
             ("observe_screen", #""duration":5,"fps":3"#),
             ("observe_screen", #""duration":0"#),
             ("record_screen", #""duration":11"#),

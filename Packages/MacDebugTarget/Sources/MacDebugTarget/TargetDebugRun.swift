@@ -5,6 +5,8 @@ import MacDebugProtocol
 /// serves only the advertised images, and supplies an authenticated debugger stream.
 @MainActor
 public final class TargetDebugRun {
+    public nonisolated static func hasDebugger() -> Bool { (try? TargetDebugTools.debugger()) != nil }
+
     public let id: UUID
     public let images: DebugSystemImages
     public let archiveURL: URL

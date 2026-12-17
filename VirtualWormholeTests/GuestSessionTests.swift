@@ -334,15 +334,18 @@ struct GuestSessionTests {
         try await second.connect()
         #expect(first.host.debugging.available && second.host.debugging.available)
         #expect(first.host.debugging.supportsProvisioning && second.host.debugging.supportsProvisioning)
+        #expect(first.host.debugging.supportsPreflight && second.host.debugging.supportsPreflight)
         let previousGuest = InitializeGuest(session: UUID(), capabilities: [DebugGuestService.capability])
         _ = try await first.guestConnection.request(previousGuest, reply: InitializeGuestReply.self, timeout: .seconds(1))
         #expect(first.host.debugging.available && !first.host.debugging.supportsProvisioning)
         #expect(second.host.debugging.supportsProvisioning)
+        #expect(!first.host.debugging.supportsPreflight && second.host.debugging.supportsPreflight)
         _ = try await first.guestConnection.request(InitializeGuest(session: UUID()), reply: InitializeGuestReply.self, timeout: .seconds(1))
         #expect(!first.host.debugging.available)
         #expect(second.host.debugging.available)
         await second.disconnect()
         try await eventually { !second.host.debugging.available && !second.host.debugging.supportsProvisioning }
+        #expect(!second.host.debugging.supportsPreflight)
         await first.stop()
         await second.stop()
     }
@@ -523,11 +526,13 @@ struct GuestSessionTests {
         let fixture = await SessionFixture.make()
         try await fixture.connect()
         #expect(fixture.hostFeatures.systemReports.last?.osVersion == "26.0")
+        #expect(fixture.host.currentSystemInformation?.osVersion == "26.0")
         fixture.guestFeatures.systemInformation.osBuild = "updated-build"
         fixture.guestFeatures.postSystemChange?()
         try await eventually { fixture.hostFeatures.systemReports.last?.osBuild == "updated-build" }
         await fixture.disconnect()
         try await eventually { !fixture.guest.isConnected }
+        try await eventually { fixture.host.currentSystemInformation == nil }
         #expect(fixture.guestFeatures.systemObserverRemovals == 1)
         #expect(fixture.guestFeatures.postSystemChange == nil)
         fixture.guestFeatures.systemInformation.computerName = "Renamed Guest"

@@ -1,4 +1,5 @@
 import Foundation
+import MacDebugHost
 import ManagedPreferencesKit
 import OSLog
 
@@ -36,6 +37,8 @@ struct AutomationGrants: Codable, Equatable {
 
     // A missing value in an existing record keeps the confirmation sheet enabled.
     var skipConfirmation: Bool?
+    var allowsDebugSetup: Bool?
+    var projectFolders: [DebugProjectFolder]?
     var version = 1
     var machines = [UUID: Grant]()
 

@@ -63,6 +63,22 @@ struct MCPAutomationTests {
         }
     }
 
+    @Test func debuggingRequiresControlAndFolderAuthorization() async throws {
+        try await withLibrary { server, service, vm, _ in
+            let project = DebugProject(workspace: self.root.appendingPathComponent("Private.xcodeproj").path, scheme: "App")
+            let check = AutomationRequest(vm: vm.uuid, action: .debug(project, create: false))
+            let create = AutomationRequest(vm: vm.uuid, action: .debug(project, create: true))
+            #expect(try await self.denied(server, check))
+            #expect(try await self.denied(server, create))
+            try service.security.setAccess(.control, for: AutomationIdentity(vm))
+            let (reply, _) = try await server.handle(create)
+            guard case .debug(let status) = reply else { Issue.record("Expected a preflight response" as Comment); return }
+            #expect(status.configuration == "permissionRequired")
+            #expect(!status.created && !status.ready && status.bindingID == nil)
+            #expect(!FileManager.default.fileExists(atPath: project.workspace))
+        }
+    }
+
     private func denied(_ server: MCPControlServer, _ request: AutomationRequest) async throws -> Bool {
         do {
             _ = try await server.handle(request)

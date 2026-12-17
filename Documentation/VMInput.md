@@ -18,7 +18,7 @@ Select **Don’t show again** to skip future View and Control reviews for all vi
 | --- | --- | --- |
 | Off | Hidden from discovery and unavailable to tools | No screen capture, screen waits, or input |
 | View | Discovery, status, screen capture, and screen waits | Screen capture and screen waits |
-| Control | View plus keyboard, pointer, start, pause, resume and graceful shutdown | Screen capture, screen waits, and input |
+| Control | View plus keyboard, pointer, start, pause, resume, graceful shutdown and separately authorized Xcode debugging | Screen capture, screen waits, and input |
 
 **Any process running under your account can launch the signed tool.** Permissions apply to all clients. For `vbctl`, they cover only screen capture, screen waits, and input. Screen capture includes screenshots, frame sequences, and silent video recordings. Command-line access also allows [management commands](CommandLine.md), including configuration and reset.
 
@@ -30,7 +30,7 @@ VirtualBuddy saves permissions in your Mac’s keychain. Renaming a virtual mach
 
 Click the Automation button in the virtual machine’s toolbar to see recent requests and controls. A green dot indicates recent activity. An eye indicates active observation, and a red recording symbol appears during video capture.
 
-For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized requests that can change it (input, start, pause, resume, and shutdown) and the last 50 that only observe it (listing, status, screen capture, and screen waits). Observing requests never push the others out of the history. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
+For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized requests that can change it (input, start, pause, resume, shutdown, and Xcode setup) and the last 50 that only observe it (listing, status, screen capture, screen waits, and debugging checks). Observing requests never push the others out of the history. Each entry shows the time, action, and source. MCP client names are self-reported and can be missing or inaccurate. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
 
 The same metadata is written to the system log, which outlasts the app. To review it, run `log show --last 1h --info --predicate 'eventMessage BEGINSWITH "Automation request"'` in Terminal.
 
@@ -58,7 +58,11 @@ The client starts `vbctl mcp` over stdio. There is no network listener. The firs
 | Tool | Use |
 | --- | --- |
 | `list_vms` | List approved virtual machines with their UUIDs, names, permissions, state, and display readiness. |
-| `vm_status` | Check state, display readiness, and the VirtualBuddyGuest connection. |
+| `vm_status` | Check state, display readiness, the VirtualBuddyGuest connection, and debugging support. |
+| `get_workflow` | Read a bundled workflow by name without accessing a virtual machine. |
+| `xcode_debug_status` | Check a workspace, app scheme and guest. Requires Control and an approved project folder. |
+| `ensure_xcode_debug_scheme` | Reuse or create a personal scheme for the selected guest. |
+| `wait_for_debug_run` | Wait for a specific launch to reach the debugger, end, or fail. |
 | `start_vm` | Start or restore a saved session and wait for an interactive screen. Resolve startup decisions in VirtualBuddy. |
 | `pause_vm`, `resume_vm`, `shutdown_vm` | Pause, resume, or request a graceful shutdown. Shutdown can resume a paused guest and the guest may decline. |
 | `screenshot` | Capture a PNG with pixel dimensions, geometry, and a fingerprint. |
@@ -68,7 +72,17 @@ The client starts `vbctl mcp` over stdio. There is no network listener. The firs
 | `key`, `type_text` | Send one shortcut or type US ASCII. |
 | `move`, `click`, `drag`, `scroll` | Move, click, drag or scroll the guest pointer. |
 
-Pass the UUID from `list_vms` in the `vm` argument of each other tool. To limit the server to one virtual machine, use `"args": ["mcp", "--vm", "<uuid>"]`. Its tools omit the `vm` argument. This filter only narrows discovery and targeting for that invocation. It cannot grant access.
+Pass the UUID from `list_vms` in the `vm` argument of each tool that targets a virtual machine. To limit the server to one virtual machine, use `"args": ["mcp", "--vm", "<uuid>"]`. Its tools omit the `vm` argument. This filter only narrows discovery and targeting for that invocation. It cannot grant access.
+
+### Debug an Xcode project
+
+[Enable agent debugging](../README-Developers.md#debug-with-a-coding-agent) first. Request the guide with `get_workflow` and `{"name":"virtualbuddy-xcode-debugging"}`. Other guides are `virtualbuddy-interaction` and `virtualbuddy-compatibility-testing`.
+
+1. Use `list_vms` and `vm_status` to check `system.family`, `version`, `build` and `source`. A cached report can predate a system update. Confirm a live report after starting the guest. An interactive screen can appear before VirtualBuddyGuest connects.
+2. Pass the absolute `.xcworkspace` or `.xcodeproj` path as `workspace`, and the original macOS app scheme as `scheme`, to `xcode_debug_status`. If the configuration is `notConfigured` or `needsRepair`, use the same arguments with `ensure_xcode_debug_scheme`. Resolve any `blockers` before Run. Signing and provisioning are checked at launch.
+3. In Xcode MCP, refresh the schemes, select the returned personal scheme, check the native **My Mac** destination, and call `RunProject` with `attachDebugger` set to `true`.
+4. Pass the `bindingID` and `nextRunID` from the preflight **before** Run to `wait_for_debug_run`. A wait defaults to 60 seconds. Set `timeout` to 1–90 seconds. On timeout, check `phase` and repeat with the same IDs. `pending` means the broker hasn’t received Run. Symbol preparation can take several minutes. `connected` means the debugger relay accepted a connection. Verify the process in Xcode and inspect the guest screen.
+5. On `failed`, check `failedDuring` and Xcode diagnostics. Stop your run in Xcode before starting another. Get a fresh preflight result for every launch.
 
 ### Wait for the screen
 

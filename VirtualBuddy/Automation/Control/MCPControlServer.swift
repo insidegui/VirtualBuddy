@@ -1,5 +1,7 @@
 import Foundation
+import MacDebugHost
 import MacDebugProtocol
+import VirtualWormhole
 import OSLog
 import VirtualCore
 import VirtualUI
@@ -8,7 +10,7 @@ extension AutomationRequest.Action {
     var permission: VMAccess {
         switch self {
         case .list, .status, .screenshot, .waitForScreen, .capture: .view
-        case .start, .shutdown, .pause, .resume, .input: .control
+        case .debug, .waitForDebugRun, .start, .shutdown, .pause, .resume, .input: .control
         }
     }
 }
@@ -21,8 +23,11 @@ final class MCPControlServer {
     private var listener: LocalControlListener?
     private let enabled: () -> Bool
 
-    init(interaction: VMInteractionService, enabled: @escaping () -> Bool = { MCPAccess.isEnabled }) {
+    private let activity: DebugRunActivity
+
+    init(interaction: VMInteractionService, activity: DebugRunActivity? = nil, enabled: @escaping () -> Bool = { MCPAccess.isEnabled }) {
         self.interaction = interaction
+        self.activity = activity ?? DebugRunActivity()
         self.enabled = enabled
     }
 
@@ -99,8 +104,15 @@ final class MCPControlServer {
         else if displayReady { readiness = .display }
         else if running { readiness = .running }
         else { readiness = .unavailable }
+        let guest = running ? session?.controller.debugGuestSession : nil
+        let live = connected ? guest?.currentSystemInformation : nil
+        let report = live ?? (session?.controller.virtualMachineModel ?? vm).guestSystemInformation?.information
+        let system = AutomationMachine.System(family: vm.configuration.systemType == .mac ? "macOS" : "Linux",
+                                              version: report?.osVersion, build: report?.osBuild,
+                                              source: report == nil ? nil : live == nil ? "cached" : "live")
         return AutomationMachine(uuid: vm.uuid, name: vm.name, state: state, access: access.rawValue,
-                                 displayReady: displayReady, guestAppConnected: connected, readiness: readiness, readinessSource: source)
+                                 displayReady: displayReady, guestAppConnected: connected, readiness: readiness, readinessSource: source,
+                                 system: system, supportsDebugging: guest?.supportsDebugging)
     }
 
     func handle(_ request: AutomationRequest) async throws -> (AutomationReply, Data?) {
@@ -127,6 +139,12 @@ final class MCPControlServer {
 
         switch request.action {
         case .list: break
+        case .debug(let project, let create):
+            interaction.record(create ? .setupDebugging : .debugStatus, from: source, for: vm)
+            return (.debug(try await preflight(project, create: create, vm: vm, request: request)), nil)
+        case .waitForDebugRun(let binding, let run, let timeout):
+            interaction.record(.waitForDebugRun, from: source, for: vm)
+            return (.run(try await waitForRun(binding: binding, run: run, timeout: timeout, request: request)), nil)
         case .status: interaction.record(.status, from: source, for: vm)
         case .capture(let capture):
             do {
@@ -161,6 +179,100 @@ final class MCPControlServer {
         }
         guard let result = status(vm) else { throw AutomationFailure("Access was revoked.") }
         return (.status(result), nil)
+    }
+
+    private func preflight(_ project: DebugProject, create: Bool, vm: VBVirtualMachine,
+                           request: AutomationRequest) async throws -> DebugStatus {
+        guard project.valid else { throw AutomationFailure("Check the project path and scheme.") }
+        let workspace = URL(fileURLWithPath: project.workspace, isDirectory: true).standardizedFileURL
+        let controller = automation.controller(for: vm)
+        let guest = controller?.state.isRunning == true ? controller?.debugGuestSession : nil
+        var result = DebugStatus(configuration: "permissionRequired",
+                                 developerFeatures: (try? VBSettings.current.requireDeveloperFeatures()) != nil,
+                                 customLLDBCommands: CustomLLDBCommands.isEnabled,
+                                 guestConnected: guest?.isConnected == true, supportsDebugging: guest?.supportsDebugging == true)
+        guard result.developerFeatures else {
+            result.blockers = ["Developer features are off or restricted. Review VirtualBuddy Settings → Developer."]
+            return result
+        }
+        guard interaction.security.allowsDebugSetup else {
+            result.blockers = ["Turn on Allow agents to set up Xcode debugging in VirtualBuddy Settings → Developer."]
+            return result
+        }
+        guard let folder = interaction.security.debugFolder(for: workspace) else {
+            result.blockers = ["Choose Add Project Folder in VirtualBuddy Settings → Developer and approve the project’s parent folder."]
+            return result
+        }
+        guard vm.configuration.systemType == .mac, !vm.needsInstall, vm.configuration.guestAdditionsEnabled,
+              vm.guestAppSupport == .full else {
+            result.configuration = "unsupported"
+            result.blockers = ["Choose an installed macOS virtual machine with guest additions enabled."]
+            return result
+        }
+        if !result.customLLDBCommands {
+            result.blockers.append("Turn on Custom LLDB Commands in Developer settings and relaunch Xcode.")
+        }
+        if !result.guestConnected {
+            result.blockers.append("Start or resume the virtual machine, log in and open VirtualBuddyGuest.")
+        } else if !result.supportsDebugging {
+            result.blockers.append("Update VirtualBuddyGuest from the guest disk.")
+        } else {
+            do {
+                result.debugServerAvailable = try await guest?.debugServerAvailable()
+                if result.debugServerAvailable == false {
+                    result.blockers.append("Install Apple’s Command Line Tools or Xcode in the guest.")
+                }
+            } catch {
+                result.blockers.append("Check the guest connection and retry the debugger check.")
+            }
+        }
+        let setup: DebugScheme.Setup
+        do {
+            let inspection = try await DebugScheme.inspect(in: workspace, scheme: project.scheme, destination: vm.uuid,
+                                                          named: vm.name, folder: folder, configuration: VirtualBuddyDebugging.host,
+                                                          bindings: VirtualBuddyDebugging.bindings)
+            try Task.checkCancellation()
+            guard isAuthorized(request), interaction.security.debugFolder(for: workspace) == folder,
+                  (try? VBSettings.current.requireDeveloperFeatures()) != nil else { throw AutomationFailure("Access changed.") }
+            setup = create && result.customLLDBCommands ? try inspection.ensure() : inspection.status
+        } catch let failure as AutomationFailure {
+            throw failure
+        } catch {
+            throw AutomationFailure("Check the project, its referenced projects and personal schemes. Use approved folders without symbolic links.")
+        }
+        result.configuration = setup.state.rawValue
+        result.created = setup.created
+        result.scheme = setup.file?.deletingPathExtension().lastPathComponent
+        result.bindingID = setup.binding
+        result.nextRunID = setup.binding.map { activity.nextRun(for: $0) }
+        switch setup.state {
+        case .configured: break
+        case .notConfigured, .needsRepair: result.blockers.append("Call ensure_xcode_debug_scheme with the original scheme.")
+        case .unsupported: result.blockers.append("Choose a macOS application scheme.")
+        case .ambiguous: result.blockers.append("Open the containing project or disambiguate the app schemes in Xcode.")
+        }
+        result.ready = result.blockers.isEmpty
+        return result
+    }
+
+    private func waitForRun(binding: UUID, run: UUID, timeout: Int, request: AutomationRequest) async throws -> DebugRunStatus {
+        guard AutomationRequest.timeoutRange.contains(timeout),
+              let approval = try VirtualBuddyDebugging.bindings.binding(for: binding),
+              approval.destination == request.vm else { throw AutomationFailure("Repeat xcode_debug_status before Run.") }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
+        while true {
+            try Task.checkCancellation()
+            guard isAuthorized(request), interaction.security.debugFolder(for: approval.scheme) != nil,
+                  (try? VBSettings.current.requireDeveloperFeatures()) != nil,
+                  let state = activity.run(run, for: binding) else {
+                throw AutomationFailure("Access changed or the run expired. Repeat xcode_debug_status before Run.")
+            }
+            if !state.phase.isWaiting || ContinuousClock.now >= deadline {
+                return DebugRunStatus(runID: run, phase: state.phase.rawValue, failedDuring: state.failedDuring?.rawValue,
+                                      timedOut: state.phase.isWaiting)
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
     }
 
     private func screen(_ vm: VBVirtualMachine, request: AutomationRequest, condition: AutomationRequest.ScreenCondition?,

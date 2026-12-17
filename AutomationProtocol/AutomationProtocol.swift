@@ -2,10 +2,12 @@ import Foundation
 import MacDebugProtocol
 import Security
 
-/// Only these operations can cross the MCP socket. In particular, there are no
-/// paths, boot options, force flags, or requests that can grant access.
+/// Only Xcode setup accepts a project path, scoped to a user-approved folder.
+/// No boot options, force flags or operations that change security settings.
 struct AutomationRequest: Codable, Sendable {
     enum Action: Codable, Sendable {
+        case debug(DebugProject, create: Bool)
+        case waitForDebugRun(binding: UUID, run: UUID, timeout: Int)
         case list
         case status
         case start(waitFor: StartupWait, timeout: Int)
@@ -25,7 +27,7 @@ struct AutomationRequest: Codable, Sendable {
         case interactive, stable, changed(since: UUID?)
     }
 
-    static let version = 3
+    static let version = 4
     static let defaultTimeout = 60
     static let timeoutRange = 1...90
     var version = Self.version
@@ -33,6 +35,43 @@ struct AutomationRequest: Codable, Sendable {
     var action: Action
     /// Optional, self-reported display metadata. Never used to make access decisions.
     var clientName: String?
+}
+
+struct DebugProject: Codable, Sendable {
+    let workspace: String
+    let scheme: String
+
+    var valid: Bool {
+        workspace.hasPrefix("/") && workspace.utf8.count < 4096 && !workspace.utf8.contains(0)
+            && !workspace.split(separator: "/").contains("..")
+            && !scheme.isEmpty && scheme.utf8.count <= 255 && !scheme.contains("/")
+            && scheme.rangeOfCharacter(from: .controlCharacters) == nil
+    }
+}
+
+struct DebugStatus: Codable, Sendable {
+    var configuration: String
+    var developerFeatures: Bool
+    var customLLDBCommands: Bool
+    var guestConnected: Bool
+    var supportsDebugging: Bool
+    var debugServerAvailable: Bool?
+    var scheme: String?
+    var bindingID: UUID?
+    var nextRunID: UUID?
+    var destination = "My Mac"
+    var attachDebugger = true
+    var provisioning = "checkedAtLaunch"
+    var created = false
+    var ready = false
+    var blockers = [String]()
+}
+
+struct DebugRunStatus: Codable, Sendable {
+    var runID: UUID
+    var phase: String
+    var failedDuring: String?
+    var timedOut: Bool
 }
 
 struct AutomationMachine: Codable, Sendable {
@@ -52,6 +91,14 @@ struct AutomationMachine: Codable, Sendable {
     var guestAppConnected: Bool
     var readiness: Readiness
     var readinessSource: ReadinessSource?
+    struct System: Codable, Sendable {
+        var family: String
+        var version: String?
+        var build: String?
+        var source: String?
+    }
+    var system: System?
+    var supportsDebugging: Bool?
 }
 
 struct AutomationImage: Codable, Sendable {
@@ -64,6 +111,8 @@ struct AutomationImage: Codable, Sendable {
 }
 
 enum AutomationReply: Codable, Sendable {
+    case debug(DebugStatus)
+    case run(DebugRunStatus)
     case machines([AutomationMachine])
     case status(AutomationMachine)
     /// The optional PNG comes first, then any frames and video, all as raw bytes.

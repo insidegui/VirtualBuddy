@@ -8,10 +8,16 @@ import Virtualization
 
 @MainActor
 extension DebugBroker {
-    convenience init(library: VMLibraryController) {
+    convenience init(library: VMLibraryController, interaction: VMInteractionService) {
         self.init(configuration: VirtualBuddyDebugging.host, cache: VirtualBuddyDebugging.symbolCache,
                   provisioning: XcodeProvisioningController.shared.provisioning, bindings: VirtualBuddyDebugging.bindings) {
             try VBSettings.current.requireDeveloperFeatures()
+        } authorizeAutomation: { binding in
+            guard MCPAccess.isEnabled, interaction.security.debugFolder(for: binding.scheme) != nil,
+                  let vm = library.virtualMachines.first(where: { $0.uuid == binding.destination }),
+                  interaction.access(vm) == .control else {
+                throw MacDebugError("Review project folders in Developer settings and automation access in Security settings.")
+            }
         } resolveDestination: { id in
             try await VMDebugSession(destination: id, library: library)
         }

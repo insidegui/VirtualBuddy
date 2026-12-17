@@ -60,6 +60,21 @@ struct DebugBindingTests {
         #expect(try store.bindings(forDestination: UUID()).isEmpty)
     }
 
+    @Test func automaticApprovalsRequireTheOriginalContainerAndTarget() throws {
+        let binding = DebugBinding(id: UUID(), destination: UUID(), target: "APP",
+                                   scheme: URL(fileURLWithPath: "/Projects/App.xcodeproj/xcuserdata/App.xcscheme"),
+                                   automatedSource: "App")
+        var run = try request(binding: binding.id, product: "file:///Build/App.app", executable: "file:///Build/App.app/Contents/MacOS/App")
+        #expect(throws: (any Error).self) { try DebugBuild(run, binding: binding) }
+        run.target = binding.target
+        run.scheme = URL(fileURLWithPath: "/Projects/Other.xcodeproj/xcuserdata/App.xcscheme")
+        #expect(throws: (any Error).self) { try DebugBuild(run, binding: binding) }
+        run.scheme = binding.scheme.deletingLastPathComponent().appendingPathComponent("Renamed.xcscheme")
+        #expect(try DebugBuild(run, binding: binding).destination == binding.destination)
+        run.target = "OTHER"
+        #expect(throws: (any Error).self) { try DebugBuild(run, binding: binding) }
+    }
+
     @Test func aForgedKeychainRecordIsNotAnApproval() throws {
         let service = "MacDebugHostTests." + UUID().uuidString
         let store = KeychainDebugBindingStore(service: service)

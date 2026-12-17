@@ -3,14 +3,15 @@ import Foundation
 /// Metadata for one authorized request. Never retain arguments, images or results.
 public struct AutomationActivity: Identifiable, Equatable, Sendable {
     public enum Operation: Sendable {
+        case debugStatus, setupDebugging, waitForDebugRun
         case list, status, start, shutdown, pause, resume
         case screenshot, waitForScreen, observeScreen, recordScreen, key, type, move, click, drag, scroll
 
         /// Whether the request can change the virtual machine, as opposed to observing it.
         public var changesMachine: Bool {
             switch self {
-            case .list, .status, .screenshot, .waitForScreen, .observeScreen, .recordScreen: false
-            case .start, .shutdown, .pause, .resume, .key, .type, .move, .click, .drag, .scroll: true
+            case .debugStatus, .waitForDebugRun, .list, .status, .screenshot, .waitForScreen, .observeScreen, .recordScreen: false
+            case .setupDebugging, .start, .shutdown, .pause, .resume, .key, .type, .move, .click, .drag, .scroll: true
             }
         }
     }

@@ -7,6 +7,30 @@ struct AutomationAccessTests {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let storage = SecuritySettingsStorage.inMemory()
 
+    @Test func projectSetupNeedsIndependentAuthorization() async throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var prompts = 0
+        let session = SecuritySettingsSession(storage: storage) { _ in prompts += 1 }
+        let project = root.resolvingSymlinksInPath().appendingPathComponent("App.xcodeproj")
+        #expect(session.debugFolder(for: project) == nil)
+        try await session.addProjectFolder(root)
+        #expect(session.debugFolder(for: project) == nil)
+        try await session.setDebugSetupEnabled(true)
+        #expect(prompts == 2)
+        #expect(!session.isUnlocked)
+        let approval = try #require(session.debugFolder(for: project))
+        #expect(session.debugFolder(for: root.deletingLastPathComponent().appendingPathComponent("App.xcodeproj")) == nil)
+        try await session.removeProjectFolder(approval)
+        #expect(session.debugFolder(for: project) == nil)
+        #expect(!session.isMCPAccessEnabled)
+        #expect(session.hasGrants)
+        try await session.unlock()
+        try session.forgetAutomationGrants()
+        #expect(!session.hasGrants)
+        #expect(!session.allowsDebugSetup)
+    }
+
     private func makeVM() throws -> VBVirtualMachine {
         let vm = try VBVirtualMachine(bundleURL: root.appendingPathComponent("Original.vbvm"), isNewInstall: true)
         try vm.saveMetadata()

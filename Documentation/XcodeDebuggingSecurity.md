@@ -14,6 +14,16 @@ VirtualBuddy reads the selected scheme, or constructs one from the app target wh
 
 The scheme carries an identifier. The approval to start a VM lives in a separate record in the host user’s login Keychain. VirtualBuddy authenticates the scheme identifier, destination UUID, target identifier, original scheme location and record version with HMAC-SHA256 using a 256-bit key in the Keychain. When the helper requests a run, VirtualBuddy’s broker verifies the record and takes the destination UUID from it. Exactly one VM in the library must match. You can rename the scheme and keep its approval because the lookup uses the scheme identifier. Editing the VM name or UUID in the XML cannot redirect that approval. [Scheme approvals](../Packages/MacDebugHost/Sources/MacDebugHost/DebugBindings.swift) · [Destination selection](../VirtualUI/Source/Session/VirtualMachineSessionUIManager.swift)
 
+## Automatic setup for coding agents
+
+Automatic setup is off by default. VirtualBuddy stores the opt-in and approved folder identities with automation permissions in the host keychain. Changing them requires an unlocked Security session or a separate authentication. Enabling Developer Features alone grants no access to MCP. MCP clients cannot change these permissions, enable Custom LLDB Commands or authorize registration.
+
+The host checks Developer Features, MCP, Control, managed restrictions and the selected folder before creating a scheme. Keep each workspace and its referenced projects under one approved folder. VirtualBuddy checks the directory identity and rejects symbolic links in the project path. It creates a personal scheme under `xcuserdata` with an exclusive write. A conflicting scheme stays intact. Only the host generates a new binding identifier. The authenticated record distinguishes automatic approvals from manual ones and records the original scheme name.
+
+Automatic runs require the original personal schemes directory, matching target and continued permission. Removing a folder, turning off automatic setup, revoking Control or pausing automation also cancels automated debugging for the affected destination. Existing manual approvals retain their original rules. Automation history records operations without project paths, arguments, or debugger output.
+
+Choose trusted development folders. This permission controls VirtualBuddy’s scheme setup and guest launches. Xcode itself can run project code on the host, including build scripts. Review the projects you build and the Run settings you pass to the guest.
+
 ## From Xcode to the guest
 
 The scheme’s helper asks VirtualBuddy to prepare a run. VirtualBuddy works with the guest to install the app, then hands LLDB a separate connection for breakpoints, memory inspection and stepping.

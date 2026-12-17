@@ -1,4 +1,5 @@
 import Foundation
+import MacDebugHost
 import LocalAuthentication
 import ManagedPreferencesKit
 import Observation
@@ -98,7 +99,7 @@ public final class SecuritySettingsSession {
     }
 
     public var canReadGrants: Bool { grants != nil }
-    public var hasGrants: Bool { grants?.machines.isEmpty == false }
+    public var hasGrants: Bool { grants?.machines.isEmpty == false || allowsDebugSetup || !projectFolders.isEmpty }
 
     public func permission(for vm: VBVirtualMachine) -> VMAccess {
         guard let identity = try? AutomationIdentity(vm) else { return .off }
@@ -115,6 +116,40 @@ public final class SecuritySettingsSession {
         guard !paused.contains(identity), let grant = try? storage.automationGrants().grant(for: identity),
               !grant.suspended else { return .off }
         return grant.access
+    }
+
+    public var allowsDebugSetup: Bool { grants?.allowsDebugSetup == true }
+    public var projectFolders: [DebugProjectFolder] { grants?.projectFolders ?? [] }
+
+    public func debugFolder(for file: URL) -> DebugProjectFolder? {
+        guard let current = try? storage.automationGrants(), current.allowsDebugSetup == true else { return nil }
+        return current.projectFolders?.first { $0.contains(file) }
+    }
+
+    public func setDebugSetupEnabled(_ enabled: Bool) async throws {
+        try await updateDebugAccess { $0.allowsDebugSetup = enabled }
+    }
+
+    public func addProjectFolder(_ directory: URL) async throws {
+        let folder = try DebugProjectFolder(directory)
+        try await updateDebugAccess { current in
+            guard try DebugProjectFolder(directory) == folder else { throw Failure("Choose the folder again.") }
+            current.projectFolders = (current.projectFolders ?? []).filter { $0.url != folder.url } + [folder]
+        }
+    }
+
+    public func removeProjectFolder(_ folder: DebugProjectFolder) async throws {
+        try await updateDebugAccess { $0.projectFolders?.removeAll { $0 == folder } }
+    }
+
+    private func updateDebugAccess(_ change: (inout AutomationGrants) throws -> Void) async throws {
+        if !isUnlocked { try await authenticate("change access to Xcode projects") }
+        try Task.checkCancellation()
+        var current = try storage.automationGrants()
+        try change(&current)
+        try storage.store(current)
+        reload()
+        notify()
     }
 
     public enum AutomationReview {

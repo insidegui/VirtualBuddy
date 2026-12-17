@@ -9,11 +9,15 @@ public struct DebugBinding: Codable, Equatable, Sendable {
     public let id: UUID
     public let destination: UUID
     public let target: String
-    /// Where the scheme was created. The developer can move or rename it afterwards, so a Run
-    /// action never depends on this. It lets the app tell the developer which schemes it approved.
+    /// Manual approvals follow the scheme across moves. Automated approvals
+    /// allow renaming within the original personal schemes directory.
     public let scheme: URL
 
-    public init(id: UUID, destination: UUID, target: String, scheme: URL) {
+    /// Absent on manually approved schemes, including all legacy approvals.
+    public let automatedSource: String?
+
+    public init(id: UUID, destination: UUID, target: String, scheme: URL, automatedSource: String? = nil) {
+        self.automatedSource = automatedSource
         self.id = id
         self.destination = destination
         self.target = target
@@ -82,7 +86,9 @@ public final class KeychainDebugBindingStore: DebugBindingStore {
 
     private static func payload(_ binding: DebugBinding) -> Data {
         // The scheme location goes last because it is the only field that can contain a newline.
-        Data([String(Record.currentVersion), binding.id.uuidString, binding.destination.uuidString, binding.target,
+        // Domain separate automated approvals. Preserve manual approvals byte for byte.
+        let version = binding.automatedSource.map { "automation-v1:" + Data($0.utf8).base64EncodedString() }
+        return Data([version ?? String(Record.currentVersion), binding.id.uuidString, binding.destination.uuidString, binding.target,
               binding.scheme.path].joined(separator: "\n").utf8)
     }
 
