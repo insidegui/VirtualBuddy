@@ -2,58 +2,87 @@
 
 # VirtualBuddy
 
-VirtualBuddy runs macOS and Linux virtual machines on Macs with Apple silicon. Use it to test your apps on multiple versions of macOS, including betas.
+VirtualBuddy runs macOS and Linux virtual machines (VMs) on Macs with Apple silicon. Use it to test your apps on multiple versions of macOS, including betas.
 
-![VirtualBuddy running virtual machines on a Mac](./assets/Showcase.jpg)
+![The VirtualBuddy library, a running macOS VM, the installation wizard, and VM settings](./assets/Showcase.webp)
 
 ## System Requirements
 
-- **VirtualBuddy requires a Mac with Apple silicon running macOS 14 Sonoma or later.**
-- Guest systems include macOS 12 Monterey or later and ARM64 Linux distributions such as Ubuntu Desktop and Ubuntu Server. The installation wizard shows which catalog images and features your Mac supports.
+- **Host** — A Mac with Apple silicon running macOS 14 Sonoma or later.
+- **Guest** — macOS 12 Monterey or later, or ARM64 Linux. The Linux catalog includes Ubuntu Desktop, Ubuntu Server, Debian, Fedora, and Kali Linux.
 
 ## Download
 
-Download the [latest stable release](https://github.com/insidegui/VirtualBuddy/releases/latest) or browse [all releases, including betas](https://github.com/insidegui/VirtualBuddy/releases).
+| Download from GitHub | Install with Homebrew |
+| --- | --- |
+| [Latest stable release](https://github.com/insidegui/VirtualBuddy/releases/latest) | `brew install --cask virtualbuddy` |
+| [VirtualBuddy 2.3 beta](https://github.com/insidegui/VirtualBuddy/releases) | `brew install --cask virtualbuddy@beta` |
 
-If you use Homebrew, run `brew install --cask virtualbuddy`.
+The [stable](https://formulae.brew.sh/cask/virtualbuddy) and [beta](https://formulae.brew.sh/cask/virtualbuddy@beta) Homebrew casks can’t be installed together. If you already use VirtualBuddy, you can opt into beta updates under **Settings → General → Join Beta**.
 
 VirtualBuddy is free and open-source. If you’d like to support its development, [you may purchase it on Gumroad](https://insidegui.gumroad.com/l/virtualbuddy) or [sponsor my work on GitHub](https://github.com/sponsors/insidegui).
 
 ## Installing macOS or Linux
 
-Click **+** in the VirtualBuddy library and choose macOS or Linux. Select a version from the catalog to download its installer, enter a custom download URL, or open a file you already have. Use an IPSW restore image for macOS or an ARM64 ISO for Linux.
+Click **+** in the VirtualBuddy library and choose **macOS** or **Linux**. Select a version from the catalog to see which features your Mac supports and download the installer. To use your own macOS IPSW restore image or ARM64 Linux ISO, choose **Local File** or **Custom Link**.
 
-Some macOS restore images require newer device support on the host. Select the version in the catalog to see its requirements and installation instructions. Apple provides device support with compatible versions of Xcode and sometimes as a separate [Apple Developer download](https://developer.apple.com/download/).
+If a macOS restore image requires newer device support on the host, the catalog shows installation instructions. Apple provides device support with compatible versions of Xcode and sometimes as a separate [Apple Developer download](https://developer.apple.com/download/).
 
 **Installing macOS 27 Golden Gate from an IPSW** requires a host running macOS 26 or later with compatible device support. To upgrade an existing macOS VM, open **System Settings → General → Software Update** inside the guest. For beta releases, see [how to enable beta updates in a VM](https://github.com/insidegui/VirtualBuddy/discussions/194).
 
 ## Features
 
-- Configure CPU cores, memory, storage, displays, and networking for each VM.
+- Configure CPU cores, memory, storage, displays, and networking for each VM. You can also copy settings from another VM.
 - Boot macOS into Recovery to change startup security settings.
-- Forward loopback TCP ports and Unix sockets between your Mac and a macOS guest with [Service Tunnels](./Documentation/ServiceTunnels.md).
-- Control the app and your virtual machines from Terminal and scripts with the [`vbctl` command-line tool](./Documentation/CommandLine.md).
-- Share folders with macOS 13 or later guests and share the clipboard with macOS 14 or later guests running the current VirtualBuddyGuest app.
-- Save and resume supported macOS 14 or later VMs, or duplicate a VM to keep a copy for testing.
-- When both the host and the guest run macOS 27 or later, you can pass USB devices through to the VM and create the first user account automatically to skip Setup Assistant.
+- [Share folders](#share-folders-with-a-macos-guest) with macOS 13 or later guests and share the clipboard with macOS 14 or later guests running [VirtualBuddyGuest](#virtualbuddyguest-app).
+- Save and resume supported macOS 14 or later VMs, or [duplicate a VM](#duplicate-a-virtual-machine) to keep a copy for testing.
+- When both the host and guest run macOS 27 or later, you can pass USB devices through to the VM and skip Setup Assistant by configuring the first user account before startup.
+- Use [managed preferences](./Documentation/ManagedPreferences.md) to restrict folder sharing, USB passthrough, and other features on managed Macs.
+
+### New in VirtualBuddy 2.3 beta
+
+- [Run and debug Mac apps in a VM from Xcode](#run-a-macos-app-from-xcode).
+- [Create VMs from a shared base image](#create-vms-from-a-shared-base-image) and reset them between tests on a Mac running macOS 27 or later.
+- Forward loopback TCP ports and Unix sockets between your Mac and a macOS guest with [Service Tunnels](./Documentation/ServiceTunnels.md), even when the VM’s network adapter is off.
+- Control VMs from Terminal and scripts with [`vbctl`](./Documentation/CommandLine.md). Turn on command-line access in **VirtualBuddy → Settings → Security**.
+- While a VM is running, choose **Guest → Virtual Machine Settings…** to change shared folders or display resolution. For macOS guests, changing resolution this way requires macOS 14 or later.
+- Toggle Dark Mode or choose **Automatically Sync with Host** from the VirtualBuddyGuest status button in the VM toolbar.
+- Right-click a VM in the library and choose **Get Info…** to see the macOS version and build that VirtualBuddyGuest last reported.
+- Open a `.vbvm` bundle from another folder or drive to add it to the library without moving it. **Remove from Library** leaves the files in place.
 
 ## Tips and Tricks
 
 ### VirtualBuddyGuest app
 
-VirtualBuddy automatically mounts a disk image when you boot a supported macOS VM with the guest app enabled. In the VM, open the **Guest** disk in Finder’s sidebar and double-click **VirtualBuddyGuest** to install it.
+VirtualBuddy automatically mounts the **Guest** disk when you start a supported macOS VM with **Enable VirtualBuddyGuest App** turned on in **Guest App** settings. In the VM, select **Guest** in the Finder sidebar and double-click **VirtualBuddyGuest** to install it.
 
-The current guest app requires macOS 14 or later and supports clipboard sharing and automatic mounting of shared folders. On macOS 13, the legacy guest app only mounts shared folders automatically. macOS 12 guests run without VirtualBuddyGuest.
+On macOS 14 or later, the current guest app mounts shared folders automatically and supports clipboard sharing. Keep it running to use Service Tunnels, appearance controls, and Xcode debugging in the 2.3 beta.
 
-![VirtualBuddyGuest on the Guest disk](./assets/GuestApp.jpg)
+The [legacy guest app for macOS 13](./Documentation/GuestAppSupport.md) only mounts shared folders automatically. macOS 12 guests run without VirtualBuddyGuest.
+
+![VirtualBuddyGuest on the Guest disk in Finder and its menu bar panel](./assets/GuestApp.webp)
 
 ### Run a macOS app from Xcode
 
-Development builds from `main` include experimental support for running and debugging your Mac app in a VM directly from Xcode. [Set up Xcode debugging](./README-Developers.md)
+Experimental Xcode debugging is available starting with **VirtualBuddy 2.3 beta 2**. Xcode builds the app on your Mac, and VirtualBuddy runs it in the VM and connects the debugger.
+
+In the guest, install Xcode or Apple’s Command Line Tools and run the current VirtualBuddyGuest app in a logged-in session.
+
+On your Mac, right-click the VM in the library and choose **Set Up Xcode Debugging…**. If the command is missing, check **Settings → Developer → Enable developer features** in VirtualBuddy. See the [Xcode setup and provisioning guide](./README-Developers.md) for details.
 
 ### Duplicate a virtual machine
 
-Shut down the VM or save and close it, then right-click it in the VirtualBuddy library and choose **Duplicate**. If the VM has a saved session, the copy can resume from the same point. On APFS the two copies initially share disk space, so you can keep a clean VM and use the duplicate for testing.
+Shut down the VM or choose **Guest → Save & Close**, then right-click it in the VirtualBuddy library and choose **Duplicate**. If the VM has a saved session, the copy can resume from the same point. On APFS the two copies initially share disk space, so you can keep a clean VM and use the duplicate for testing.
+
+### Create VMs from a shared base image
+
+Shared base images require **VirtualBuddy 2.3 beta 3 or later** and **macOS 27 or later on the host**. VMs created from the same image share a read-only copy of the boot disk. Each starts with the same accounts, apps, and settings and stores its own changes separately.
+
+1. Start with a macOS VM whose boot disk is managed by VirtualBuddy. Resume any saved session, then shut down the VM.
+2. Right-click the VM in the library and choose **Create Base Image…**. Name the image and click **Create Base Image**. The original VM stays unchanged.
+3. In the **Base Images** window, click **New Virtual Machine…** next to the image. You can reopen this window from **Window → Base Images**.
+
+To repeat a test, shut down the new VM, right-click it in the library, and choose **Reset to Base Image…**. **Resetting permanently discards that VM’s boot disk changes and saved session.** Other VMs that use the image keep their changes.
 
 ### Share folders with a macOS guest
 
