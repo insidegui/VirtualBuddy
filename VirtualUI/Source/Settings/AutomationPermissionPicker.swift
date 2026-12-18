@@ -12,6 +12,21 @@ struct AutomationPermissionDescription: View {
     }
 }
 
+struct AutomationPermissionOptions: View {
+    let current: VMAccess
+    let enabled: Bool
+
+    var body: some View {
+        Text("Off", bundle: #bundle).tag(VMAccess.off)
+        Text("View", bundle: #bundle)
+            .selectionDisabled(!enabled && VMAccess.view.isIncrease(from: current))
+            .tag(VMAccess.view)
+        Text("Control", bundle: #bundle)
+            .selectionDisabled(!enabled && VMAccess.control.isIncrease(from: current))
+            .tag(VMAccess.control)
+    }
+}
+
 /// Both settings surfaces use the same review, identity checks and host Keychain grant.
 struct AutomationPermissionPicker: View {
     enum Context {
@@ -60,13 +75,7 @@ struct AutomationPermissionPicker: View {
                 } set: { access in
                     select(access, for: identity)
                 }) {
-                    Text("Off", bundle: #bundle).tag(VMAccess.off)
-                    Text("View", bundle: #bundle)
-                        .selectionDisabled(!enabled && VMAccess.view.isIncrease(from: current))
-                        .tag(VMAccess.view)
-                    Text("Control", bundle: #bundle)
-                        .selectionDisabled(!enabled && VMAccess.control.isIncrease(from: current))
-                        .tag(VMAccess.control)
+                    AutomationPermissionOptions(current: current, enabled: enabled)
                 } label: {
                     Text("Automation permission for \(vm.name)", bundle: #bundle)
                 }
@@ -78,7 +87,7 @@ struct AutomationPermissionPicker: View {
             }
         }
         .sheet(item: $review) { item in
-            AutomationApprovalSheet(name: item.name, access: item.change.access, sharing: item.sharing) { skip in
+            AutomationApprovalSheet(scope: .machine(name: item.name, sharing: item.sharing), access: item.change.access) { skip in
                 var approved = item.change
                 approved.confirmation = skip ? .dontShowAgain : .confirmed
                 pending = approved

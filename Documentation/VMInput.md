@@ -6,7 +6,11 @@ VirtualBuddy can send keyboard and pointer input to a virtual machine and captur
 
 1. In **VirtualBuddy → Settings → Security**, click **Unlock Settings** and authenticate with Touch ID or your account password.
 2. Select **Allow MCP access** for MCP clients or turn on [command-line access](CommandLine.md#turn-it-on) for scripts. You can use either or both.
-3. Click **Manage Permissions…**. Choose an access level for each virtual machine and review its sharing settings. New virtual machines start with access off.
+3. Click **Manage Permissions…**. Choose an access level for each virtual machine or use **Set All to** to change the current library at once.
+
+**Set All to** applies Off, View, or Control to the virtual machines in the list. Unavailable virtual machines and those with duplicate identifiers are skipped. When you increase access, you can review sharing settings in one sheet. Choosing **Off** leaves agent approvals, project access, and the default for new virtual machines unchanged.
+
+**Default for new virtual machines** starts at **Off**. Choose **View** or **Control** to grant that permission when you create a virtual machine, duplicate one in VirtualBuddy, or create one from a base image. At least one automation interface must be on at creation. Changes to the default leave existing permissions alone. Opening, importing, or discovering an existing virtual machine doesn’t apply the default.
 
 To change one virtual machine’s permissions, Control-click it in the library and choose **Configure… → Automation**. While it’s running, choose **Guest → Virtual Machine Settings… → Automation**. If Security settings are locked, authenticate just this change. It takes effect immediately on this Mac, even if you cancel other edits. The global settings and any temporary pause stay in effect.
 
@@ -24,7 +28,7 @@ Approved agents share the same virtual machine permissions. **Command-line acces
 
 Use a test virtual machine with only the resources it needs. An agent can see the screen and use signed-in accounts, shared folders, tunnels, network services, microphones, and USB devices available to the guest. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends images, recordings, and typed text.
 
-VirtualBuddy saves permissions in your Mac’s keychain. Renaming a virtual machine, moving it on the same volume, or resetting it to its base image preserves access. A copy, a new identifier, or a move to another volume requires approval. Duplicate identifiers block access until you resolve the conflict.
+VirtualBuddy saves permissions in your Mac’s keychain. Renaming a virtual machine, moving it on the same volume, or resetting it to its base image preserves access. A copy made outside VirtualBuddy, a new identifier, or a move to another volume requires approval. Duplicate identifiers block access until you resolve the conflict.
 
 ## Review and pause automation
 
@@ -36,7 +40,7 @@ The same metadata is written to the system log, which outlasts the app. To revie
 
 **Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screen capture, screen waits, and input. Pausing clears recent frames. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
 
-Pausing leaves other `vbctl` commands available. Actions already sent to the guest may still take effect. To revoke access, unlock **Settings → Security**, click **Manage Permissions…**, and choose **Off**. Click **Revoke All…** to clear all permissions, including those for virtual machines no longer in the library. Turning off an interface disconnects its clients and preserves permissions.
+Pausing leaves other `vbctl` commands available. Actions already sent to the guest may still take effect. To revoke access, unlock **Settings → Security**, click **Manage Permissions…**, and choose **Off**. Click **Revoke All…** to reset the default to Off and clear all permissions, including those for virtual machines no longer in the library. Turning off an interface disconnects its clients and preserves permissions.
 
 ## Approve an agent
 

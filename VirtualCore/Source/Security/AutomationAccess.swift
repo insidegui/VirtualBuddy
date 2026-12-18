@@ -37,6 +37,8 @@ struct AutomationGrants: Codable, Equatable {
 
     // A missing value in an existing record keeps the confirmation sheet enabled.
     var skipConfirmation: Bool?
+    /// A creation-time preference, never a fallback for missing or revoked grants.
+    var defaultAccess: VMAccess?
     var allowsDebugSetup: Bool?
     /// Missing in older records, which always require explicit folder approval.
     var allowsAllProjectFolders: Bool?
