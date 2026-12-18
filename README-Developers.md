@@ -55,3 +55,7 @@ For one-click registration, choose **Add Team API Key…** in the provisioning w
 The first run can take a while because it copies and extracts symbols for the guest’s macOS build. Manage disk usage in **VirtualBuddy Settings → Developer → Xcode Debugging Symbols**. Deployment and debugging use the VirtualBuddyGuest connection. The custom Xcode launch style is experimental and has been tested with Xcode 27.3 and macOS 27 guests.
 
 Xcode’s Debug navigator uses the selected **My Mac** destination for its performance gauges. Those gauges can show zero or host-side readings during a VM run. Use Activity Monitor inside the VM to inspect the guest process.
+
+## Dealing with Security & Privacy (TCC) permissions
+
+If your app requires Full Disk Access or other permissions that are tied to your app's identifier, they may not get them when launched remotely from Xcode on the host. To check, try launching the same app directly in Finder in the VM. If it gets the permissions in that case, it means that you need to give the permission to `/Applications/VirtualBuddyGuest.app` instead, which is the launcher for your to-be-debugged app.
