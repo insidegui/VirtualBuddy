@@ -84,7 +84,7 @@ An alternative is worth testing. With VirtualBuddyGuest running at login, [Servi
 
 ### 2. Give a run exclusive use of a disposable VM
 
-The [VM reservation plan](VMReservations.md) proposes three ways to select a VM using existing command-line access. The runner supplies the candidates on each call.
+[VM reservations](../CommandLine.md#reserve-a-virtual-machine) provide three ways to select a VM using existing command-line access. The runner supplies the candidates on each call.
 
 - Use `vbctl reserve vm-1 vm-2 --json` for stable machines. If these are only SSH aliases, pass their mapped VirtualBuddy UUIDs. Use `vbctl reserve --base "Browser Testing" --json` when any available VM linked to that image will do. Both forms keep the VM and its changes on release.
 - For [DuckDuckGo #8809](https://github.com/duckduckgo/apple-browsers/pull/8809), use `vbctl reserve --base "Browser Testing" --create --json` to get a fresh linked VM with its own UUID and MAC. Discover the endpoint on each boot. After collecting evidence and shutting down, `vbctl release` moves that VM to the Trash. Use `--keep` to investigate a failure.

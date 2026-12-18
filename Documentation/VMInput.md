@@ -58,6 +58,8 @@ In unlocked **Settings → Security**, click **Manage Agents…** to review or r
 
 **Allow any agent** lets any process running under your account use MCP. Turn it off to use the saved approvals again. Virtual machine permissions, project access, temporary pauses and managed restrictions still apply in both modes.
 
+A [`vbctl` reservation](CommandLine.md#reserve-a-virtual-machine) temporarily hides the VM from all MCP clients, including clients pinned to its UUID. The owner still needs View or Control for screen and input commands. **Take Over** ends the reservation and keeps the VM. **Pause Automation** blocks screen and input access without changing ownership.
+
 ## Connect an MCP client
 
 Click **Copy MCP Configuration** in Security settings and add the server to your client's configuration. The copied command uses the installed app's actual location. For an app in Applications, the configuration looks like this.

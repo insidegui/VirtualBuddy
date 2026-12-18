@@ -1,4 +1,5 @@
 import Foundation
+import VirtualCore
 import VirtualWormhole
 
 /// What `vbctl` and the app say to each other over the control socket.
@@ -6,8 +7,8 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    // An older app must never silently ignore a request for clipboard isolation.
-    static let version = 7
+    // Older apps must never silently ignore ownership.
+    static let version = 8
 
     /// Includes Vision's first recognition pass after launching the app.
     static let shutdownTimeout = 120
@@ -37,6 +38,7 @@ enum ControlProtocol {
 struct ControlRequest: Codable, Sendable {
     var version = ControlProtocol.version
     var command: ControlCommand
+    var reservationID: UUID?
     /// How long the app waits for what the command is waiting for, in seconds. Without one it waits until the tool goes away.
     var timeout: Double?
 }
@@ -85,6 +87,25 @@ enum ControlCommand: Codable, Sendable {
     case baseCreate(vm: String, name: String?)
     case create(name: String, base: String, start: Bool)
     case reset(vm: String)
+
+    case reserve(candidates: [String], base: String?, create: Bool, ttl: Int, requestID: UUID)
+    case renew
+    case release(keep: Bool, trash: UUID?)
+
+    var target: String? {
+        switch self {
+        case .status(let vm): vm
+        case .open(let vm), .start(let vm, _), .stop(let vm, _, _, _), .pause(let vm), .resume(let vm), .save(let vm),
+             .guestStatus(let vm, _), .guestInfo(let vm), .guestAppearance(let vm, _),
+             .tunnelList(let vm), .tunnelAdd(let vm, _, _, _), .tunnelSetEnabled(let vm, _, _),
+             .tunnelRemove(let vm, _), .tunnelDecline(let vm, _), .display(let vm, _),
+             .input(let vm, _, _, _), .capture(let vm, _), .screenshot(let vm, _), .waitForScreen(let vm, _, _),
+             .shareList(let vm), .shareAdd(let vm, _, _), .shareRemove(let vm, _), .networkStatus(let vm),
+             .networkSnapshot(let vm, _), .networkReconnect(let vm), .networkBridge(let vm, _),
+             .usbList(let vm), .usbSetAttached(let vm, _, _), .baseCreate(let vm, _), .reset(let vm): vm
+        case .list, .library, .baseList, .create, .reserve, .renew, .release: nil
+        }
+    }
 }
 
 struct ControlStartOptions: Codable, Sendable {
@@ -139,6 +160,8 @@ struct ControlError: LocalizedError, Codable, Sendable, Equatable {
         case timedOut
         case reviewRequired
         case restrictedByOrganization
+        case busy
+        case reservationLost
     }
 
     var code: Code
@@ -160,6 +183,8 @@ struct ControlError: LocalizedError, Codable, Sendable, Equatable {
         case .guestUnavailable, .unsupported: 6
         case .timedOut: 7
         case .reviewRequired, .restrictedByOrganization: 8
+        case .busy: 9
+        case .reservationLost: 10
         }
     }
 }
@@ -167,6 +192,7 @@ struct ControlError: LocalizedError, Codable, Sendable, Equatable {
 enum ControlPayload: Codable, Sendable {
     case screen(ControlScreen)
     case message(String)
+    case reservation(VMReservation)
     case machines([ControlMachine])
     case machine(ControlMachineDetail)
     case app(ControlAppStatus)
@@ -210,6 +236,9 @@ struct ControlMachine: Codable, Sendable {
     var osVersion: String?
     /// The base image that the virtual machine was created from, for the ones that were.
     var baseImage: String?
+    var baseUUID: UUID?
+    var reserved = false
+    var reservationExpiresAt: Date?
     var clipboardSharingEnabled: Bool
 }
 

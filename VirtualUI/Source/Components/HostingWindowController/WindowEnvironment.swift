@@ -213,7 +213,8 @@ extension EnvironmentValues {
             /// Setting styleMask without this dispatch results in a crash when
             /// built with the macOS 15 SDK and running under macOS 15.
             /// The crash is a precondition failure: `setting value during update: 360192`.
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak cocoaWindow] in
+                guard let cocoaWindow, cocoaWindow.windowController != nil else { return }
                 var effectiveNewValue = newValue
 
                 // Read the current state here because fullscreen may change before this block runs.

@@ -1,14 +1,14 @@
 # Exclusive VM reservations for automation
 
-Implementation plan · [Shared automation architecture](Automation.md) · [DuckDuckGo workflow](DuckDuckGoAutomationResearch.md)
+Implementation notes · [CLI usage](../CommandLine.md#reserve-a-virtual-machine) · [Shared automation architecture](Automation.md) · [DuckDuckGo workflow](DuckDuckGoAutomationResearch.md)
 
-**The caller chooses the candidates. VirtualBuddy atomically reserves one VM for the run.** A job can borrow an existing machine or ask VirtualBuddy to create a disposable one from a base image. Both paths are part of the first release. The proposed commands below are not implemented yet.
+**The caller chooses the candidates. VirtualBuddy atomically reserves one VM for the run.** A job can borrow an existing machine or ask VirtualBuddy to create a disposable one from a base image.
 
 Use existing command-line access. There is no pool to register in Settings, separate permission to grant, or configuration profile to maintain. A reservation coordinates access across commands, reboots and resets. It grants no additional authority.
 
 ## Choose a VM
 
-| Proposed command | Selection | Default on release |
+| Command | Selection | Default on release |
 | --- | --- | --- |
 | `vbctl reserve vm-1 vm-2 --json` | First available VM in the caller’s order. One argument requests that specific VM. | Keep the VM and its changes. |
 | `vbctl reserve --base "Browser Testing" --json` | Any available existing VM linked to that base. | Keep the VM and its changes. |
@@ -78,6 +78,10 @@ Implement `--create` as **one host operation**. Running `vbctl create` and then 
 
 ## Where to enforce exclusivity
 
+[`VMReservationCoordinator`](../../VirtualCore/Source/Virtualization/VMReservationCoordinator.swift) handles selection, refresh, takeover, and cleanup. [`VMReservationStore`](../../VirtualCore/Source/Virtualization/VMReservationStore.swift) keeps the per-library journal under Application Support. An advisory lock serializes journal updates. Per-bundle shared locks permit concurrent operations, and handoff requires exclusive access. The controller holds a separate lock on the metadata directory while executing so other builds can detect a live guest. Use the request’s task-local operation token only inside the admitted work. Reset drains the previous generation first.
+
+[`ReservationCommands`](../../VirtualBuddy/CommandLine/vbctl/ReservationCommands.swift) defines the CLI. [`VMInteractionService+Reservations`](../../VirtualBuddy/Automation/Control/VMInteractionService+Reservations.swift) resolves the exact owner target and handles candidate selection for the app.
+
 Follow [the automation architecture](Automation.md). Keep the implementation shared, with a thin CLI adapter and independent MCP policy.
 
 | Layer | Responsibility |
@@ -113,9 +117,17 @@ Replace the [alias lock](https://github.com/duckduckgo/apple-browsers/blob/e75b1
 
 Acquire once around [both revisions](https://github.com/duckduckgo/apple-browsers/blob/e75b1da358ddbde2a3e073adac4b367a18e6d07d/.agents/skills/verify-macos-browser/scripts/base.py#L219-L225). Export evidence before each reset or disposal. A reset preserves machine identity and settings. It cannot undo writes to a shared folder or external service. Keep the build lock and coordinate the migration with [other consumers](https://github.com/duckduckgo/apple-browsers/pull/8805#discussion_r4775937473). VirtualBuddy cannot stop an independent SSH client from using a known address.
 
-## Delivery and verification
+## Verification
 
-1. **Selection and ownership.** Implement the coordinator, CLI and shared checks together. Race three callers for two candidates, including overlapping lists and base selectors. Verify two distinct winners, one busy result, no implicit reset and no new permissions. Test stale IDs, aliases, revoked access, competing MCP and debug requests, and a controller created during reset.
-2. **On-demand provisioning and release.** Include `--create` in the same release. Extend [base image tests](../../VirtualCoreTests/BaseImageTests.swift) for two concurrent creations, distinct VM and hardware identities, a destination collision, interrupted publication, lost replies, automatic Trash, explicit removal, `--keep` and a swapped bundle. Prove the base and any pre-existing siblings are untouched.
+The [library tests](../../VirtualCoreTests/BaseImageLibraryTests.swift) exercise competing library instances, renewal with a simulated clock, saved sessions, cancellation during takeover, concurrent creation, publication retries, reset and replacement bundles. [Handler tests](../../VirtualBuddyTests/MCPAutomationTests.swift) cover the owner’s exact UUID, aliases, busy callers, reply delivery, permission checks and pinned and unpinned discovery. Keep the tests below in the release checklist.
+
+The macOS 27.3 pilot used a base created from a stopped macOS guest. Three concurrent requests for two linked VMs produced two different winners and one `busy` response. A guest marker written under `/Users/Shared` disappeared after an explicit reset under the same reservation. A stopped disposable went to the Trash on expiry. A running guest survived expiry, remained in the library after shutdown and could be borrowed again. The host denied the SSH probe, so only DHCP discovery was verified. The power dialog appeared but `stop --yes` timed out with and without a reservation. The pilot verified the button location on the guest screen and used explicit input to shut down.
+
+When testing disposal, check the host process after receiving the reply. ReplayKit retained the last captured AppKit window in the pilot. A closed window must detach its content and release the hosting controllers, VM session and VM controller. Verify these with debug assertions enabled.
+
+### Release checklist
+
+1. **Selection and ownership.** Race three callers for two candidates, including overlapping lists and base selectors. Verify two distinct winners, one busy result, no implicit reset and no new permissions. Test stale IDs, aliases, revoked access, competing MCP and debug requests, and a controller created during reset.
+2. **On-demand provisioning and release.** Check [provisioning](../../VirtualCoreTests/BaseImageTests.swift) and reservation behavior for two concurrent creations, distinct VM and hardware identities, a destination collision, interrupted publication, lost replies, automatic Trash, explicit removal, `--keep` and a swapped bundle. Prove the base and any pre-existing siblings are untouched.
 3. **Failure and integration tests.** Exercise [CLI parsing](../../VirtualBuddyTests/ControlProtocolTests.swift), [socket cancellation](../../VirtualBuddyTests/ControlServerTests.swift), [network retries](../../VirtualBuddyTests/GuestNetworkTests.swift), [both handlers](../../VirtualBuddyTests/MCPAutomationTests.swift) and [pinned and unpinned MCP](../../VirtualBuddyTests/MCPStdioTests.swift). Use a fake clock for renewal, expiry and restart. Verify that no old input, capture, cleanup or stale release can affect a new owner.
 4. **Live pilot.** Borrow two test VMs and verify both keep their data on release. Then provision a third from their base on demand, write a guest marker, reset under the same claim and verify the marker disappears. Release it and confirm only the disposable bundle went to the Trash. Repeat with `--keep`, a blocked shutdown and a terminated runner. Measure time to SSH and cleanup against the existing workflow.

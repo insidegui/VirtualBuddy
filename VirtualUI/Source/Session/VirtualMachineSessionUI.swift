@@ -307,6 +307,7 @@ public struct VirtualMachineWindowCommands: View {
 }
 
 public struct VirtualMachineGuestCommands: View {
+    @EnvironmentObject private var library: VMLibraryController
     @EnvironmentObject private var manager: VirtualMachineSessionUIManager
 
     @State private var focusedSessionReference: WeakReference<VirtualMachineSessionUI>?
@@ -317,8 +318,12 @@ public struct VirtualMachineGuestCommands: View {
     public var body: some View {
         Group {
             if let session = focusedSession {
-                VirtualMachineGuestActions(session: session)
-                    .id(ObjectIdentifier(session.controller))
+                if library.reservations.isReserved(session.virtualMachine) {
+                    TakeOverVMButton(vm: session.virtualMachine)
+                } else {
+                    VirtualMachineGuestActions(session: session)
+                        .id(ObjectIdentifier(session.controller))
+                }
             } else {
                 /// Dummy item for when session is not available.
                 Button {

@@ -2,7 +2,7 @@
 
 The app gives `vbctl` and MCP [one instance of `VMInteractionService`](../../VirtualBuddy/Bootstrap/VirtualBuddyAppDelegate.swift). Implement the VM operation once. Each interface explicitly chooses which operations, arguments and results to expose.
 
-The [VM reservation plan](VMReservations.md#where-to-enforce-exclusivity) describes how to coordinate ownership across commands and boots for both existing VMs and [disposable VMs created on demand](VMReservations.md#create-a-disposable-vm-on-demand). Today’s input, capture and lifecycle locks last for individual operations.
+The [reservation coordinator](../../VirtualCore/Source/Virtualization/VMReservationCoordinator.swift) coordinates ownership across commands and boots. Include new CLI operations in `ControlCommand.target` so admission covers work and reply delivery. MCP excludes reserved VMs even for pinned requests. Keep the shorter input, capture and lifecycle locks inside that scope. See [VM reservations](VMReservations.md#where-to-enforce-exclusivity).
 
 ## Follow an existing operation
 

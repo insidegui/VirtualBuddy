@@ -35,7 +35,7 @@ final class ControlRequestHandler {
             required = .view
         default: return { true }
         }
-        guard let vm = try? automation.virtualMachine(matching: target) else { return { false } }
+        guard let vm = try? interaction.target(target, reservation: request.reservationID) else { return { false } }
         return { [self] in
             guard let current = currentMachine(matching: vm) else { return false }
             return interaction.access(current).allows(required)
@@ -49,7 +49,9 @@ final class ControlRequestHandler {
     private func context(for vm: VBVirtualMachine) -> VMOperationContext {
         // ControlServer enforces the global switch and monitors any required VM grant.
         // A wait must stay bound to its original target even if "booted" changes.
-        VMOperationContext(vm: vm, source: .commandLine) { self.currentMachine(matching: vm) != nil }
+        VMOperationContext(vm: vm, source: .commandLine) {
+            self.currentMachine(matching: vm) != nil && (try? self.library.reservations.requireAccess(to: vm)) != nil
+        }
     }
 
     private func screenPayload(_ result: VMInteractionService.ScreenResult, for vm: VBVirtualMachine) throws -> ControlPayload {
@@ -62,17 +64,55 @@ final class ControlRequestHandler {
                                      readiness: display.readiness, readinessSource: display.source, png: result.data, media: result.media))
     }
 
-    func handle(_ request: ControlRequest, report: @escaping Report) async throws -> ControlPayload {
+    @discardableResult
+    func handle(_ request: ControlRequest, reply: @escaping ControlServer.SendReply = { _ in },
+                report: @escaping Report) async throws -> ControlPayload {
+        // Keep ownership through the last byte of a media reply.
+        @MainActor func deliver(_ payload: ControlPayload) async throws -> ControlPayload {
+            try Task.checkCancellation()
+            try await reply(payload)
+            return payload
+        }
+
         do {
-            return try await perform(request, report: report)
+            let reservations = interaction.reservations
+            if let reference = request.command.target {
+                let vm = try interaction.target(reference, reservation: request.reservationID)
+                if case .status = request.command, request.reservationID == nil, reservations.isReserved(vm) {
+                    return try await deliver(.machine(ControlMachineDetail(machine: summary(for: vm), tunnelCount: 0, pendingTunnelCount: 0)))
+                }
+                let reset = if case .reset = request.command { true } else { false }
+                return try await reservations.withOperation(on: vm, reservation: request.reservationID, reset: reset) { [self] in
+                    try await deliver(perform(request, target: vm, report: report))
+                }
+            }
+            return try await deliver(perform(request, target: nil, report: report))
         } catch let failure as VMLifecycleFailure {
+            if let error = failure.underlying as? VMReservationError { throw ControlError(error) }
             throw failure.underlying
+        } catch let error as VMReservationError {
+            throw ControlError(error)
+        } catch let error as BaseImageError {
+            throw ControlError(error)
         }
     }
 
-    private func perform(_ request: ControlRequest, report: @escaping Report) async throws -> ControlPayload {
+    private func perform(_ request: ControlRequest, target: VBVirtualMachine?, report: @escaping Report) async throws -> ControlPayload {
+        func machine(_ reference: String) throws -> VBVirtualMachine {
+            guard let target, reference == request.command.target else { throw VMReservationError.lost }
+            return target
+        }
         let timeout = request.timeout
         switch request.command {
+        case .reserve(let references, let base, let create, let ttl, let requestID):
+            return .reservation(try await interaction.reserve(references, base: base, create: create, ttl: ttl, requestID: requestID))
+        case .renew:
+            guard let id = request.reservationID else { throw VMReservationError.lost }
+            return .reservation(try interaction.reservations.renew(id))
+        case .release(let keep, let trash):
+            guard let id = request.reservationID else { throw VMReservationError.lost }
+            try await interaction.reservations.release(id, keep: keep, trash: trash)
+            return .message("Released the reservation.")
         case .list(let runningOnly):
             let machines = library.virtualMachines
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -187,6 +227,7 @@ final class ControlRequestHandler {
         case .baseCreate(let vm, let name):
             return .baseImage(try await createBaseImage(from: try machine(vm), named: name, report: report))
         case .create(let name, let base, let start):
+            guard request.reservationID == nil else { throw VMReservationError.lost }
             return try await createMachine(named: name, from: base, start: start, timeout: timeout, report: report)
         case .reset(let vm):
             return try await reset(try machine(vm))
@@ -194,10 +235,6 @@ final class ControlRequestHandler {
     }
 
     // MARK: - Lookup
-
-    private func machine(_ reference: String) throws -> VBVirtualMachine {
-        try automation.virtualMachine(matching: reference)
-    }
 
     /// The controller of a virtual machine that's running or paused, which is when its live settings can be changed.
     private func liveController(for vm: VBVirtualMachine) throws -> VMController {
@@ -232,16 +269,20 @@ final class ControlRequestHandler {
     }
 
     private func summary(for vm: VBVirtualMachine, status: VMAutomationService.Status) -> ControlMachine {
-        ControlMachine(
+        let visible = status.reservationExpiry == nil || (try? library.reservations.requireAccess(to: vm)) != nil
+        return ControlMachine(
             name: vm.name,
             uuid: vm.uuid,
             path: vm.bundleURL.path,
             system: vm.configuration.systemType.rawValue,
             state: status.state,
-            detail: status.detail,
-            guest: status.guest?.controlName,
-            osVersion: status.cachedSystem?.osVersion,
+            detail: visible ? status.detail : nil,
+            guest: visible ? status.guest?.controlName : nil,
+            osVersion: visible ? status.cachedSystem?.osVersion : nil,
             baseImage: baseImageName(of: vm),
+            baseUUID: status.baseUUID,
+            reserved: status.reservationExpiry != nil,
+            reservationExpiresAt: status.reservationExpiry,
             clipboardSharingEnabled: status.clipboardSharingEnabled
         )
     }

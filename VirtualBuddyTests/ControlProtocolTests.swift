@@ -148,6 +148,8 @@ struct ControlProtocolTests {
         #expect(codes[6] == [.guestUnavailable, .unsupported])
         #expect(codes[7] == [.timedOut])
         #expect(codes[8] == [.reviewRequired, .restrictedByOrganization])
+        #expect(codes[9] == [.busy])
+        #expect(codes[10] == [.reservationLost])
         // 0 is success, 2 is taken by shells and 64 by the argument parser.
         #expect(Set(codes.keys).isDisjoint(with: [0, 2, 64]))
     }
@@ -364,6 +366,30 @@ struct ControlProtocolTests {
         var linked = machine
         linked.baseImage = "Sequoia Clean"
         #expect(detailOf(linked).contains("Base image: Sequoia Clean"))
+    }
+
+    @Test func reservationsValidateSelectionAndUseExplicitOwnerFirst() throws {
+        for invalid in [[], ["--base", "Test", "vm"], ["vm", "--create"], ["vm", "--ttl", "0"]] {
+            #expect(throws: (any Error).self) { try VBCtl.Reserve.parse(invalid) }
+        }
+        let borrow = try VBCtl.Reserve.parse(["A", "B", "--json"])
+        #expect(borrow.candidates == ["A", "B"])
+        #expect(borrow.ttl == 3600)
+        let fresh = try VBCtl.Reserve.parse(["--base", "Clean", "--create", "--ttl", "12"])
+        #expect(fresh.base == "Clean" && fresh.create && fresh.ttl == 12)
+        let id = UUID()
+        let env = ["VBCTL_RESERVATION": id.uuidString]
+        #expect(try fresh.options.reservationID(environment: env) == id)
+        let explicit = UUID()
+        let renew = try VBCtl.Renew.parse(["--reservation", explicit.uuidString])
+        #expect(try renew.options.reservationID(environment: env) == explicit)
+        #expect(throws: ControlError.self) { try fresh.options.reservationID(environment: ["VBCTL_RESERVATION": "bad"]) }
+        #expect(throws: (any Error).self) { try VBCtl.Release.parse(["--trash", "A"]) }
+        #expect(throws: (any Error).self) { try VBCtl.Release.parse(["--keep", "--trash", id.uuidString]) }
+        let request = ControlRequest(command: .release(keep: false, trash: explicit), reservationID: id)
+        let decoded = try JSONDecoder().decode(ControlRequest.self, from: JSONEncoder().encode(request))
+        #expect(decoded.reservationID == id)
+        guard case .release(false, explicit) = decoded.command else { Issue.record("Expected release" as Comment); return }
     }
 
     @Test func outputKeepsColumnsAlignedWithoutTrailingSpaces() {

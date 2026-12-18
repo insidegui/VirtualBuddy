@@ -152,7 +152,6 @@ private final class OpenCocoaWindowManager {
     }
     
     private func openWindow(for controller: NSWindowController, token: OpenCocoaWindowAction.Token) {
-        controller.window?.isReleasedWhenClosed = true
         controller.showWindow(nil)
         
         setupObservations(for: controller, token: token)
@@ -173,9 +172,11 @@ private final class OpenCocoaWindowManager {
     }
     
     private func handleWindowWillClose(_ window: NSWindow, token: OpenCocoaWindowAction.Token) {
-        token.isOpen = false
-        
+        // The notification subscription retains its token and the observed
+        // window. End it even if the caller keeps the token for later use.
+        token.invalidate()
         windowControllers[token] = nil
+        token.isOpen = false
     }
     
 }
