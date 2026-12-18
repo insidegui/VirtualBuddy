@@ -486,6 +486,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
         self.machine = model
 
         writeRestorationData()
+        library.didCreateVirtualMachine(model)
     }
 
     private func updateModelInstallerURL(with newURL: URL) throws {

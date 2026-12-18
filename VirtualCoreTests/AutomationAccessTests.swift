@@ -82,6 +82,139 @@ struct AutomationAccessTests {
         return vm
     }
 
+    private func withLibrary(session: SecuritySettingsSession, _ body: (VMLibraryController, VBVirtualMachine) async throws -> Void) async throws {
+        let suite = "AutomationAccessTests.\(UUID().uuidString)"
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+        let existing = try makeVM()
+        let settings = VBSettingsContainer(with: try #require(UserDefaults(suiteName: suite)))
+        settings.settings.libraryURL = root
+        let library = VMLibraryController(settingsContainer: settings, security: session)
+        try await body(library, existing)
+    }
+
+    @Test func batchCommitsOnceAndPreservesIndependentPermissions() async throws {
+        var writes = 0
+        var failWrite = false
+        var controlled = storage
+        controlled.saveAutomationGrants = { data in
+            writes += 1
+            if failWrite { throw Failure("Write failed") }
+            try self.storage.saveAutomationGrants(data)
+        }
+        let session = SecuritySettingsSession(storage: controlled) { _ in }
+        try await withLibrary(session: session) { library, original in
+            let second = try VBVirtualMachine(creatingLinuxMachineAt: root.appending(path: "Linux.vbvm"))
+            library.reload()
+            let first = try AutomationIdentity(original)
+            let other = try AutomationIdentity(second)
+            try await session.unlock()
+            try session.setMCPAccessEnabled(true)
+            try session.setAllowsAnyMCPAgent(true)
+            try await session.setDebugSetupEnabled(true)
+            try session.changeDefaultAutomationAccess(.view, replacing: .off, review: .confirmed)
+            try session.setAccess(.view, for: first)
+            session.pauseAutomation(for: first)
+            var notifications = 0
+            let observer = session.observeChanges { notifications += 1 }
+            defer { withExtendedLifetime(observer) {} }
+            let batch = session.automationBatch(in: library)
+            #expect(batch.skippedCount == 0)
+            #expect(batch.increasesAccess(to: .view))
+            #expect(!batch.increasesAccess(to: .view, for: first))
+            #expect(throws: Failure.self) { try session.changeAutomationAccess(.control, for: batch, in: library) }
+            writes = 0
+            try session.changeAutomationAccess(.control, for: batch, in: library, review: .dontShowAgain)
+            #expect(writes == 1 && notifications == 1)
+            #expect(session.permission(for: first) == .control && session.effectiveAccess(for: first) == .off)
+            #expect(session.effectiveAccess(for: other) == .control)
+            let all = session.automationBatch(in: library)
+            failWrite = true
+            #expect(throws: Failure.self) { try session.changeAutomationAccess(.off, for: all, in: library) }
+            #expect(session.isAutomationPaused(for: first))
+            #expect(session.automationBatch(in: library) == all && notifications == 1)
+            failWrite = false
+            try session.setMCPAccessEnabled(false)
+            try session.changeAutomationAccess(.view, for: all, in: library)
+            #expect(session.permission(for: first) == .view && session.permission(for: other) == .view)
+            let viewed = session.automationBatch(in: library)
+            #expect(throws: Failure.self) { try session.changeAutomationAccess(.control, for: viewed, in: library) }
+            try session.changeAutomationAccess(.off, for: viewed, in: library)
+            #expect(!session.isAutomationPaused(for: first))
+            #expect(session.permission(for: first) == .off && session.permission(for: other) == .off)
+            #expect(session.defaultAutomationAccess == .view && session.skipsAutomationConfirmation)
+            #expect(session.allowsAnyMCPAgent && session.allowsDebugSetup)
+        }
+    }
+
+    @Test func batchRechecksPermissionsAndMembershipAndSkipsConflicts() async throws {
+        let session = SecuritySettingsSession(storage: storage) { _ in }
+        try await withLibrary(session: session) { library, original in
+            let batch = session.automationBatch(in: library)
+            #expect(throws: Failure.self) { try session.changeAutomationAccess(.control, for: batch, in: library, review: .confirmed) }
+            try await session.unlock()
+            try session.setCommandLineAccessEnabled(true)
+            try session.setAccess(.view, for: AutomationIdentity(original))
+            #expect(throws: Failure.self) { try session.changeAutomationAccess(.control, for: batch, in: library, review: .confirmed) }
+            let updated = session.automationBatch(in: library)
+            let other = try VBVirtualMachine(creatingLinuxMachineAt: root.appending(path: "Linux.vbvm"))
+            try FileManager.default.copyItem(at: original.bundleURL, to: root.appending(path: "Copy.vbvm"))
+            library.reload()
+            #expect(throws: Failure.self) { try session.changeAutomationAccess(.control, for: updated, in: library, review: .confirmed) }
+            #expect(session.permission(for: other) == .off)
+            let conflicted = session.automationBatch(in: library)
+            #expect(conflicted.skippedCount == 2)
+            try session.changeAutomationAccess(.control, for: conflicted, in: library, review: .confirmed)
+            #expect(session.permission(for: other) == .control)
+            #expect(session.permission(for: original) == .view)
+        }
+    }
+
+    @Test func defaultsApplyAtCreationOnlyAndSurviveRelaunch() async throws {
+        let owner = SecuritySettingsSession(storage: storage) { _ in }
+        #expect(owner.defaultAutomationAccess == .off)
+        #expect(throws: Failure.self) { try owner.changeDefaultAutomationAccess(.control, replacing: .off, review: .confirmed) }
+        try await owner.unlock()
+        #expect(throws: Failure.self) { try owner.changeDefaultAutomationAccess(.control, replacing: .off, review: .confirmed) }
+        try owner.setCommandLineAccessEnabled(true)
+        #expect(throws: Failure.self) { try owner.changeDefaultAutomationAccess(.control, replacing: .off) }
+        try owner.changeDefaultAutomationAccess(.control, replacing: .off, review: .dontShowAgain)
+        #expect(owner.hasGrants)
+        let session = SecuritySettingsSession(storage: storage) { _ in }
+        #expect(session.defaultAutomationAccess == .control && !session.isUnlocked)
+        try await withLibrary(session: session) { library, original in
+            #expect(session.permission(for: original) == .off)
+            let linux = try VBVirtualMachine(creatingLinuxMachineAt: root.appending(path: "Linux.vbvm"))
+            library.didCreateVirtualMachine(linux)
+            #expect(session.permission(for: linux) == .control)
+            let copy = try await library.duplicate(original)
+            #expect(session.permission(for: copy) == .control)
+            try await session.unlock()
+            try session.changeDefaultAutomationAccess(.view, replacing: .control)
+            #expect(session.permission(for: copy) == .control)
+            #expect(throws: Failure.self) { try session.changeDefaultAutomationAccess(.control, replacing: .off) }
+            try session.setAccess(.off, for: AutomationIdentity(copy))
+            let fresh = try VBVirtualMachine(bundleURL: root.appending(path: "Fresh.vbvm"), isNewInstall: true)
+            try fresh.saveMetadata()
+            library.didCreateVirtualMachine(fresh)
+            #expect(session.permission(for: fresh) == .view)
+            try session.setCommandLineAccessEnabled(false)
+            let disabled = try VBVirtualMachine(creatingLinuxMachineAt: root.appending(path: "Disabled.vbvm"))
+            library.didCreateVirtualMachine(disabled)
+            try session.setCommandLineAccessEnabled(true)
+            library.reload()
+            session.reload()
+            #expect(session.permission(for: disabled) == .off)
+            #expect(session.permission(for: copy) == .off)
+            #expect(session.permission(for: original) == .off)
+            try session.forgetAutomationGrants()
+            #expect(session.defaultAutomationAccess == .off && !session.hasGrants)
+            #expect(session.permission(for: fresh) == .off)
+        }
+    }
+
     @Test func grantsRequireUnlockAndPersistUntilRevoked() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let vm = try makeVM()

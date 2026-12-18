@@ -92,6 +92,7 @@ public final class VMLibraryController: ObservableObject {
     private var isLibraryInRemovableVolume = false
 
     let settingsContainer: VBSettingsContainer
+    private let security: SecuritySettingsSession?
 
     private let filePresenter: DirectoryObserver
     private let updateSignal = PassthroughSubject<URL, Never>()
@@ -111,7 +112,12 @@ public final class VMLibraryController: ObservableObject {
 
     public private(set) lazy var templatesController = VMTemplatesController(library: self)
 
-    public init(settingsContainer: VBSettingsContainer = .current) {
+    public convenience init() {
+        self.init(settingsContainer: .current, security: .shared)
+    }
+
+    public init(settingsContainer: VBSettingsContainer, security: SecuritySettingsSession? = nil) {
+        self.security = security
         self.settingsContainer = settingsContainer
         self.settings = settingsContainer.settings
         self.libraryURL = settingsContainer.settings.libraryURL
@@ -280,6 +286,18 @@ public final class VMLibraryController: ObservableObject {
             hasLoadedMachinesOnce = true
 
             migrateBackgroundHashesForLegacyThumbnails()
+        }
+    }
+
+    /// Only for a newly created bundle with its final identifier and location.
+    /// Reloads, imports and opening existing bundles must never reapply the default.
+    public func didCreateVirtualMachine(_ vm: VBVirtualMachine) {
+        reload()
+        do {
+            try security?.applyAutomationDefault(to: vm, in: self)
+        } catch {
+            // The machine is already on disk. A failed grant must leave it usable without automation.
+            logger.error("Couldn’t apply the default automation permission: \(error.localizedDescription)")
         }
     }
 
@@ -552,7 +570,7 @@ public extension VMLibraryController {
             externalMachines.add(copyURL)
         }
 
-        reload()
+        didCreateVirtualMachine(duplicate)
 
         recentlyDuplicatedMachineIdentifier = duplicate.id
 

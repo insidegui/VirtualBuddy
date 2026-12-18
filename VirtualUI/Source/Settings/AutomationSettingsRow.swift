@@ -88,14 +88,42 @@ private struct AutomationPermissions: View {
     @EnvironmentObject private var library: VMLibraryController
     @Environment(\.dismiss) private var dismiss
     @State private var forgetting = false
+    @State private var review: Review?
     private var availability = AutomationAvailability()
+
+    private enum Target {
+        case library(SecuritySettingsSession.AutomationBatch)
+        case newMachines(previous: VMAccess)
+    }
+
+    private struct Review: Identifiable {
+        let id = UUID()
+        let target: Target
+        let access: VMAccess
+        let scope: AutomationApprovalSheet.Scope
+    }
+
+    private var canEdit: Bool { session.isUnlocked && session.canReadGrants }
+    private var enabled: Bool { availability.isEnabled(in: session) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Automation Permissions", bundle: #bundle).font(.title2.bold())
             AutomationPermissionDescription()
-            Text("Permissions last until you revoke them. Other vbctl commands aren’t affected.", bundle: #bundle)
-                .foregroundStyle(.secondary)
+            let batch = session.automationBatch(in: library)
+            HStack {
+                Text("Current Virtual Machines", bundle: #bundle).font(.headline)
+                Spacer()
+                Menu {
+                    batchOption("Off", access: .off, batch: batch)
+                    batchOption("View", access: .view, batch: batch)
+                    batchOption("Control", access: .control, batch: batch)
+                } label: {
+                    Text("Set All to", bundle: #bundle)
+                }
+                .fixedSize()
+                .disabled(!canEdit || batch.skippedCount == library.virtualMachines.count || (!enabled && !batch.changesAccess(to: .off)))
+            }
 
             List(library.virtualMachines) { vm in
                 HStack {
@@ -113,13 +141,34 @@ private struct AutomationPermissions: View {
                     ContentUnavailableView("No Virtual Machines", systemImage: "desktopcomputer")
                 }
             }
-            .frame(height: 275)
+            .frame(height: 250)
+
+            if batch.skippedCount > 0 {
+                SettingsCaption("Set All skips unavailable virtual machines and those with duplicate identifiers.")
+            }
+
+            HStack {
+                Text("Default for new virtual machines", bundle: #bundle)
+                Spacer()
+                Picker(selection: Binding {
+                    session.defaultAutomationAccess
+                } set: { access in
+                    select(access, target: .newMachines(previous: session.defaultAutomationAccess))
+                }) {
+                    AutomationPermissionOptions(current: session.defaultAutomationAccess, enabled: enabled)
+                } label: {
+                    Text("Default for new virtual machines", bundle: #bundle)
+                }
+                .labelsHidden()
+                .frame(width: 105)
+                .disabled(!canEdit || (!enabled && session.defaultAutomationAccess == .off))
+            }
 
             if !session.canReadGrants {
                 SettingsCaption("VirtualBuddy couldn’t read permissions. Automation is blocked.")
             } else if !session.isUnlocked {
                 SettingsCaption("Unlock Security settings to make changes.")
-            } else if !availability.isEnabled(in: session) {
+            } else if !enabled {
                 SettingsCaption("To grant access, turn on MCP or command-line access in Security settings.")
             }
 
@@ -139,6 +188,11 @@ private struct AutomationPermissions: View {
         }
         .padding(20)
         .frame(width: 580)
+        .sheet(item: $review) { item in
+            AutomationApprovalSheet(scope: item.scope, access: item.access) { skip in
+                apply(item.access, target: item.target, review: skip ? .dontShowAgain : .confirmed)
+            }
+        }
         .alert("Revoke All Automation Permissions?", isPresented: $forgetting) {
             Button("Cancel", role: .cancel) { }
             Button("Revoke All", role: .destructive) {
@@ -146,14 +200,57 @@ private struct AutomationPermissions: View {
                 catch { NSAlert(error: error).runModal() }
             }
         } message: {
-            Text("This clears agent approvals, access to Xcode projects, and permissions for all virtual machines.", bundle: #bundle)
+            Text("This clears agent approvals, access to Xcode projects, and all virtual machine permissions. The default for new virtual machines returns to Off.", bundle: #bundle)
+        }
+    }
+
+    private func batchOption(_ title: LocalizedStringKey, access: VMAccess,
+                             batch: SecuritySettingsSession.AutomationBatch) -> some View {
+        Button { select(access, target: .library(batch)) } label: {
+            Text(title, bundle: #bundle)
+        }
+        .disabled(!batch.changesAccess(to: access) || (!enabled && batch.increasesAccess(to: access)))
+    }
+
+    private func select(_ access: VMAccess, target: Target) {
+        guard canEdit else { return }
+        if !session.skipsAutomationConfirmation {
+            switch target {
+            case .library(let batch) where batch.increasesAccess(to: access):
+                let machines = library.virtualMachines.compactMap { vm -> AutomationApprovalSheet.Machine? in
+                    guard let identity = try? AutomationIdentity(vm), batch.increasesAccess(to: access, for: identity) else { return nil }
+                    return .init(id: vm.id, name: vm.name, sharing: .init(vm: vm, library: library))
+                }
+                review = Review(target: target, access: access, scope: .library(machines))
+                return
+            case .newMachines(let previous) where access.isIncrease(from: previous):
+                review = Review(target: target, access: access, scope: .newMachines)
+                return
+            default: break
+            }
+        }
+        apply(access, target: target, review: .notShown)
+    }
+
+    private func apply(_ access: VMAccess, target: Target, review: SecuritySettingsSession.AutomationReview) {
+        do {
+            switch target {
+            case .library(let batch):
+                try session.changeAutomationAccess(access, for: batch, in: library, review: review)
+            case .newMachines(let previous):
+                try session.changeDefaultAutomationAccess(access, replacing: previous, review: review)
+            }
+        } catch {
+            NSAlert(error: error).runModal()
         }
     }
 }
 
 #if DEBUG
 #Preview("Automation Permissions") {
-    AutomationPermissions(session: .preview(commandLineAccess: true, mcpAccess: true))
+    @Previewable @State var session = SecuritySettingsSession.preview(commandLineAccess: true, mcpAccess: true)
+    AutomationPermissions(session: session)
         .environmentObject(VMLibraryController.preview)
+        .task { try? await session.unlock() }
 }
 #endif
