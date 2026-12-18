@@ -20,13 +20,20 @@ enum ScreenTextRecognition {
         }
     }
 
-    private static func recognize(_ image: CGImage, languages: [String], crop: CGRect) throws -> [ScreenText] {
-        try Task.checkCancellation()
+    static func makeRequest(languages: [String]) -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = languages
         request.minimumTextHeight = 0.004
-        request.usesLanguageCorrection = false
+        // At small display sizes Vision can read “Sleep” as “Sieep” with full
+        // confidence. Correct the text before matching exact button labels.
+        request.usesLanguageCorrection = true
+        return request
+    }
+
+    private static func recognize(_ image: CGImage, languages: [String], crop: CGRect) throws -> [ScreenText] {
+        try Task.checkCancellation()
+        let request = makeRequest(languages: languages)
         try VNImageRequestHandler(cgImage: image).perform([request])
         try Task.checkCancellation()
         return (request.results ?? []).compactMap { observation in
