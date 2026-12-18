@@ -9,6 +9,8 @@ struct GuestWireCompatibilityTests {
     private let token = UUID(uuidString: "12345678-1234-1234-1234-123456789ABC")!
 
     @Test func existingMessageIdentifiersAndPayloads() throws {
+        try check(FetchBetaProfile.self, id: "FetchBetaProfile", json: #"{"session":"12345678-1234-1234-1234-123456789ABC","request":{"catalog":{"refresh":true}}}"#)
+        try check(FetchBetaProfileReply.self, id: "FetchBetaProfileReply", json: #"{"data":{"_0":"AQID"}}"#)
         try check(InitializeGuest.self, id: "InitializeGuest", json: #"{"session":"12345678-1234-1234-1234-123456789ABC"}"#)
         try check(InitializeGuestReply.self, id: "InitializeGuestReply", json: #"{"notifications":["com.apple.shieldWindowRaised"]}"#)
         try check(ClipboardUpdate.self, id: "ClipboardUpdate", json: #"{"session":"12345678-1234-1234-1234-123456789ABC","revision":7,"items":[{"type":"public.utf8-plain-text","data":"aGVsbG8="}]}"#)

@@ -2,9 +2,7 @@
 
 This directory includes models and associated logic used by VirtualBuddy to inspect and resolve downloadable restore images for virtual machines.
 
-The catalog itself is a JSON file stored in the VirtualBuddy GitHub repository.
-
-There are two JSON files for the current version of the catalog:
+The VirtualBuddy GitHub repository contains two current restore image catalogs:
 
 - `ipsws_v2.json`: for macOS virtual machines
 - `linux_v2.json`: for Linux virtual machines
@@ -12,6 +10,18 @@ There are two JSON files for the current version of the catalog:
 In order to avoid hitting GitHub too frequently and provide server-side logic, I run a small function on Cloudflare that the app talks to via HTTP.
 
 The server fetches the appropriate JSON file from the repository based on the request path, performs any compatibility conversions depending on the client version, then returns the catalog in the response, caching it on the CDN for a short period.
+
+## macOS Beta Profiles
+
+The [beta profile catalog](../../../data/beta_profiles_v1.json) has its own schema and authenticated API route, `GET /v2/beta-profiles`. Changes to restore images leave this file untouched. The host downloads immutable signed files from [BetaProfiles](../../../data/BetaProfiles) on demand.
+
+`vctool catalog betaprofile add` covers every build of the target major by default. Use `--min-guest` to include an earlier release for upgrades or `--max-guest-exclusive` to narrow coverage. For an exception, add a separate rule with a unique ID and one or more `--build` options. All other builds keep using the general rule.
+
+Run `vctool catalog betaprofile verify -o data/beta_profiles_v1.json` to verify the index and all referenced profiles with public certificates. The [publishing guide](../../../Documentation/BetaEnrollmentPlan.md#2-generate-sign-and-register-with-vctool) includes a complete `add` example. The other publishing commands use the same `--identity`, `--expires-at`, and `-o` options. Use `renew` before expiration or `remove --id <rule>` to withdraw an entry. Keep old files for cached revisions.
+
+The host, guest, and publisher require a trusted Developer ID Application certificate for Team ID `8C7439RJLG`. The SHA-256 fingerprint passed to `--identity` selects a local Keychain identity. For [certificate renewal](../../../Documentation/BetaEnrollmentPlan.md#replacement-and-signer-changes), use the new fingerprint and re-sign the catalog and active profiles before the previous certificate expires.
+
+For local testing, set the host Debug scheme’s `VB_BETA_PROFILE_CATALOG` environment variable to the absolute path of a signed index. The host reads profiles from the adjacent `BetaProfiles` directory. This replaces network access for this feature only. The host and guest still verify signatures and eligibility. Clear the variable to resume using the API.
 
 ## Adding New Versions of macOS
 

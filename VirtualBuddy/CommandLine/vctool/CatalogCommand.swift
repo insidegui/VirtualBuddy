@@ -7,6 +7,7 @@ struct CatalogCommand: AsyncParsableCommand {
         commandName: "catalog",
         abstract: "Manipulates the VirtualBuddy software catalog",
         subcommands: [
+            BetaProfileCommand.self,
             ImageCommand.self,
             GroupCommand.self,
             MigrateCommand.self,

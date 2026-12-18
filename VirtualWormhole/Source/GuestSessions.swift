@@ -9,6 +9,9 @@ public final class HostGuestSession {
     private var task: Task<Void, Never>?
     public var isConnected: Bool { engine.isConnected }
     public var appearance: GuestAppearanceState { engine.appearance.state }
+    public func configureBetaProfiles(_ provider: @escaping BetaProfileProvider) {
+        engine.betaEnrollment.provider = provider
+    }
     public var automaticallySyncAppearance: Bool {
         get { engine.appearance.automaticallySync }
         set { engine.appearance.automaticallySync = newValue }
@@ -58,6 +61,10 @@ public final class GuestHostSession {
     public func stop() async { await engine.stop(); task = nil }
     deinit { task?.cancel() }
     public var tunnels: TunnelState { engine.tunnels.state }
+    public var betaProfileSession: UUID? { engine.betaEnrollment.availableSession }
+    public func fetchBetaProfile(_ request: BetaProfileRequest, session: UUID) async throws -> Data {
+        try await engine.betaEnrollment.fetch(request, session: session)
+    }
     public func requestTunnel(_ rule: ServiceTunnel) async throws { try await engine.tunnels.propose(rule) }
     public func sendDesktopPicture() async throws { try await engine.sendDesktopPicture() }
     public func importDomain(with id: String) async throws { try await engine.importDomain(id) }
@@ -93,6 +100,7 @@ final class GuestSessionEngine {
     let tunnels: TunnelGuestService
     let debugging: DebugGuestService
     let appearance: AppearanceGuestService
+    let betaEnrollment: BetaEnrollmentGuestService
     private var runTask: Task<Void, Never>?
 
     var isConnected: Bool { context.isConnected }
@@ -120,9 +128,10 @@ final class GuestSessionEngine {
         appearance = AppearanceGuestService(context: context, read: providers.appearance, apply: providers.setAppearance, observe: providers.appearanceChanges)
         tunnels = TunnelGuestService(context: context)
         debugging = DebugGuestService(context: context)
+        betaEnrollment = BetaEnrollmentGuestService(context: context)
         services = [
             ClipboardGuestService(context: context, clipboard: providers.clipboard, hostClipboard: hostClipboard),
-            notifications, pictures, defaults, systemInformation, appearance, debugging, tunnels
+            notifications, pictures, defaults, systemInformation, appearance, debugging, tunnels, betaEnrollment
         ]
     }
 
@@ -203,7 +212,9 @@ final class GuestSessionEngine {
         context.session = token
         lifecycle.schedule { [self] in
             let names = services.reduce(into: Set<String>()) { $0.formUnion($1.requestedNotifications) }
-            try await request.reply(.init(notifications: names, capabilities: [TunnelGuestService.capability, SystemInformationGuestService.capability, AppearanceGuestService.capability]))
+            var capabilities: Set<String> = [TunnelGuestService.capability, SystemInformationGuestService.capability, AppearanceGuestService.capability]
+            if betaEnrollment.provider != nil { capabilities.insert(BetaEnrollmentGuestService.capability) }
+            try await request.reply(.init(notifications: names, capabilities: capabilities))
             try context.requireSession(token)
             activate(notifications: names)
         }

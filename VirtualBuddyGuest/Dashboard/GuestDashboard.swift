@@ -22,6 +22,14 @@ struct GuestDashboard: View {
 
                 serviceTunnelsRow
 
+                Button {
+                    actions.showWindow(.betaUpdates)
+                } label: {
+                    GuestDashboardRowLabel(title: "macOS Beta Updates…", subtitle: Text("Check for beta profiles"), systemImage: "gear.badge") {
+                        Image(systemName: "chevron.forward")
+                    }
+                }
+
                 #if ENABLE_USERDEFAULTS_SYNC
                 defaultsImportRow
                 #endif

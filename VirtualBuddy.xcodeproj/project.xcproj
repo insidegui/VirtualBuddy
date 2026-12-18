@@ -742,7 +742,22 @@
         "DYLIB_COMPATIBILITY_VERSION": "1",
         "DYLIB_INSTALL_NAME_BASE": "@rpath",
         "ENABLE_MODULE_VERIFIER": "NO",
-        "EXCLUDED_SOURCE_FILE_NAMES[config=*Release*]": [
+        "EXCLUDED_SOURCE_FILE_NAMES[config=Beta_Release]": [
+          "$(inherited)",
+          "**/$(DEVELOPMENT_ASSET_PATHS)/*",
+          "**/$(DEVELOPMENT_ASSET_PATHS)/**/*",
+        ],
+        "EXCLUDED_SOURCE_FILE_NAMES[config=Dev_Release]": [
+          "$(inherited)",
+          "**/$(DEVELOPMENT_ASSET_PATHS)/*",
+          "**/$(DEVELOPMENT_ASSET_PATHS)/**/*",
+        ],
+        "EXCLUDED_SOURCE_FILE_NAMES[config=Release]": [
+          "$(inherited)",
+          "**/$(DEVELOPMENT_ASSET_PATHS)/*",
+          "**/$(DEVELOPMENT_ASSET_PATHS)/**/*",
+        ],
+        "EXCLUDED_SOURCE_FILE_NAMES[config=Release_Managed]": [
           "$(inherited)",
           "**/$(DEVELOPMENT_ASSET_PATHS)/*",
           "**/$(DEVELOPMENT_ASSET_PATHS)/**/*",
