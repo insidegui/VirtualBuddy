@@ -118,7 +118,7 @@ final class ControlRequestHandler {
             return .guest(guestStatus(for: vm))
         case .guestInfo(let vm):
             let vm = try machine(vm)
-            guard let info = guestInfo(for: vm) else {
+            guard let info = guestInfo(from: automation.status(of: vm, interface: .commandLine)) else {
                 throw ControlError(.guestUnavailable, "\(vm.name.wrappedInSmartQuotes) hasn't reported anything about its system. That takes the VirtualBuddyGuest app running in the virtual machine.")
             }
             return .guestInfo(info)
@@ -228,8 +228,11 @@ final class ControlRequestHandler {
     // MARK: - Status
 
     private func summary(for vm: VBVirtualMachine) -> ControlMachine {
-        let status = automation.status(of: vm, interface: .commandLine)
-        return ControlMachine(
+        summary(for: vm, status: automation.status(of: vm, interface: .commandLine))
+    }
+
+    private func summary(for vm: VBVirtualMachine, status: VMAutomationService.Status) -> ControlMachine {
+        ControlMachine(
             name: vm.name,
             uuid: vm.uuid,
             path: vm.bundleURL.path,
@@ -238,16 +241,18 @@ final class ControlRequestHandler {
             detail: status.detail,
             guest: status.guest?.controlName,
             osVersion: status.cachedSystem?.osVersion,
-            baseImage: baseImageName(of: vm)
+            baseImage: baseImageName(of: vm),
+            clipboardSharingEnabled: status.clipboardSharingEnabled
         )
     }
 
     private func detail(for vm: VBVirtualMachine) -> ControlMachineDetail {
+        let status = automation.status(of: vm, interface: .commandLine)
         let controller = automation.controller(for: vm)
         let tunnels = tunnels(of: vm)
         return ControlMachineDetail(
-            machine: summary(for: vm),
-            guestInfo: guestInfo(for: vm),
+            machine: summary(for: vm, status: status),
+            guestInfo: guestInfo(from: status),
             appearance: controller.flatMap { $0.guestAppearance == nil ? nil : appearance(of: $0) },
             display: currentDisplay(of: vm),
             tunnelCount: tunnels.tunnels.count,
@@ -276,6 +281,7 @@ final class ControlRequestHandler {
         let boot = VMSessionOptions(bootInRecoveryMode: options.recovery, bootInDFUMode: options.dfu,
                                     bootOnInstallDevice: options.installDevice)
         let result = try await interaction.start(context(for: vm), options: boot, discardSavedState: options.discardSavedState,
+                                                 isolateClipboard: options.noClipboard,
                                                  waitFor: options.waitFor, timeout: timeout, includePNG: options.screenshot)
         switch result {
         case .screen(let screen):
@@ -350,8 +356,8 @@ final class ControlRequestHandler {
         return ControlGuestStatus(status: connection, appVersion: status.cachedSystem?.guestAppVersion)
     }
 
-    private func guestInfo(for vm: VBVirtualMachine) -> ControlGuestInfo? {
-        guard let record = model(of: vm).guestSystemInformation else { return nil }
+    private func guestInfo(from status: VMAutomationService.Status) -> ControlGuestInfo? {
+        guard let record = status.cachedReport else { return nil }
         let info = record.information
         return ControlGuestInfo(
             reportedAt: record.receivedAt,

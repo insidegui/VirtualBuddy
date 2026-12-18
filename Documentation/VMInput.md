@@ -26,7 +26,9 @@ Select **Don’t show again** to skip future View and Control reviews for all vi
 
 Approved agents share the same virtual machine permissions. **Command-line access is separate.** When it’s on, any process running under your account can use `vbctl`, including [management commands](CommandLine.md) such as configuration and reset. Virtual machine permissions apply to screen capture, screen waits and input through `vbctl`. This includes `stop --yes`, which observes the screen and sends a click. Plain `stop` and `stop --wait` need only command-line access. Screen capture includes screenshots, frame sequences, and silent video recordings.
 
-Use a test virtual machine with only the resources it needs. An agent can see the screen and use signed-in accounts, shared folders, tunnels, network services, microphones, and USB devices available to the guest. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends images, recordings, and typed text.
+Use a test virtual machine with only the resources it needs. An agent can see the screen and use signed-in accounts, shared folders, tunnels, network services, microphones, and USB devices available to the guest. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends images, recordings, and typed text.
+
+VirtualBuddyGuest can share clipboard contents with your Mac and other guests. For a dedicated test VM, shut it down and turn off **Sharing → Share Clipboard**. For one macOS session, start it with [`vbctl start --no-clipboard`](CommandLine.md#keep-the-clipboard-separate) before handing it to an agent. MCP can check `clipboardSharingEnabled` with `vm_status`. It cannot change this setting.
 
 VirtualBuddy saves permissions in your Mac’s keychain. Renaming a virtual machine, moving it on the same volume, or resetting it to its base image preserves access. A copy made outside VirtualBuddy, a new identifier, or a move to another volume requires approval. Duplicate identifiers block access until you resolve the conflict.
 
@@ -76,7 +78,7 @@ The client starts `vbctl mcp` over stdio. There is no network listener. The firs
 | Tool | Use |
 | --- | --- |
 | `list_vms` | List approved virtual machines with their UUIDs, names, permissions, state, and display readiness. |
-| `vm_status` | Check state, display readiness, the VirtualBuddyGuest connection, and debugging support. |
+| `vm_status` | Check state, display readiness, the VirtualBuddyGuest connection, clipboard sharing and debugging support. |
 | `get_workflow` | Read a bundled workflow by name without accessing a virtual machine. |
 | `xcode_debug_status` | Check a workspace, app scheme and guest. Requires Control and project access in Developer settings. |
 | `ensure_xcode_debug_scheme` | Reuse or create a personal scheme for the selected guest. |

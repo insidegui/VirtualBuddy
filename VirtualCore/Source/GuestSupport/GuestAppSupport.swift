@@ -55,6 +55,11 @@ public enum GuestAppConnectionStatus: Hashable, Sendable {
 
 public extension VBMacConfiguration {
     @MainActor
+    func allowsClipboardSharing(for guestVersion: SoftwareVersion?) -> Bool {
+        clipboardSharingEnabled && (systemType == .linux || (guestAdditionsEnabled && guestAppSupport(for: guestVersion) == .full))
+    }
+
+    @MainActor
     func guestAppSupport(for guestVersion: SoftwareVersion?) -> GuestAppSupport {
         GuestAppSupport.resolve(
             guestType: systemType,
@@ -68,12 +73,22 @@ public extension VBMacConfiguration {
 
 @MainActor
 extension VBVirtualMachine {
+    /// Whether this configuration permits clipboard sharing. A macOS guest
+    /// still needs a connected guest app. Linux uses a separate SPICE channel.
+    public var clipboardSharingEnabled: Bool {
+        configuration.allowsClipboardSharing(for: guestSystemVersion)
+    }
+
     public var guestAppSupport: GuestAppSupport {
+        configuration.guestAppSupport(for: guestSystemVersion)
+    }
+
+    private var guestSystemVersion: SoftwareVersion? {
+        guard configuration.systemType == .mac else { return nil }
         let catalog = SoftwareCatalog.currentMacCatalog
-        let version = [metadata.remoteInstallImageURL, metadata.installImageURL]
+        return [metadata.remoteInstallImageURL, metadata.installImageURL]
             .compactMap { $0 }
             .lazy.compactMap { catalog.resolvedRestoreImage(matching: $0, guestType: .mac)?.version }
             .first
-        return configuration.guestAppSupport(for: version)
     }
 }

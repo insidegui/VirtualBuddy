@@ -175,6 +175,7 @@ enum ControlOutput {
             ("State", machine.detail.map { "\(machine.state) (\($0))" } ?? machine.state),
             ("System", systemDescription(machine)),
             ("Guest app", machine.guest ?? "-"),
+            ("Clipboard", machine.clipboardSharingEnabled ? "sharing enabled" : "sharing disabled"),
             ("UUID", machine.uuid.uuidString),
             ("Path", machine.path)
         ]

@@ -12,7 +12,7 @@ protocol GuestClipboard: AnyObject {
 @MainActor
 final class SystemGuestClipboard: GuestClipboard {
     static let shared = SystemGuestClipboard()
-    private let pasteboard = NSPasteboard.general
+    private lazy var pasteboard = NSPasteboard.general
     var changeCount: Int { pasteboard.changeCount }
     func read() -> [ClipboardItem] {
         let types: [NSPasteboard.PasteboardType] = [.string, .rtf, .rtfd, .pdf, .png, .tiff]

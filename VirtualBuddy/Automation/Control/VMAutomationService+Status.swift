@@ -9,9 +9,11 @@ extension VMAutomationService {
         let detail: String?
         let isRunningOrPaused: Bool
         let guest: GuestAppConnectionStatus?
-        let cachedSystem: GuestSystemInformation?
+        let cachedReport: VBGuestSystemInformation?
+        var cachedSystem: GuestSystemInformation? { cachedReport?.information }
         let liveSystem: GuestSystemInformation?
         let supportsDebugging: Bool?
+        let clipboardSharingEnabled: Bool
     }
 
     func status(of vm: VBVirtualMachine, interface: AutomationInterface) -> Status {
@@ -25,9 +27,10 @@ extension VMAutomationService {
         let guest = session?.state.isRunning == true ? session?.debugGuestSession : nil
         return Status(state: state, detail: controller?.state.controlDetail, isRunningOrPaused: active,
                       guest: active ? session?.guestAppConnectionStatus : nil,
-                      cachedSystem: (session?.virtualMachineModel ?? vm).guestSystemInformation?.information,
+                      cachedReport: session?.latestGuestSystemInformation ?? vm.guestSystemInformation,
                       liveSystem: session?.isGuestAppConnected == true ? guest?.currentSystemInformation : nil,
-                      supportsDebugging: guest?.supportsDebugging)
+                      supportsDebugging: guest?.supportsDebugging,
+                      clipboardSharingEnabled: session?.clipboardSharingEnabled ?? vm.clipboardSharingEnabled)
     }
 }
 

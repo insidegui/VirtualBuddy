@@ -251,11 +251,11 @@ public final class VMController: ObservableObject {
     }
 
     
-    private func createInstance() throws -> VMInstance {
-        let newInstance = VMInstance(with: virtualMachineModel, library: library, onVMStop: { [weak self] run, error in
+    private func createInstance(isolateClipboard: Bool) throws -> VMInstance {
+        let newInstance = VMInstance(with: virtualMachineModel, library: library, isolateClipboard: isolateClipboard) { [weak self] run, error in
             guard let self, self.currentRun === run else { return }
             self.handleInstanceStopped(error)
-        })
+        }
         
         newInstance.options = options
         newInstance.canAcceptServiceTunnelRequests = { [weak self] in self?.canEditLiveConfiguration == true }
@@ -295,6 +295,17 @@ public final class VMController: ObservableObject {
     /// Whether the guest app running in the virtual machine is currently connected to VirtualBuddy.
     @Published
     public private(set) var isGuestAppConnected = false
+
+    public var clipboardSharingEnabled: Bool {
+        if state.isActive, let instance { return instance.effectiveModel.clipboardSharingEnabled }
+        return virtualMachineModel.clipboardSharingEnabled
+    }
+
+    /// The instance records incoming reports on its own copy of the model.
+    /// A controller can remain open long after the first report arrives.
+    public var latestGuestSystemInformation: VBGuestSystemInformation? {
+        instance?.virtualMachineModel.guestSystemInformation ?? virtualMachineModel.guestSystemInformation
+    }
 
     /// The status of the guest app in this virtual machine, `nil` if its guest can't run the guest app.
     public var guestAppConnectionStatus: GuestAppConnectionStatus? {
@@ -397,7 +408,8 @@ public final class VMController: ObservableObject {
     ///
     /// - Parameter unattended: `true` when nobody is in front of the app to answer questions, such as when starting
     /// from the command line. Nothing is presented: what would've needed a decision is thrown instead, and what would only have been reported is logged.
-    public func start(discardingSavedSession: Bool = false, unattended: Bool = false) async throws {
+    /// - Parameter isolateClipboard: Suppress macOS clipboard sharing for this run without editing the VM's settings.
+    public func start(discardingSavedSession: Bool = false, unattended: Bool = false, isolateClipboard: Bool = false) async throws {
         await lease.acquire()
         defer { lease.release() }
 
@@ -420,13 +432,13 @@ public final class VMController: ObservableObject {
                 throw SavedSessionError.recoveryRequired(issue)
             }
 
-            try await resumeSavedSession()
+            try await resumeSavedSession(isolateClipboard: isolateClipboard)
         } else {
             if discardingSavedSession {
                 try await discardSavedSessionLocked()
             }
 
-            try await bootVirtualMachine(unattended: unattended)
+            try await bootVirtualMachine(unattended: unattended, isolateClipboard: isolateClipboard)
         }
     }
 
@@ -439,7 +451,7 @@ public final class VMController: ObservableObject {
         return savedSession
     }
 
-    private func bootVirtualMachine(unattended: Bool) async throws {
+    private func bootVirtualMachine(unattended: Bool, isolateClipboard: Bool) async throws {
         // Check for MAC address collisions with running VMs before changing state.
         if unattended {
             let conflicts = library.macAddressConflicts(for: virtualMachineModel)
@@ -477,7 +489,7 @@ public final class VMController: ObservableObject {
         state = .starting("Starting virtual machine...")
 
         do {
-            let newInstance = try createInstance()
+            let newInstance = try createInstance(isolateClipboard: isolateClipboard)
             self.instance = newInstance
 
             try await newInstance.startVM()
@@ -509,7 +521,7 @@ public final class VMController: ObservableObject {
     /// The saved memory and the disks always belong together: the disks are replaced with clones from the saved session
     /// before the virtual machine is constructed, and the session is marked as consumed before execution can begin.
     /// If anything fails before that point, the saved session is left as it was.
-    private func resumeSavedSession() async throws {
+    private func resumeSavedSession(isolateClipboard: Bool) async throws {
         let storage = self.storage
 
         state = .restoring(nil, .validating)
@@ -536,7 +548,7 @@ public final class VMController: ObservableObject {
         let newInstance: VMInstance
 
         do {
-            newInstance = try createInstance()
+            newInstance = try createInstance(isolateClipboard: isolateClipboard)
             instance = newInstance
 
             try await newInstance.restoreSession(preparation) { [self] vm in

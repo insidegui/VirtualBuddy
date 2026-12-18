@@ -20,10 +20,19 @@ extension VMAutomationService {
         return controller
     }
 
-    fileprivate func start(_ vm: VBVirtualMachine, options sessionOptions: VMSessionOptions, discardSavedState: Bool) async throws -> VMController {
+    fileprivate func start(_ vm: VBVirtualMachine, options sessionOptions: VMSessionOptions, discardSavedState: Bool,
+                           isolateClipboard: Bool) async throws -> VMController {
+        guard !isolateClipboard || vm.configuration.systemType == .mac else {
+            throw ControlError(.unsupported, "--no-clipboard requires a macOS guest. For Linux, turn off Share Clipboard in Sharing settings.")
+        }
         let controller = try session(for: vm).controller
 
         if controller.state.isRunning || controller.state.isPaused {
+            // A guest may already have received the host's clipboard. Don't
+            // resume it or report a successful isolated start in that case.
+            guard !isolateClipboard || !controller.clipboardSharingEnabled else {
+                throw invalidState(vm, controller, "with clipboard sharing enabled. Shut it down before using --no-clipboard")
+            }
             guard !sessionOptions.requestsSpecialBoot else {
                 throw invalidState(vm, controller, "and it has to be stopped before it can start with different boot options")
             }
@@ -35,7 +44,8 @@ extension VMAutomationService {
             controller.options = sessionOptions
 
             do {
-                try await controller.start(discardingSavedSession: discardSavedState && controller.savedSession != nil, unattended: true)
+                try await controller.start(discardingSavedSession: discardSavedState && controller.savedSession != nil,
+                                           unattended: true, isolateClipboard: isolateClipboard)
             } catch SavedSessionError.discardConfirmationRequired {
                 throw ControlError(.invalidState, "\(vm.name.wrappedInSmartQuotes) has a saved state, which these boot options can't continue from. Pass --discard-saved-state to delete the saved state and start anyway.")
             } catch SavedSessionError.recoveryRequired(let issue) {
@@ -49,6 +59,10 @@ extension VMAutomationService {
             }
         }
 
+        // Another start may have acquired the controller's lifecycle lease first.
+        guard !isolateClipboard || !controller.clipboardSharingEnabled else {
+            throw ControlError(.invalidState, "The virtual machine started with clipboard sharing enabled.")
+        }
         return controller
     }
 
@@ -134,13 +148,15 @@ extension VMInteractionService {
     }
 
     func start(_ context: VMOperationContext, options: VMSessionOptions = .default, discardSavedState: Bool = false,
+               isolateClipboard: Bool = false,
                waitFor: AutomationRequest.StartupWait, timeout: Double?, includePNG: Bool) async throws -> StartupResult {
         let vm = context.vm
         let seconds = try waitFor == .running ? nil : ScreenWaitTimeout.validate(timeout)
         let controller = try await lifecycle(.start, in: context) {
             try automation.requireInstalled(vm)
             if seconds != nil { try requireScreenAccess(vm) }
-            return try await automation.start(vm, options: options, discardSavedState: discardSavedState)
+            return try await automation.start(vm, options: options, discardSavedState: discardSavedState,
+                                              isolateClipboard: isolateClipboard)
         }
         guard let seconds else { return .running(controller) }
         try context.checkAuthorization()

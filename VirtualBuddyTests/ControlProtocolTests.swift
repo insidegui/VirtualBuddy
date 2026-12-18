@@ -212,6 +212,24 @@ struct ControlProtocolTests {
         #expect(throws: Error.self) { try VBCtl.Stop.parse(["Sequoia", "--yes", "--timeout", "0"]) }
     }
 
+    @Test func clipboardIsolationIsOptInAndIndependentOfStartupWaits() throws {
+        let plain = try VBCtl.Start.parse(["Sequoia"])
+        #expect(!plain.noClipboard)
+        for wait in [["--wait-for-guest"], ["--wait-for", "interactive"]] {
+            let start = try VBCtl.Start.parse(["Sequoia", "--no-clipboard"] + wait)
+            let request = ControlRequest(command: start.command)
+            let decoded = try JSONDecoder().decode(ControlRequest.self, from: JSONEncoder().encode(request))
+            guard case .start("Sequoia", let options) = decoded.command else {
+                Issue.record("Expected a start request." as Comment)
+                return
+            }
+            #expect(options.noClipboard)
+            #expect(options.waitForGuest == start.waitForGuest)
+            #expect(options.waitFor == start.waitFor)
+            #expect(!options.discardSavedState)
+        }
+    }
+
     @Test func startupScreenWaitIsOptIn() throws {
         let start = try VBCtl.Start.parse(["Sequoia"])
         #expect(start.waitFor == .running)
@@ -335,7 +353,8 @@ struct ControlProtocolTests {
         #expect(json.contains("\"virtualMachines\" : ["))
 
         // A virtual machine that wasn't created from a base image reads the same as before there were any.
-        let machine = ControlMachine(name: "Sequoia", uuid: UUID(), path: "/Library/VMs/Sequoia.vbvm", system: "mac", state: "stopped")
+        let machine = ControlMachine(name: "Sequoia", uuid: UUID(), path: "/Library/VMs/Sequoia.vbvm",
+                                     system: "mac", state: "stopped", clipboardSharingEnabled: false)
         let detailOf: (ControlMachine) -> String = {
             ControlOutput.text(.machine(ControlMachineDetail(machine: $0, tunnelCount: 0, pendingTunnelCount: 0)))
         }

@@ -6,7 +6,7 @@ The app gives `vbctl` and MCP [one instance of `VMInteractionService`](../../Vir
 
 For example, `vbctl observe-screen` and MCP’s `observe_screen` both create a [`ScreenCaptureRequest`](../../AutomationProtocol/ScreenMedia.swift). Its defaults and limits drive the [command-line options](../../VirtualBuddy/CommandLine/vbctl/InputCommands.swift), the [MCP tool schema and parser](../../VirtualBuddyMCP/AutomationTools.swift), and validation in the app. Both handlers call [`capture(_:in:)`](../../VirtualBuddy/Automation/Control/VMInteractionService.swift). That method owns the reservation, checks the live session, records activity and returns the frames. Each handler encodes its own reply.
 
-For a lifecycle change, follow [`pause(_:)` or `start(_:options:discardSavedState:waitFor:timeout:includePNG:)`](../../VirtualBuddy/Automation/Control/VMAutomationService+Lifecycle.swift). For a new status field, collect the [host facts](../../VirtualBuddy/Automation/Control/VMAutomationService+Status.swift) once and choose which fields each handler may disclose.
+For a lifecycle change, follow [`pause(_:)` or `start(_:options:discardSavedState:isolateClipboard:waitFor:timeout:includePNG:)`](../../VirtualBuddy/Automation/Control/VMAutomationService+Lifecycle.swift). For a new status field, collect the [host facts](../../VirtualBuddy/Automation/Control/VMAutomationService+Status.swift) once and choose which fields each handler may disclose. For example, both interfaces report `clipboardSharingEnabled`, while only the CLI accepts a per-run isolation option.
 
 ## Review each interface separately
 

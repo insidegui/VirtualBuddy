@@ -21,6 +21,7 @@ extension AutomationSharingSummary {
     init(vm: VBVirtualMachine, library: VMLibraryController) {
         let controller = library.activeController(for: vm.id)
         let config = controller?.liveConfiguration ?? vm.configuration
+        let sharesClipboard = controller?.clipboardSharingEnabled ?? vm.clipboardSharingEnabled
         let folders = config.sharedFolders.filter(\.isEnabled)
         let tunnels = (controller?.virtualMachineModel ?? vm).serviceTunnelSettings.reviewValue ?? []
         let attached: Int?
@@ -30,7 +31,7 @@ extension AutomationSharingSummary {
             attached = nil
         }
         self.init(
-            clipboard: config.systemType == .mac ? .guestApp : (config.clipboardSharingEnabled ? .enabled : .disabled),
+            clipboard: sharesClipboard ? (config.systemType == .mac ? .guestApp : .enabled) : .disabled,
             folders: folders.count, writableFolders: folders.filter { !$0.isReadOnly }.count,
             tunnels: tunnels.filter(\.isEnabled).count, configuredUSB: config.hardware.usbDevices.count,
             attachedUSB: attached, microphone: config.hardware.soundDevices.contains(where: \.enableInput)

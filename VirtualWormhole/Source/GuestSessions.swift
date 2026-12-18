@@ -33,8 +33,10 @@ public final class HostGuestSession {
         get { engine.onNotification }
         set { engine.onNotification = newValue }
     }
-    public init(connection: VMConnection) {
-        engine = GuestSessionEngine(connection: LiveGuestConnection(connection: connection), endpoint: .host, hostClipboard: .shared, providers: .live)
+    public init(connection: VMConnection, clipboardSharingEnabled: Bool = true) {
+        // Even constructing the shared coordinator reads the host pasteboard.
+        engine = GuestSessionEngine(connection: LiveGuestConnection(connection: connection), endpoint: .host,
+                                    hostClipboard: clipboardSharingEnabled ? .shared : nil, providers: .live)
     }
     @discardableResult public func start() -> Task<Void, Never> {
         let task = engine.start()
@@ -131,10 +133,14 @@ final class GuestSessionEngine {
         tunnels = TunnelGuestService(context: context)
         debugging = DebugGuestService(context: context)
         betaEnrollment = BetaEnrollmentGuestService(context: context)
-        services = [
-            ClipboardGuestService(context: context, clipboard: providers.clipboard, hostClipboard: hostClipboard),
-            notifications, pictures, defaults, systemInformation, appearance, debugging, tunnels, betaEnrollment
-        ]
+        var services: [GuestService] = []
+        // An isolated host never subscribes, polls or registers for the initial
+        // snapshot or relay. The offer dispatcher rejects unhandled file purposes.
+        // Existing guests start observing their clipboard only after a snapshot.
+        if endpoint == .guest || hostClipboard != nil {
+            services.append(ClipboardGuestService(context: context, clipboard: providers.clipboard, hostClipboard: hostClipboard))
+        }
+        self.services = services + [notifications, pictures, defaults, systemInformation, appearance, debugging, tunnels, betaEnrollment]
     }
 
     @discardableResult func start() -> Task<Void, Never> {

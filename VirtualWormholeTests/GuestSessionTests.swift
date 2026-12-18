@@ -712,6 +712,64 @@ struct GuestSessionTests {
         await other.stop()
     }
 
+    @Test func isolatedGuestKeepsItsClipboardAndOtherServicesAcrossReconnects() async throws {
+        let shared = await SessionFixture.make()
+        let isolated = await SessionFixture.make(coordinator: shared.coordinator, shareClipboard: false)
+        try await shared.connect()
+        try await isolated.connect()
+        #expect(isolated.guestClipboard.items == clipboard("old guest"))
+        try await eventually { isolated.host.appearance.state.isDarkModeEnabled == false }
+        isolated.host.appearance.setDarkModeEnabled(true)
+        try await eventually { isolated.guestFeatures.isDarkModeEnabled }
+        #expect(isolated.host.tunnels.guestSupportsTunnels)
+        #expect(isolated.host.debugging.available)
+
+        isolated.guestClipboard.write([])
+        shared.hostClipboard.write(clipboard("host edit"))
+        shared.coordinator.poll()
+        try await eventually { shared.guestClipboard.items == clipboard("host edit") }
+        shared.guestClipboard.write(clipboard("shared edit"))
+        try await eventually { shared.hostClipboard.items == clipboard("shared edit") }
+        #expect(isolated.guestClipboard.items.isEmpty)
+        #expect(await isolated.guestConnection.sentClipboardCount == 0)
+
+        await isolated.disconnect()
+        try await eventually { !isolated.guest.isConnected && !isolated.host.isConnected }
+        isolated.guestClipboard.write(clipboard("private"))
+        await isolated.hostConnection.transition(.connected)
+        await isolated.guestConnection.transition(.connected)
+        try await eventually { isolated.hostFeatures.systemReports.count == 2 && isolated.guest.isConnected }
+        #expect(isolated.guestClipboard.items == clipboard("private"))
+        #expect(isolated.guestClipboard.readCount == 0)
+        #expect(await isolated.hostConnection.sentClipboardCount == 0)
+        #expect(shared.hostClipboard.items == clipboard("shared edit"))
+        await isolated.stop()
+        await shared.stop()
+    }
+
+    @Test func isolatedHostRejectsClipboardFilesAndIgnoresUnsolicitedInlineUpdates() async throws {
+        let large = [ClipboardItem(type: "public.png", data: Data(repeating: 1, count: 7 * 1024 * 1024))]
+        let fixture = await SessionFixture.make(shareClipboard: false, hostItems: large)
+        let reads = fixture.hostClipboard.readCount
+        try await fixture.connect()
+        let token = try #require(await fixture.guestConnection.token)
+        try await fixture.guestConnection.send(ClipboardUpdate(session: token, revision: 1, items: []))
+        let identity = TransferIdentity(session: token, operation: UUID(), purpose: .clipboard, revision: 2)
+        try await GuestPayloadIO.withTemporaryFile { url in
+            try await GuestPayloadIO.writeClipboard(clipboard("unsolicited"), to: url)
+            await #expect(throws: VMBridgeError.bulkTransferRejected) {
+                try await fixture.guestConnection.sendFile(at: url, metadata: identity.metadata)
+            }
+        }
+        #expect(await fixture.hostConnection.sentFiles == 0)
+        #expect(await fixture.hostConnection.receivedFiles == 0)
+        #expect(fixture.hostClipboard.readCount == reads)
+        #expect(fixture.hostClipboard.changeCount == 0)
+        #expect(fixture.guestClipboard.items == clipboard("old guest"))
+        #expect(fixture.host.isConnected)
+        await fixture.stop()
+    }
+
     @Test func reconnectRefreshesStateAndRejectsStaleMessages() async throws {
         let fixture = await SessionFixture.make()
         try await fixture.connect()
@@ -861,7 +919,8 @@ private func clipboard(_ text: String) -> [ClipboardItem] { [.init(type: "public
     var items: [ClipboardItem]
     var changeCount = 0
     init(_ items: [ClipboardItem]) { self.items = items }
-    func read() -> [ClipboardItem] { items }
+    private(set) var readCount = 0
+    func read() -> [ClipboardItem] { readCount += 1; return items }
     func write(_ items: [ClipboardItem]) { self.items = items; changeCount += 1 }
 }
 
@@ -918,6 +977,7 @@ private func clipboard(_ text: String) -> [ClipboardItem] { [.init(type: "public
     let hostConnection: TestConnection
     let guestConnection: TestConnection
     let coordinator: HostClipboardCoordinator
+    let shareClipboard: Bool
     let hostClipboard: TestClipboard
     let guestClipboard: TestClipboard
     let hostFeatures = TestFeatures()
@@ -925,21 +985,22 @@ private func clipboard(_ text: String) -> [ClipboardItem] { [.init(type: "public
     let host: GuestSessionEngine
     let guest: GuestSessionEngine
 
-    static func make(coordinator: HostClipboardCoordinator? = nil, relay: Bool = true, hostItems: [ClipboardItem] = clipboard("host"), timeout: Duration = .seconds(30)) async -> SessionFixture {
+    static func make(coordinator: HostClipboardCoordinator? = nil, shareClipboard: Bool = true, relay: Bool = true, hostItems: [ClipboardItem] = clipboard("host"), timeout: Duration = .seconds(30)) async -> SessionFixture {
         let host = TestConnection()
         let guest = TestConnection()
         await host.connect(to: guest)
         await guest.connect(to: host)
-        return SessionFixture(host: host, guest: guest, coordinator: coordinator, relay: relay, hostItems: hostItems, timeout: timeout)
+        return SessionFixture(host: host, guest: guest, coordinator: coordinator, shareClipboard: shareClipboard, relay: relay, hostItems: hostItems, timeout: timeout)
     }
 
-    private init(host: TestConnection, guest: TestConnection, coordinator: HostClipboardCoordinator?, relay: Bool, hostItems: [ClipboardItem], timeout: Duration) {
+    private init(host: TestConnection, guest: TestConnection, coordinator: HostClipboardCoordinator?, shareClipboard: Bool, relay: Bool, hostItems: [ClipboardItem], timeout: Duration) {
+        self.shareClipboard = shareClipboard
         hostConnection = host
         guestConnection = guest
         hostClipboard = coordinator?.clipboard as? TestClipboard ?? TestClipboard(hostItems)
         guestClipboard = TestClipboard(clipboard("old guest"))
         self.coordinator = coordinator ?? HostClipboardCoordinator(clipboard: hostClipboard, relayEnabled: { relay })
-        self.host = GuestSessionEngine(connection: host, endpoint: .host, hostClipboard: self.coordinator, providers: hostFeatures.providers(clipboard: hostClipboard))
+        self.host = GuestSessionEngine(connection: host, endpoint: .host, hostClipboard: shareClipboard ? self.coordinator : nil, providers: hostFeatures.providers(clipboard: hostClipboard))
         self.guest = GuestSessionEngine(connection: guest, endpoint: .guest, providers: guestFeatures.providers(clipboard: guestClipboard), requestTimeout: timeout)
         self.host.onDesktopPicture = { [hostFeatures] in hostFeatures.pictures.append($0) }
         self.host.onSystemInformation = { [hostFeatures] in hostFeatures.systemReports.append($0) }
@@ -949,7 +1010,7 @@ private func clipboard(_ text: String) -> [ClipboardItem] { [.init(type: "public
     func connect() async throws {
         host.start()
         guest.start()
-        try await eventually { self.guest.isConnected && self.guestFeatures.postNotification != nil && !self.hostFeatures.pictures.isEmpty && !self.hostFeatures.systemReports.isEmpty && self.guestClipboard.items == self.hostClipboard.items }
+        try await eventually { self.guest.isConnected && self.guestFeatures.postNotification != nil && !self.hostFeatures.pictures.isEmpty && !self.hostFeatures.systemReports.isEmpty && (!self.shareClipboard || self.guestClipboard.items == self.hostClipboard.items) }
     }
     func disconnect() async {
         await hostConnection.transition(.disconnected)

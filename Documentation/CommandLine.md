@@ -45,7 +45,7 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `status [<vm>]` | Shows the app's status, or the details of one virtual machine. |
 | `library` | Opens the library window. |
 | `open <vm>` | Opens a virtual machine's window without starting it. |
-| `start` (`boot`) `<vm>` | Starts a virtual machine, continuing from its saved state if it has one and resuming it if it's paused. `--recovery`, `--dfu` and `--install-device` choose how it starts. `--discard-saved-state` deletes the saved state first. `--wait-for-guest` waits for VirtualBuddyGuest. Use [`--wait-for interactive`](VMInput.md#wait-for-the-screen-in-scripts) to wait for a usable screen or `--wait-for display` for the first frame. |
+| `start` (`boot`) `<vm>` | Starts a virtual machine, continuing from its saved state if it has one and resuming it if it's paused. `--recovery`, `--dfu` and `--install-device` choose how it starts. `--discard-saved-state` deletes the saved state first. [`--no-clipboard`](#keep-the-clipboard-separate) isolates a macOS guest’s clipboard. `--wait-for-guest` waits for VirtualBuddyGuest. Use [`--wait-for interactive`](VMInput.md#wait-for-the-screen-in-scripts) to wait for a usable screen or `--wait-for display` for the first frame. |
 | `stop <vm> [--wait] [--yes]` | Asks the guest to shut down. `--wait` waits for guest shutdown. [`--yes`](#shut-down-a-macos-guest) confirms the macOS power dialog and implies `--wait`. |
 | `stop <vm> --force` | Stops the VM immediately, which can lose data. Incompatible with `--yes`. |
 | `pause <vm>`, `resume <vm>` | Pauses or resumes a virtual machine. |
@@ -75,6 +75,23 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `reset <vm>` | Resets a virtual machine to the base image it was created from, deleting everything it changed. |
 
 Changing the display, shared folders, network and USB devices applies to a running virtual machine. `vbctl help <command>` describes each command in full.
+
+### Keep the clipboard separate
+
+For tests that copy, paste or clear the clipboard, start a macOS VM with sharing off. You can still wait for VirtualBuddyGuest, use Service Tunnels and read guest system information.
+
+```sh
+vbctl start Sequoia --no-clipboard --wait-for-guest --timeout 90
+vbctl status Sequoia --json
+```
+
+Check that `machine.clipboardSharingEnabled` is `false`. While running or paused, this field reports the setting for the current session. While stopped, it reports the VM’s configuration. Sharing also requires a connected guest app.
+
+`--wait-for-guest` returns when the app connects. The first system report can arrive a little later. If you need details about this boot, check `reportedAt` in `vbctl guest info Sequoia --json` before relying on them.
+
+`--no-clipboard` blocks the initial copy from your Mac and all later updates in both directions, including after a reconnect. It leaves existing clipboard contents alone. If the VM is already running or paused with sharing enabled, the command fails. Shut down the guest before trying again.
+
+Saving and restoring an isolated session keeps sharing off. You can also restore a previously shared session with `--no-clipboard`. The next fresh boot uses the VM’s settings. To keep sharing off across boots, turn off **Sharing → Share Clipboard** while the VM is shut down. For Linux guests, use that setting instead of the flag.
 
 ### Shut down a macOS guest
 

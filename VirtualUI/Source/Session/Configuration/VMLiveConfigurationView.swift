@@ -35,7 +35,7 @@ struct VMLiveConfigurationView: View {
                     SharedFoldersManagementView(configuration: $editor.configuration)
                         .disabled(!controller.canEditLiveSharedFolders)
                 } header: {
-                    SummaryHeader("Sharing", systemImage: "folder", summary: controller.liveConfiguration.sharingSummary)
+                    SummaryHeader("Sharing", systemImage: "folder", summary: controller.liveConfiguration.sharingSummary(for: resolvedRestoreImage?.version))
                 }
 
                 if controller.liveConfiguration.systemType == .mac {
