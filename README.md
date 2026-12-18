@@ -28,7 +28,7 @@ Click **+** in the VirtualBuddy library and choose **macOS** or **Linux**. Selec
 
 If a macOS restore image requires newer device support on the host, the catalog shows installation instructions. Apple provides device support with compatible versions of Xcode and sometimes as a separate [Apple Developer download](https://developer.apple.com/download/).
 
-**Installing macOS 27 Golden Gate from an IPSW** requires a host running macOS 26 or later with compatible device support. To upgrade an existing macOS VM, open **System Settings → General → Software Update** inside the guest. For beta releases, see [how to enable beta updates in a VM](https://github.com/insidegui/VirtualBuddy/discussions/194).
+**Installing macOS 27 Golden Gate from an IPSW** requires a host running macOS 26 or later with compatible device support. To upgrade an existing macOS VM, open **System Settings → General → Software Update** inside the guest. For beta releases, see [macOS beta updates in a VM](#macos-beta-updates-in-a-vm).
 
 ## Features
 
@@ -61,6 +61,16 @@ On macOS 14 or later, the current guest app mounts shared folders automatically 
 The [legacy guest app for macOS 13](./Documentation/GuestAppSupport.md) only mounts shared folders automatically. macOS 12 guests run without VirtualBuddyGuest.
 
 ![VirtualBuddyGuest on the Guest disk in Finder and its menu bar panel](./assets/GuestApp.webp)
+
+### macOS beta updates in a VM
+
+Open **macOS Beta Updates…** from the VirtualBuddyGuest menu bar icon inside the VM. You can open Apple’s beta settings from there. If the program is missing, the experimental **Beta Profiles** section can offer Developer Beta updates for your current macOS version and an optional upgrade to the next major release. The [catalog](Documentation/BetaEnrollmentPlan.md) covers macOS 14, 15, 26, and 27. You need a recent host and guest app. The available choices depend on the published catalog, and Apple determines whether an update is available.
+
+1. [Duplicate the VM](#duplicate-a-virtual-machine) before trying a beta. Choose **Review Profile…** for the desired version and confirm.
+2. In the guest’s **System Settings → General → Device Management**, double-click **VirtualBuddy — macOS Beta Updates**. Check that it’s signed by **Developer ID Application: Buddy Software LTDA (8C7439RJLG)** before installing.
+3. Open **Software Update** in the VM. The profile changes update checks for all users of that VM. A beta may appear even when macOS hides its Beta Updates setting.
+
+To stop using the profile, remove it in Device Management. This keeps the installed macOS version. **Forget Choice** only clears the app’s saved selection. For background and troubleshooting, see [discussion #194](https://github.com/insidegui/VirtualBuddy/discussions/194).
 
 ### Run a macOS app from Xcode
 

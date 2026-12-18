@@ -285,6 +285,11 @@ public final class VMInstance: NSObject, ObservableObject {
             throw Failure("The guest communication socket device is unavailable.")
         }
         let session = HostGuestSession(connection: .host(socketDevice: device, port: GuestCommunication.port))
+        if !isRecoveryBoot, runtimeModel.configuration.systemType == .mac {
+            session.configureBetaProfiles { request in
+                try await BetaProfileStore.shared.handle(request)
+            }
+        }
         let tunnelPolicy = ServiceTunnelPolicyMonitor()
         /// Tunnels the policy no longer allows are stopped, and ones it allows again are started, without restarting the virtual machine.
         tunnelPolicy.onChange = { [weak session] _ in session?.reloadTunnels() }

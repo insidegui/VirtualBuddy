@@ -84,6 +84,11 @@ public final class VBAPIClient {
 
     private static let decoder = JSONDecoder()
 
+    func fetchBetaProfiles(skipCache: Bool) async throws -> Data {
+        let request = try request(for: "beta-profiles", cachePolicy: skipCache ? .reloadIgnoringLocalAndRemoteCacheData : .useProtocolCachePolicy)
+        return try await BetaProfileDownload.fetch(request, limit: BetaProfileCatalog.maximumSize)
+    }
+
     @MainActor
     public func fetchRestoreImages(for guest: VBGuestType, skipCache: Bool) async throws -> SoftwareCatalog {
         let catalog = try await performCatalogFetch(for: guest, skipCache: skipCache)

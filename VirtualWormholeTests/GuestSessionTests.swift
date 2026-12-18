@@ -6,6 +6,39 @@ import os
 
 @Suite @MainActor
 struct GuestSessionTests {
+    @Test func betaProfileProviderIsOptionalAndBoundToTheCurrentSession() async throws {
+        let oldHost = await SessionFixture.make()
+        try await oldHost.connect()
+        #expect(oldHost.guest.betaEnrollment.availableSession == nil)
+        await oldHost.stop()
+
+        let fixture = await SessionFixture.make()
+        let signed = Data([0, 1, 127, 128, 255])
+        fixture.host.betaEnrollment.provider = { request in
+            switch request {
+            case .catalog(refresh: true): return Data("index".utf8)
+            case .profile(id: "id", revision: 1, sha384: "hash"): return signed
+            default: throw BetaProfileRequestError.stale
+            }
+        }
+        try await fixture.connect()
+        let service = fixture.guest.betaEnrollment
+        let token = try #require(service.availableSession)
+        let index = try await service.fetch(.catalog(refresh: true), session: token)
+        #expect(index == Data("index".utf8))
+        let bytes = try await service.fetch(.profile(id: "id", revision: 1, sha384: "hash"), session: token)
+        #expect(bytes == signed)
+        await #expect(throws: BetaProfileRequestError.stale) {
+            try await service.fetch(.profile(id: "id", revision: 0, sha384: "hash"), session: token)
+        }
+        await fixture.disconnect()
+        try await eventually { service.availableSession == nil }
+        await #expect(throws: BetaProfileRequestError.unavailable) {
+            try await service.fetch(.catalog(refresh: false), session: token)
+        }
+        await fixture.stop()
+    }
+
     @Test(arguments: [true, false])
     func serviceTunnelsRequireApprovalAndRelayAfterHalfClose(listensOnHost: Bool) async throws {
         let fixture = await SessionFixture.make()

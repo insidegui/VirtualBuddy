@@ -1,0 +1,60 @@
+{
+  "apiVersion" : 1,
+  "expiresAt" : "2027-03-01T00:00:00Z",
+  "profiles" : [
+    {
+      "channel" : "devbeta",
+      "id" : "goldengate-devbeta",
+      "sha384" : "e649d0abfe80177ee1d24e8909f2e5c77b1b0fcd91524cd912d87ed6f82ff7e818a812dc7a3c36b1728ff210f8e8e507",
+      "size" : 5039,
+      "source" : {
+        "maxExclusive" : "28.0.0",
+        "min" : "26.0.0"
+      },
+      "strategy" : "mobileAssetProfile.v1",
+      "targetMajor" : 27,
+      "url" : "https://raw.githubusercontent.com/insidegui/VirtualBuddy/main/data/BetaProfiles/e649d0abfe80177ee1d24e8909f2e5c77b1b0fcd91524cd912d87ed6f82ff7e818a812dc7a3c36b1728ff210f8e8e507.mobileconfig"
+    },
+    {
+      "channel" : "devbeta",
+      "id" : "sequoia-devbeta",
+      "sha384" : "e618e43e9c69e0d7a3a18803a2c26f140a215acab0b4ea80dfd07e47b33aa0633e582d34b37322f6dc1c69a3ac87b915",
+      "size" : 5033,
+      "source" : {
+        "maxExclusive" : "16.0.0",
+        "min" : "14.0.0"
+      },
+      "strategy" : "mobileAssetProfile.v1",
+      "targetMajor" : 15,
+      "url" : "https://raw.githubusercontent.com/insidegui/VirtualBuddy/main/data/BetaProfiles/e618e43e9c69e0d7a3a18803a2c26f140a215acab0b4ea80dfd07e47b33aa0633e582d34b37322f6dc1c69a3ac87b915.mobileconfig"
+    },
+    {
+      "channel" : "devbeta",
+      "id" : "sonoma-devbeta",
+      "sha384" : "6afd4923cd9330061cb981ca239ac4b98311346e3c49906452aaa9145ad66894448dfed5fb3be5df177d20ff4b15aaa6",
+      "size" : 5030,
+      "source" : {
+        "maxExclusive" : "15.0.0",
+        "min" : "14.0.0"
+      },
+      "strategy" : "mobileAssetProfile.v1",
+      "targetMajor" : 14,
+      "url" : "https://raw.githubusercontent.com/insidegui/VirtualBuddy/main/data/BetaProfiles/6afd4923cd9330061cb981ca239ac4b98311346e3c49906452aaa9145ad66894448dfed5fb3be5df177d20ff4b15aaa6.mobileconfig"
+    },
+    {
+      "channel" : "devbeta",
+      "id" : "tahoe-devbeta",
+      "sha384" : "6797887748a9516564f0cf34b9a9bf440b1ac7bb843af02ee7d3f72992571ad99a61ddebad264753229534bf5aff624d",
+      "size" : 5036,
+      "source" : {
+        "maxExclusive" : "27.0.0",
+        "min" : "15.0.0"
+      },
+      "strategy" : "mobileAssetProfile.v1",
+      "targetMajor" : 26,
+      "url" : "https://raw.githubusercontent.com/insidegui/VirtualBuddy/main/data/BetaProfiles/6797887748a9516564f0cf34b9a9bf440b1ac7bb843af02ee7d3f72992571ad99a61ddebad264753229534bf5aff624d.mobileconfig"
+    }
+  ],
+  "revision" : 6,
+  "signature" : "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"
+}

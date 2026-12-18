@@ -6,6 +6,7 @@ import VirtualWormhole
 /// A dedicated window that VirtualBuddyGuest can show outside its menu bar panel.
 enum GuestWindow: String, CaseIterable {
     case serviceTunnels
+    case betaUpdates
     #if ENABLE_USERDEFAULTS_SYNC
     case defaultsImport
     #endif
@@ -13,6 +14,7 @@ enum GuestWindow: String, CaseIterable {
     var title: String {
         switch self {
         case .serviceTunnels: "Service Tunnels"
+        case .betaUpdates: "macOS Beta Updates"
         #if ENABLE_USERDEFAULTS_SYNC
         case .defaultsImport: "Defaults Import"
         #endif
@@ -64,6 +66,8 @@ final class GuestWindowManager {
         switch window {
         case .serviceTunnels:
             GuestTunnelsView(session: hostSession)
+        case .betaUpdates:
+            GuestBetaUpdatesView(session: hostSession)
         #if ENABLE_USERDEFAULTS_SYNC
         case .defaultsImport:
             GuestDefaultsImportView(connection: hostSession)
