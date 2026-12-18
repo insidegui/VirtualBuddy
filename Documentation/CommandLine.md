@@ -61,6 +61,8 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `mcp [--vm <uuid>] [--no-launch]` | Runs the [local MCP server](VMInput.md#connect-an-mcp-client) over stdio on macOS 15 or later. Has its own access switch. |
 | `share list\|add\|remove <vm> [<path>] [--read-only]` | Manages shared folders. |
 | `network status\|reconnect <vm>`, `network bridge <vm> <interface>` | Manages the network. |
+| `network ip <vm> [--wait] [--mac <address>]` | Prints the [guest’s DHCP IPv4 address](#guest-ip-and-ssh). Add `--wait` to wait for a lease. |
+| `network wait-for-ssh <vm> [--port <port>] [--mac <address>]` | Prints the IPv4 address once the guest’s [SSH server responds](#guest-ip-and-ssh). The default port is 22. |
 | `usb list <vm>`, `usb attach\|detach <vm> <device>` | Attaches USB devices connected to your Mac. Requires macOS 27. |
 | `base list` | Lists the base images in the library. |
 | `base create <vm> [--name <name>]` | Creates a base image from a macOS virtual machine that's shut down. Requires macOS 27. |
@@ -68,6 +70,34 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `reset <vm>` | Resets a virtual machine to the base image it was created from, deleting everything it changed. |
 
 Changing the display, shared folders, network and USB devices applies to a running virtual machine. `vbctl help <command>` describes each command in full.
+
+### Guest IP and SSH
+
+Use these commands with a running virtual machine on the default NAT network. Neither requires VirtualBuddyGuest, screen access or an open desktop session.
+
+```sh
+vbctl network ip Sequoia
+vbctl network ip Sequoia --wait --timeout 30 --json
+vbctl network wait-for-ssh Sequoia --port 2222
+```
+
+`network ip` checks your Mac’s DHCP leases and network routes without contacting the guest. A lease can survive a reboot. To check that SSH is answering, turn on **Remote Login** in the guest or run an SSH server. Both `network ip --wait` and `network wait-for-ssh` wait up to 60 seconds by default. Use `--timeout` to change the total wait, including address discovery.
+
+For example, if you’ve already verified the guest’s host key under the SSH alias `sequoia`, you can keep using that alias when its address changes.
+
+```sh
+vbctl start Sequoia --quiet || exit $?
+ip=$(vbctl network wait-for-ssh Sequoia) || exit $?
+ssh -o HostName="$ip" -o HostKeyAlias=sequoia -o StrictHostKeyChecking=yes sequoia
+```
+
+The SSH check reads the server’s SSH-2 identification line and disconnects before authentication. This can appear in the guest’s SSH log. Use your SSH client to verify the host key and log in. Clones may share keys, so check the guest’s identity before making destructive changes.
+
+With `--json`, the result includes `uuid`, `macAddress`, `address`, `source` (`dhcp`), `leaseExpiresAt` and `observedAt`. The SSH command also returns `port` and `sshIdentificationReceived`. Without `--json`, both print just the IPv4 address, even with `--quiet`.
+
+- If you have several NAT adapters, use `vbctl network status <vm>` to choose one and pass its MAC address with `--mac`.
+- Discovery needs a current IPv4 lease associated with that MAC. Bridged networks, static addresses, IPv6-only guests and some Linux DHCP client identifiers are unsupported.
+- Conflicting addresses, overlapping routes or a different MAC in the Mac’s ARP cache can prevent discovery. If the SSH connection is denied, check the calling app’s local network permissions and sandbox.
 
 ### Service tunnels
 
@@ -103,14 +133,14 @@ Every virtual machine created from a base image starts out with the same account
 
 ### Scripts
 
-Add `--json` to any command for output that's meant to be parsed, `--quiet` to leave out progress and confirmations, and `--timeout <seconds>` to limit how long a command waits, up to 86,400 seconds (one day). Leave it out to wait indefinitely. Errors go to standard error, as JSON with a `code` and a `message` when `--json` is used.
+Add `--json` to any command for output that's meant to be parsed, `--quiet` to leave out progress and confirmations, and `--timeout <seconds>` to limit how long a command waits, up to 86,400 seconds (one day). Without a timeout, commands wait indefinitely unless they specify a default. Errors go to standard error, as JSON with a `code` and a `message` when `--json` is used.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success. |
 | 1 | The command failed. |
 | 3 | Command-line access is off, or VirtualBuddy couldn't be reached. |
-| 4 | Nothing matches the name, or more than one thing does. |
+| 4 | No match or an ambiguous result, including an unavailable or conflicting guest address. |
 | 5 | The virtual machine is in the wrong state for the command. |
 | 6 | VirtualBuddyGuest isn't connected, or the feature isn't supported. |
 | 7 | Timed out. |

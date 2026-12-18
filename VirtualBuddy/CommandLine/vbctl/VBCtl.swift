@@ -3,8 +3,8 @@ import Foundation
 
 /// Controls VirtualBuddy and its virtual machines from the command line.
 ///
-/// The tool is the app's own executable under another name. It does nothing by itself: every command is
-/// sent to the running app over a local socket. The MCP server has its own socket and access switch.
+/// The tool is the app's own executable under another name. It requests VM state and changes from
+/// the running app over a local socket. The MCP server has its own socket and access switch.
 struct VBCtl: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vbctl",
@@ -90,7 +90,7 @@ struct ControlOptions: ParsableArguments {
         }
     }
 
-    private static func printError(_ text: String) {
+    static func printError(_ text: String) {
         FileHandle.standardError.write(Data((text + "\n").utf8))
     }
 }
@@ -528,7 +528,7 @@ extension VBCtl {
     struct Network: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Manage the network of a running virtual machine.",
-            subcommands: [NetworkStatus.self, NetworkReconnect.self, NetworkBridge.self]
+            subcommands: [NetworkStatus.self, NetworkIP.self, NetworkWaitForSSH.self, NetworkReconnect.self, NetworkBridge.self]
         )
     }
 

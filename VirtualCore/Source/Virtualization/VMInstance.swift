@@ -26,6 +26,7 @@ public final class VMInstance: NSObject, ObservableObject {
 
     private var _virtualMachine: VZVirtualMachine?
     private var runtimeConfiguration: VZVirtualMachineConfiguration?
+    private let instanceID = UUID()
     /// Restore must reconstruct the original displays even when their runtime settings have changed.
     private var initialDisplayDevices: [VBDisplayDevice] = []
 
@@ -552,6 +553,22 @@ public final class VMInstance: NSObject, ObservableObject {
         removeWorkingGuestAdditionsMedia()
 
         library.unregisterBootedVM(self)
+    }
+
+    /// The MAC belongs to the configuration used at boot, but the attachment can change at runtime.
+    var liveNetwork: VMLiveNetwork? {
+        guard let machine = _virtualMachine, let configuration = runtimeConfiguration else { return nil }
+        let devices = machine.networkDevices
+        guard devices.count == configuration.networkDevices.count else { return nil }
+        let adapters = zip(configuration.networkDevices, devices).map { config, device in
+            let attachment = device.attachment
+            return VMLiveNetwork.Device(
+                macAddress: config.macAddress.string.uppercased(),
+                isAttached: attachment != nil,
+                isNAT: attachment is VZNATNetworkDeviceAttachment
+            )
+        }
+        return VMLiveNetwork(instanceID: instanceID, devices: adapters)
     }
 
     /// Replaces every supported network attachment on the running VM.

@@ -137,6 +137,17 @@ public struct MACAddressConflictError: LocalizedError {
     }
 }
 
+public struct VMLiveNetwork: Sendable {
+    public struct Device: Sendable {
+        public let macAddress: String
+        public let isAttached: Bool
+        public let isNAT: Bool
+    }
+
+    public let instanceID: UUID
+    public let devices: [Device]
+}
+
 public enum MACAddressConflictResolution {
     case cancel
     case continueAnyway
@@ -953,6 +964,8 @@ public final class VMController: ObservableObject {
         }
         virtualMachineModel = updatedModel
     }
+
+    public var liveNetwork: VMLiveNetwork? { instance?.liveNetwork }
 
     /// Replaces the running virtual machine's network attachments and starts automatic retries for
     /// any host interfaces that are not available yet.

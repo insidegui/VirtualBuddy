@@ -76,9 +76,7 @@ For optional agent access, approve the intended [MCP client](../VMInput.md#appro
 
 ### 1. Make guest connections predictable and isolate the clipboard
 
-The [guest IP and SSH investigation](GuestIPDiscovery.md) proposes a first version for NAT guests using DHCP. It requires neither VirtualBuddyGuest nor clipboard sharing.
-
-The [network response](../../VirtualBuddy/Automation/Control/ControlProtocol.swift) exposes the adapter and MAC, with no live guest IP or SSH readiness. A stable MAC still leaves DHCP lookup to the caller. Provide a supported way to resolve a VM UUID to a current endpoint, with a bounded wait, source and freshness. Distinguish no address, unreachable service and failed authentication. Keep key verification and credentials in OpenSSH.
+**Implementation update.** For NAT guests using DHCP, [`vbctl network ip` and `vbctl network wait-for-ssh`](../CommandLine.md#guest-ip-and-ssh) now replace manual address discovery and the port check. The [integration example](GuestIPDiscovery.md#how-duckduckgo-would-use-it) keeps host key verification and authentication in OpenSSH and checks the guest MAC before cleanup. This works without VirtualBuddyGuest or clipboard sharing.
 
 An alternative is worth testing. With VirtualBuddyGuest running at login, [Service Tunnels](../ServiceTunnels.md) can forward distinct host loopback ports to guest SSH, for example `host:2201 → guest:22` and `host:2202 → guest:22`. Point the two SSH aliases at those ports on `127.0.0.1`. This could remove DHCP parsing and preserve the existing SSH, SCP and port forwarding commands. Review each tunnel, check reconnects and measure large app transfers. Remote Login is still required. The [guide][setup] reports that Claude Code’s sandbox blocked local network SSH. Verify loopback policy separately.
 
