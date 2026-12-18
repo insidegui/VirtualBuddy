@@ -48,7 +48,7 @@ VirtualBuddy asks before a new agent accesses your virtual machines, including t
 
 VirtualBuddy checks the program that launched the server. One program can host multiple models or conversations, and other processes may be able to direct it. Check the developer and path before approving. Shared runtimes such as Node.js and Python can run unrelated scripts. For recognized runtimes and executables without a verified distribution signature, VirtualBuddy asks again on each new connection. If VirtualBuddy can’t identify the launching process, it denies access.
 
-In unlocked **Settings → Security**, click **Manage Agents…** to review or remove approvals. Removing an agent stops its active requests. Completed actions, including creation of Xcode schemes, remain in effect. **Revoke All…** also clears agent approvals and turns off **Allow any agent**.
+In unlocked **Settings → Security**, click **Manage Agents…** to review or remove approvals. Click the info button next to an agent to see its developer, signing identifier, executable path and whether access is temporary. Removing an agent stops its active requests. Completed actions, including creation of Xcode schemes, remain in effect. **Revoke All…** also clears agent approvals and turns off **Allow any agent**.
 
 **Allow any agent** lets any process running under your account use MCP. Turn it off to use the saved approvals again. Virtual machine permissions, project access, temporary pauses and managed restrictions still apply in both modes.
 

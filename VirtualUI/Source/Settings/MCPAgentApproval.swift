@@ -68,6 +68,7 @@ public struct MCPAgentApproval: View {
 private final class AgentApprovalWindow: NSObject, NSWindowDelegate {
     private var continuation: CheckedContinuation<MCPAgentApproval.Decision, Never>?
     private var panel: NSPanel?
+    private var attentionRequest: Int?
 
     func present(_ agent: MCPAgent) async -> MCPAgentApproval.Decision {
         await withTaskCancellationHandler {
@@ -80,11 +81,18 @@ private final class AgentApprovalWindow: NSObject, NSWindowDelegate {
                 panel.title = String(localized: "MCP Access", bundle: #bundle)
                 panel.isReleasedWhenClosed = false
                 panel.hidesOnDeactivate = false
+                panel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
                 panel.delegate = self
                 self.panel = panel
                 panel.center()
-                NSApp.activate()
+                if !NSApp.isActive {
+                    attentionRequest = NSApp.requestUserAttention(.criticalRequest)
+                }
+                if NSApp.isHidden { NSApp.unhide(nil) }
                 panel.makeKeyAndOrderFront(nil)
+                NSApp.activate()
+                // macOS can leave focus with the requesting app. Keep the prompt visible in that case.
+                if !NSApp.isActive { panel.orderFrontRegardless() }
             }
         } onCancel: {
             Task { @MainActor in self.finish(.deny) }
@@ -96,6 +104,10 @@ private final class AgentApprovalWindow: NSObject, NSWindowDelegate {
     private func finish(_ decision: MCPAgentApproval.Decision) {
         guard let continuation else { return }
         self.continuation = nil
+        if let attentionRequest {
+            NSApp.cancelUserAttentionRequest(attentionRequest)
+            self.attentionRequest = nil
+        }
         panel?.delegate = nil
         panel?.orderOut(nil)
         panel = nil
@@ -105,6 +117,7 @@ private final class AgentApprovalWindow: NSObject, NSWindowDelegate {
 
 private struct MCPAgentDetails: View {
     let agent: MCPAgent
+    var pathLineLimit: Int? = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -119,7 +132,7 @@ private struct MCPAgentDetails: View {
             Text(verbatim: agent.path)
                 .font(.callout)
                 .foregroundStyle(.secondary)
-                .lineLimit(3)
+                .lineLimit(pathLineLimit)
                 .truncationMode(.middle)
                 .help(agent.path)
         }
@@ -141,10 +154,10 @@ struct MCPAgentSettings: View {
                         .settingsListItemTitle()
                 }
                 ForEach(session.approvedMCPAgents) { agent in
-                    row(agent, temporary: false)
+                    MCPAgentRow(agent: agent, temporary: false) { remove(agent) }
                 }
                 ForEach(session.temporaryMCPAgents) { agent in
-                    row(agent, temporary: true)
+                    MCPAgentRow(agent: agent, temporary: true) { remove(agent) }
                 }
             }
             .disabled(!session.isUnlocked)
@@ -166,25 +179,71 @@ struct MCPAgentSettings: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func row(_ agent: MCPAgent, temporary: Bool) -> some View {
-        HStack {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: agent.executable.path))
+    private func remove(_ agent: MCPAgent) {
+        do { try session.revokeMCPAgent(agent) }
+        catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct MCPAgentRow: View {
+    let agent: MCPAgent
+    let temporary: Bool
+    let remove: () -> Void
+
+    @State private var showingDetails = false
+    @State private var icon: NSImage?
+    @State private var bundleIdentifier: String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: icon ?? NSWorkspace.shared.icon(for: .application))
                 .resizable()
                 .frame(width: 32, height: 32)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: agent.name).settingsListItemTitle()
-                if temporary {
-                    Text("This connection only", bundle: #bundle).font(.callout).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: agent.displayName).settingsListItemTitle()
+                Group {
+                    if let identifier = bundleIdentifier ?? agent.signature?.identifier {
+                        Text(verbatim: identifier).monospaced()
+                    } else {
+                        Text("Unverified developer", bundle: #bundle)
+                    }
                 }
-                MCPAgentDetails(agent: agent)
+                .font(.callout)
+                .foregroundStyle(.secondary)
             }
+            .lineLimit(1)
+            .truncationMode(.middle)
             Spacer()
-            Button("Remove") {
-                do { try session.revokeMCPAgent(agent) }
-                catch { self.error = error.localizedDescription }
+            Button {
+                showingDetails.toggle()
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.title3)
             }
-            .fixedSize()
+            .buttonStyle(.borderless)
+            .help(Text("Show details for \(agent.displayName)", bundle: #bundle))
+            .accessibilityLabel(Text("Show details for \(agent.displayName)", bundle: #bundle))
+            .popover(isPresented: $showingDetails) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: agent.displayName).font(.headline)
+                    MCPAgentDetails(agent: agent, pathLineLimit: nil)
+                    if temporary {
+                        SettingsCaption("This connection only")
+                    }
+                }
+                .padding()
+                .frame(width: 380, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Remove", action: remove)
+                .fixedSize()
+        }
+        .task(id: agent.id) {
+            let info = await agent.applicationInfo()
+            guard !Task.isCancelled else { return }
+            bundleIdentifier = info.bundleIdentifier
+            icon = NSWorkspace.shared.icon(forFile: info.iconURL.path)
         }
     }
 }
@@ -209,7 +268,16 @@ private let exampleAgent = MCPAgent(
     MCPAgentSettings(session: session)
         .task {
             try? await session.unlock()
-            try? await session.approveMCPAgent(exampleAgent, remember: true) { true }
+            let codex = MCPAgent(
+                executable: URL(filePath: "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"),
+                signature: .init(team: "2DC432GLL2", identifier: "codex", distribution: .developerID)
+            )
+            let claude = MCPAgent(
+                executable: URL(filePath: "/usr/local/bin/claude"),
+                signature: .init(team: "Q6L2SF6YDW", identifier: "com.anthropic.claude-code", distribution: .developerID)
+            )
+            try? await session.approveMCPAgent(codex, remember: true) { true }
+            try? await session.approveMCPAgent(claude, remember: false) { true }
             try? await session.approveMCPAgent(MCPAgent(executable: URL(filePath: "/usr/bin/python3")), remember: false) { true }
         }
 }
