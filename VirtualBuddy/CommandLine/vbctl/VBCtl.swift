@@ -227,7 +227,11 @@ extension VBCtl {
     struct Stop: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Shut down a virtual machine.",
-            discussion: "Asks the guest to shut down, which it may take a while to do, or refuse."
+            discussion: """
+            The guest can refuse to shut down. Use --yes only on a trusted, unlocked macOS guest with an English desktop. \
+            VirtualBuddy looks for the new power dialog and clicks Shut Down once. This requires Control permission. \
+            Save prompts and other dialogs are left alone.
+            """
         )
 
         @OptionGroup var machine: MachineArgument
@@ -238,9 +242,18 @@ extension VBCtl {
         @Flag(name: .long, help: "Wait until the virtual machine has shut down.")
         var wait = false
 
+        @Flag(name: .shortAndLong, help: "Confirm the macOS power dialog and wait for shutdown (default timeout: \(ControlProtocol.shutdownTimeout) seconds). Incompatible with --force.")
+        var yes = false
+
         @OptionGroup var options: ControlOptions
 
-        func run() async throws { try await options.run(.stop(vm: machine.reference, force: force, wait: wait)) }
+        func validate() throws {
+            guard !force || !yes else { throw ValidationError("Choose either --yes or --force.") }
+        }
+
+        var command: ControlCommand { .stop(vm: machine.reference, force: force, wait: wait || yes, confirm: yes) }
+
+        func run() async throws { try await options.run(command) }
     }
 
     struct Pause: AsyncParsableCommand {

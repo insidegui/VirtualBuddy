@@ -6,7 +6,10 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    static let version = 4
+    static let version = 5
+
+    /// Includes Vision's first recognition pass after launching the app.
+    static let shutdownTimeout = 120
 
     /// A day. A command that should wait for as long as the tool runs leaves the timeout out.
     static let maximumTimeout: Double = 86_400
@@ -53,7 +56,7 @@ enum ControlCommand: Codable, Sendable {
 
     case open(vm: String)
     case start(vm: String, options: ControlStartOptions)
-    case stop(vm: String, force: Bool, wait: Bool)
+    case stop(vm: String, force: Bool, wait: Bool, confirm: Bool)
     case pause(vm: String)
     case resume(vm: String)
     case save(vm: String)

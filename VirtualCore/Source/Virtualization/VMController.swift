@@ -243,6 +243,7 @@ public final class VMController: ObservableObject {
     }
 
     private var instance: VMInstance?
+    public var currentRun: VMRun? { instance?.run }
     public var debugGuestSession: HostGuestSession? { instance?.guestSession }
     public func connectDebugger(to port: UInt32) async throws -> VZVirtioSocketConnection {
         guard let instance else { throw Failure("The virtual machine stopped before the debugger connected.") }
@@ -251,8 +252,9 @@ public final class VMController: ObservableObject {
 
     
     private func createInstance() throws -> VMInstance {
-        let newInstance = VMInstance(with: virtualMachineModel, library: library, onVMStop: { [weak self] error in
-            self?.handleInstanceStopped(error)
+        let newInstance = VMInstance(with: virtualMachineModel, library: library, onVMStop: { [weak self] run, error in
+            guard let self, self.currentRun === run else { return }
+            self.handleInstanceStopped(error)
         })
         
         newInstance.options = options
@@ -776,14 +778,16 @@ public final class VMController: ObservableObject {
     }
 
     /// Asks the guest to shut down. The state changes once the guest has actually stopped.
-    public func stop() async throws {
+    /// The optional validation runs under the lifecycle lease immediately before the request.
+    public func stop(validating validate: () throws -> Void = {}) async throws {
         try await lease.perform {
+            try validate()
             guard state.isRunning else { return }
 
             do {
                 let instance = try ensureInstance()
 
-                try await instance.stop()
+                try instance.stop()
             } catch {
                 reconcileState(after: error)
                 throw error

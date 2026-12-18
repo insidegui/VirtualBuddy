@@ -13,7 +13,7 @@ enum VMDisplayCapture {
                               output: CGSize) async throws -> (SCContentFilter, SCStreamConfiguration) {
         let content = try await SCShareableContent.currentProcess
         guard geometry.matches(session), let view = session.displayView(),
-              let window = view.window, !window.isMiniaturized, window.isVisible,
+              let window = view.window,
               let target = content.windows.first(where: { $0.windowID == window.windowNumber }),
               let display = view.virtualMachine?.graphicsDevices.first?.displays.first,
               display.sizeInPixels.width > 0, display.sizeInPixels.height > 0, !view.bounds.isEmpty else {
@@ -34,8 +34,10 @@ enum VMDisplayCapture {
     }
 
     @MainActor
-    static func frame(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize) async throws -> CGImage {
+    static func frame(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize,
+                      scalesToFit: Bool = false) async throws -> CGImage {
         let (filter, config) = try await configuration(for: session, geometry: geometry, output: output)
+        if scalesToFit { config.scalesToFit = true }
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         try Task.checkCancellation()
         guard image.width == config.width, image.height == config.height, geometry.matches(session) else {

@@ -42,7 +42,8 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `library` | Opens the library window. |
 | `open <vm>` | Opens a virtual machine's window without starting it. |
 | `start` (`boot`) `<vm>` | Starts a virtual machine, continuing from its saved state if it has one and resuming it if it's paused. `--recovery`, `--dfu` and `--install-device` choose how it starts. `--discard-saved-state` deletes the saved state first. `--wait-for-guest` waits for VirtualBuddyGuest. Use [`--wait-for interactive`](VMInput.md#wait-for-the-screen-in-scripts) to wait for a usable screen or `--wait-for display` for the first frame. |
-| `stop <vm> [--wait] [--force]` | Asks the guest to shut down. `--force` stops it immediately, which can lose data. |
+| `stop <vm> [--wait] [--yes]` | Asks the guest to shut down. `--wait` waits for guest shutdown. [`--yes`](#shut-down-a-macos-guest) confirms the macOS power dialog and implies `--wait`. |
+| `stop <vm> --force` | Stops the VM immediately, which can lose data. Incompatible with `--yes`. |
 | `pause <vm>`, `resume <vm>` | Pauses or resumes a virtual machine. |
 | `save <vm>` | Saves the virtual machine's state and stops it. |
 | `guest status <vm> [--wait]` | Shows whether VirtualBuddyGuest is connected. |
@@ -70,6 +71,18 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `reset <vm>` | Resets a virtual machine to the base image it was created from, deleting everything it changed. |
 
 Changing the display, shared folders, network and USB devices applies to a running virtual machine. `vbctl help <command>` describes each command in full.
+
+### Shut down a macOS guest
+
+```sh
+vbctl stop "CI Runner" --yes
+```
+
+Use `--yes` (or `-y`) only on a trusted macOS VM. It requires a Mac running macOS 14.4 or later, [Control permission](VMInput.md#choose-who-can-do-what), an attached pointer and an unlocked English desktop with the **File** and **Edit** menus visible. Keep the VM window open. It can be behind other windows. On macOS 27 or later, VirtualBuddy also tries to read a minimized window. No SSH connection or VirtualBuddyGuest installation is needed.
+
+VirtualBuddy checks the screen locally, asks the guest to shut down, then looks briefly for a new power dialog with **Shut Down**, **Restart**, **Sleep** and **Cancel**. It clicks **Shut Down** once if the dialog is stable and still matches. A guest app could imitate this dialog. Avoid interacting with the VM or resizing its display during the check.
+
+The command waits up to 120 seconds by default, including the screen checks. The first attempt after opening VirtualBuddy can take longer while text recognition starts. It can return earlier if it can’t verify the dialog. It never forces the VM off or answers save prompts. If it times out (exit code 7), check the VM before retrying. The guest may still be shutting down. Plain `stop` and `stop --wait` never read the display or send input.
 
 ### Guest IP and SSH
 
@@ -159,6 +172,6 @@ That check establishes what's talking to the app, not what started it. While com
 - `vbctl` can't change security settings, approve deep link clients, or approve service tunnels.
 - Service tunnels it adds are reviewed at the level you chose.
 
-MCP has its own socket and switch in Security settings. The signed helper can request only approved automation actions. For `vbctl`, only screen capture, screen waits, and input require [automation permissions](VMInput.md). Other management commands keep their existing permissions. Choose **Manage Permissions…** in Security settings or **Automation** in the virtual machine’s settings.
+MCP has its own socket and switch in Security settings. The signed helper can request only approved automation actions. For `vbctl`, screen capture, screen waits and input require [automation permissions](VMInput.md). This includes `stop --yes`. Other management commands keep their existing permissions. Choose **Manage Permissions…** in Security settings or **Automation** in the virtual machine’s settings.
 
 On a managed Mac, your organization can [disable command-line access](ManagedPreferences.md#disable-command-line-access).
