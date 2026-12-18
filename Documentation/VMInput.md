@@ -8,7 +8,7 @@ VirtualBuddy can send keyboard and pointer input to a virtual machine and captur
 2. Select **Allow MCP access** for MCP clients or turn on [command-line access](CommandLine.md#turn-it-on) for scripts. You can use either or both.
 3. Click **Manage Permissions…**. Choose an access level for each virtual machine or use **Set All to** to change the current library at once.
 
-**Set All to** applies Off, View, or Control to the virtual machines in the list. Unavailable virtual machines and those with duplicate identifiers are skipped. When you increase access, you can review sharing settings in one sheet. Choosing **Off** leaves agent approvals, project access, and the default for new virtual machines unchanged.
+**Set All to** applies Off, View, or Control to the virtual machines in the list. Unavailable virtual machines and those with duplicate identifiers are skipped. When you increase access, the review sheet shows sharing icons beside each virtual machine. Click anywhere in a row to see its sharing settings. Choosing **Off** leaves agent approvals, project access, and the default for new virtual machines unchanged.
 
 **Default for new virtual machines** starts at **Off**. Choose **View** or **Control** to grant that permission when you create a virtual machine, duplicate one in VirtualBuddy, or create one from a base image. At least one automation interface must be on at creation. Changes to the default leave existing permissions alone. Opening, importing, or discovering an existing virtual machine doesn’t apply the default.
 

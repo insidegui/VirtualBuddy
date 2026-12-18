@@ -74,12 +74,10 @@ struct AutomationApprovalSheet: View {
             case .library(let machines):
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Review sharing settings before granting access.", bundle: #bundle)
-                    SettingsItemList(maximumHeight: 240) {
-                        ForEach(machines) { machine in
-                            DisclosureGroup {
-                                AutomationSharingList(sharing: machine.sharing)
-                            } label: {
-                                Text(verbatim: machine.name).settingsListItemTitle()
+                    ScrollViewReader { proxy in
+                        SettingsItemList(maximumHeight: 240) {
+                            ForEach(machines) { machine in
+                                AutomationSharingRow(machine: machine) { proxy.scrollTo(machine.id) }
                             }
                         }
                     }
@@ -170,6 +168,100 @@ struct AutomationApprovalSheet: View {
             .keyboardShortcut(.defaultAction)
         }
         .controlSize(.large)
+    }
+}
+
+private struct AutomationSharingRow: View {
+    let machine: AutomationApprovalSheet.Machine
+    let reveal: () -> Void
+
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+                    expanded.toggle()
+                    if expanded { reveal() }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.forward")
+                        .font(.caption.bold())
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
+                        .accessibilityHidden(true)
+                    Text(verbatim: machine.name)
+                        .settingsListItemTitle()
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(machine.name)
+                    Spacer(minLength: 8)
+                    AutomationSharingIcons(sharing: machine.sharing)
+                        .fixedSize()
+                }
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(Text(expanded ? "Expanded" : "Collapsed", bundle: #bundle))
+
+            if expanded {
+                // Give the self-sizing sheet one target height, even while the details fade in.
+                AutomationSharingList(sharing: machine.sharing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+private struct AutomationSharingIcons: View {
+    let sharing: AutomationSharingSummary
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if sharing.clipboard != .disabled {
+                indicator("clipboard", label: sharing.clipboard == .guestApp
+                          ? Text("Clipboard via VirtualBuddyGuest", bundle: #bundle)
+                          : Text("Clipboard", bundle: #bundle))
+            }
+            if sharing.folders > 0 {
+                indicator("folder", count: sharing.folders,
+                          label: Text("Shared folders (\(sharing.folders)), writable (\(sharing.writableFolders))", bundle: #bundle))
+            }
+            if sharing.tunnels > 0 {
+                indicator("point.bottomleft.forward.to.point.topright.scurvepath", count: sharing.tunnels,
+                          label: Text("Service tunnels (\(sharing.tunnels))", bundle: #bundle))
+            }
+            if sharing.configuredUSB > 0 {
+                indicator("cable.connector", count: sharing.configuredUSB,
+                          label: Text("Configured USB devices (\(sharing.configuredUSB))", bundle: #bundle))
+            }
+            if sharing.microphone {
+                indicator("mic", label: Text("Microphone", bundle: #bundle))
+            }
+            if sharing.clipboard == .disabled && sharing.folders == 0 && sharing.tunnels == 0 &&
+                sharing.configuredUSB == 0 && !sharing.microphone {
+                Text("No sharing", bundle: #bundle)
+                    .font(.callout)
+            }
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    private func indicator(_ symbol: String, count: Int? = nil, label: Text) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol)
+            if let count {
+                Text(count, format: .number).font(.callout.monospacedDigit())
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .help(label)
     }
 }
 
@@ -280,10 +372,21 @@ private struct AutomationSharingList: View {
 }
 
 #Preview("Allow All") {
-    let library = VMLibraryController.preview
-    AutomationApprovalSheet(scope: .library(library.virtualMachines.map {
-        .init(id: $0.id, name: $0.name, sharing: .init(vm: $0, library: library))
-    }), access: .control) { _ in }
+    let machines: [AutomationApprovalSheet.Machine] = [
+        .init(id: "mac", name: "macOS 27", sharing: .init(
+            clipboard: .guestApp, folders: 1, writableFolders: 1, tunnels: 3, configuredUSB: 2,
+            attachedUSB: 1, microphone: true
+        )),
+        .init(id: "linux", name: "Linux Development", sharing: .init(
+            clipboard: .enabled, folders: 2, writableFolders: 0, tunnels: 0, configuredUSB: 0,
+            attachedUSB: nil, microphone: false
+        )),
+        .init(id: "isolated", name: "Isolated", sharing: .init(
+            clipboard: .disabled, folders: 0, writableFolders: 0, tunnels: 0, configuredUSB: 0,
+            attachedUSB: nil, microphone: false
+        ))
+    ]
+    AutomationApprovalSheet(scope: .library(machines), access: .control) { _ in }
 }
 
 #Preview("New Virtual Machines") {
