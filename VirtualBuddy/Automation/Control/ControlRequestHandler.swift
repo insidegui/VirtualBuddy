@@ -44,8 +44,9 @@ final class ControlRequestHandler {
             return .message("Opened \(vm.name.wrappedInSmartQuotes).")
         case .start(let vm, let options):
             return try await start(try installedMachine(vm), options: options, timeout: timeout, report: report)
-        case .stop(let vm, let force, let wait):
-            return try await stop(try machine(vm), force: force, wait: wait, timeout: timeout)
+        case .stop(let vm, let force, let wait, let confirm):
+            guard !force || !confirm else { throw ControlError(.failure, "Choose either --yes or --force.") }
+            return try await stop(try machine(vm), force: force, wait: wait, confirm: confirm, timeout: timeout)
         case .pause(let vm):
             let vm = try machine(vm)
             let controller = try sessionController(for: vm)
@@ -117,6 +118,8 @@ final class ControlRequestHandler {
 
         case .networkStatus(let vm):
             return .network(network(of: try machine(vm)))
+        case .networkSnapshot(let vm, let mac):
+            return .networkSnapshot(try networkSnapshot(of: machine(vm), mac: mac))
         case .networkReconnect(let vm):
             let vm = try machine(vm)
             let controller = try liveController(for: vm)
@@ -269,7 +272,7 @@ final class ControlRequestHandler {
         return .machine(detail(for: vm))
     }
 
-    private func stop(_ vm: VBVirtualMachine, force: Bool, wait: Bool, timeout: Double?) async throws -> ControlPayload {
+    private func stop(_ vm: VBVirtualMachine, force: Bool, wait: Bool, confirm: Bool, timeout: Double?) async throws -> ControlPayload {
         let controller = try sessionController(for: vm)
         guard controller.state.isActive else { throw automation.invalidState(vm, controller, "so there's nothing to stop") }
 
@@ -278,16 +281,42 @@ final class ControlRequestHandler {
             return .message("Stopped \(vm.name.wrappedInSmartQuotes).")
         }
 
-        try await automation.shutdown(vm, controller: controller)
-
-        guard wait else { return .message("Asked \(vm.name.wrappedInSmartQuotes) to shut down.") }
-
-        try await self.wait(
-            timeout: timeout,
-            expiry: ControlError(.timedOut, "\(vm.name.wrappedInSmartQuotes) is still shutting down. A guest can refuse to, for example because of unsaved documents. Pass --force to stop it regardless.")
-        ) { !controller.state.isActive }
+        guard let run = controller.currentRun, controller.state.isRunning || controller.state.isPaused else {
+            throw automation.invalidState(vm, controller, "so it can't be asked to shut down")
+        }
+        if confirm {
+            guard #available(macOS 14.4, *), vm.configuration.systemType == .mac else {
+                throw ControlError(.unsupported, "--yes requires a macOS guest and a Mac running macOS 14.4 or later.")
+            }
+            try await interaction.confirmShutdown(of: vm, controller: controller, run: run,
+                                                  timeout: timeout ?? Double(ControlProtocol.shutdownTimeout))
+        } else {
+            try await automation.shutdown(vm, controller: controller)
+            guard wait else { return .message("Asked \(vm.name.wrappedInSmartQuotes) to shut down.") }
+            try await self.wait(
+                timeout: timeout,
+                expiry: ControlError(.timedOut, "\(vm.name.wrappedInSmartQuotes) is still running. Check the guest for a shutdown dialog or unsaved documents.")
+            ) { try Self.didShutDown(run, controller: controller) }
+        }
 
         return .message("\(vm.name.wrappedInSmartQuotes) shut down.")
+    }
+
+    static func didShutDown(_ run: VMRun, controller: VMController) throws -> Bool {
+        guard controller.currentRun === run else {
+            throw ControlError(.invalidState, "The virtual machine was saved or replaced during shutdown.")
+        }
+        switch run.phase {
+        case .guestStopped: return true
+        case .failed(let error): throw ControlError(.failure, error.localizedDescription)
+        case .forced, .saved: throw ControlError(.invalidState, "The host stopped the virtual machine during shutdown.")
+        case .cleaningUp: return false
+        case .active:
+            guard controller.state.isRunning else {
+                throw ControlError(.invalidState, "The virtual machine changed state during shutdown.")
+            }
+            return false
+        }
     }
 
     // MARK: - Guest
@@ -622,6 +651,43 @@ final class ControlRequestHandler {
     }
 
     // MARK: - Network
+
+    private func networkSnapshot(of vm: VBVirtualMachine, mac: String?) throws -> ControlNetworkSnapshot {
+        let controller = try sessionController(for: vm)
+        guard case .running = controller.state, let network = controller.liveNetwork else {
+            throw ControlError(.invalidState, "Start or resume the virtual machine before looking up its address.")
+        }
+        let index = try Self.natDevice(in: network.devices, mac: mac)
+        let address = network.devices[index].macAddress
+        for other in library.activeVMControllers.compactMap(\.object) where other !== controller && other.state.isActive {
+            if other.liveNetwork?.devices.contains(where: { $0.isAttached && $0.macAddress == address }) == true {
+                throw ControlError(.ambiguous, "Another virtual machine is using MAC address \(address).")
+            }
+        }
+        return ControlNetworkSnapshot(uuid: vm.uuid, instanceID: network.instanceID, index: index, macAddress: address)
+    }
+
+    static func natDevice(in devices: [VMLiveNetwork.Device], mac: String?) throws -> Int {
+        let matches = devices.indices.filter { mac == nil || devices[$0].macAddress == mac }
+        if mac != nil && matches.isEmpty {
+            throw ControlError(.notFound, "No network adapter matches --mac. Check 'vbctl network status'.")
+        }
+        let attached = matches.filter { devices[$0].isAttached }
+        if !matches.isEmpty && attached.isEmpty {
+            throw ControlError(.invalidState, "The network adapter is disconnected.")
+        }
+        let nat = attached.filter { devices[$0].isNAT }
+        guard let index = nat.first else {
+            throw ControlError(.unsupported, "Guest IP discovery requires a NAT adapter using DHCP.")
+        }
+        guard !attached.contains(where: { $0 != index && devices[$0].macAddress == devices[index].macAddress }) else {
+            throw ControlError(.ambiguous, "Multiple adapters use the same MAC address.")
+        }
+        guard nat.count == 1 else {
+            throw ControlError(.ambiguous, "Multiple NAT adapters are attached. Choose one with --mac.")
+        }
+        return index
+    }
 
     private func network(of vm: VBVirtualMachine) -> ControlNetwork {
         let controller = automation.controller(for: vm)

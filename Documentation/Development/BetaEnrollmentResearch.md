@@ -62,7 +62,7 @@ The timestamp can predate a revalidation. A missing cache entry, an external res
 
 ## Signed profile verification
 
-On December 17, 2026, a signed-out macOS 27.3 VM running build `26C60` used VirtualBuddyGuest’s **macOS Beta Updates…** window to request the profile from a locally configured host. System Settings showed **Developer ID Application: Buddy Software LTDA (8C7439RJLG)**. The SHA-384 of the file in the guest matched the [catalog](../data/beta_profiles_v1.json). The profile was installed in Device Management with administrator approval.
+On December 17, 2026, a signed-out macOS 27.3 VM running build `26C60` used VirtualBuddyGuest’s **macOS Beta Updates…** window to request the profile from a locally configured host. System Settings showed **Developer ID Application: Buddy Software LTDA (8C7439RJLG)**. The SHA-384 of the file in the guest matched the [catalog](../../data/beta_profiles_v1.json). The profile was installed in Device Management with administrator approval.
 
 | Observation | Software Update offer |
 | --- | --- |
@@ -85,7 +85,7 @@ For a hidden Settings row, [opening the Beta Updates sheet directly](https://www
 
 ## Developer Beta profiles from discussion #194
 
-The [catalog](../data/beta_profiles_v1.json) uses the main Developer Beta recipe for each major release in [discussion #194](https://github.com/insidegui/VirtualBuddy/discussions/194). The audience UUID and Apple catalog filename in each signed profile were checked against those recipes. Only the Golden Gate profile has been exercised in a guest. The thread reports mixed results with a separate 15.1 audience, so the Sequoia profile uses the original 15 recipe.
+The [catalog](../../data/beta_profiles_v1.json) uses the main Developer Beta recipe for each major release in [discussion #194](https://github.com/insidegui/VirtualBuddy/discussions/194). The audience UUID and Apple catalog filename in each signed profile were checked against those recipes. Only the Golden Gate profile has been exercised in a guest. The thread reports mixed results with a separate 15.1 audience, so the Sequoia profile uses the original 15 recipe.
 
 | Target | MobileAsset audience | Apple catalog prefix |
 | --- | --- | --- |

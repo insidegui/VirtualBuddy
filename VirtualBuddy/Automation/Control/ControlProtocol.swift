@@ -6,7 +6,11 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    static let version = 3
+    // Older versions interpret the booted alias as a literal VM name.
+    static let version = 6
+
+    /// Includes Vision's first recognition pass after launching the app.
+    static let shutdownTimeout = 120
 
     /// A day. A command that should wait for as long as the tool runs leaves the timeout out.
     static let maximumTimeout: Double = 86_400
@@ -53,7 +57,7 @@ enum ControlCommand: Codable, Sendable {
 
     case open(vm: String)
     case start(vm: String, options: ControlStartOptions)
-    case stop(vm: String, force: Bool, wait: Bool)
+    case stop(vm: String, force: Bool, wait: Bool, confirm: Bool)
     case pause(vm: String)
     case resume(vm: String)
     case save(vm: String)
@@ -79,6 +83,7 @@ enum ControlCommand: Codable, Sendable {
     case shareRemove(vm: String, path: String)
 
     case networkStatus(vm: String)
+    case networkSnapshot(vm: String, mac: String?)
     case networkReconnect(vm: String)
     case networkBridge(vm: String, interface: String)
 
@@ -181,6 +186,7 @@ enum ControlPayload: Codable, Sendable {
     case display(ControlDisplay)
     case shares([ControlShare])
     case network(ControlNetwork)
+    case networkSnapshot(ControlNetworkSnapshot)
     case usb([ControlUSBDevice])
     case baseImages([ControlBaseImage])
     case baseImage(ControlBaseImage)
@@ -295,6 +301,14 @@ struct ControlShare: Codable, Sendable {
     var name: String
     var readOnly: Bool
     var enabled: Bool
+}
+
+/// A single attached NAT device. The instance ID changes on every boot, even when the MAC is reused.
+struct ControlNetworkSnapshot: Codable, Sendable, Equatable {
+    let uuid: UUID
+    let instanceID: UUID
+    let index: Int
+    let macAddress: String
 }
 
 struct ControlNetwork: Codable, Sendable {

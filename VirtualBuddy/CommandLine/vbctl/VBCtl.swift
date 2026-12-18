@@ -3,8 +3,8 @@ import Foundation
 
 /// Controls VirtualBuddy and its virtual machines from the command line.
 ///
-/// The tool is the app's own executable under another name. It does nothing by itself: every command is
-/// sent to the running app over a local socket. The MCP server has its own socket and access switch.
+/// The tool is the app's own executable under another name. It requests VM state and changes from
+/// the running app over a local socket. The MCP server has its own socket and access switch.
 struct VBCtl: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vbctl",
@@ -13,7 +13,8 @@ struct VBCtl: AsyncParsableCommand {
         Enable command-line access (or MCP access for 'vbctl mcp') in VirtualBuddy Settings → Security. VirtualBuddy is opened in the \
         background when it isn't running.
 
-        A virtual machine is referred to by its name, its UUID or the path of its bundle.
+        Use a virtual machine's name, UUID or bundle path. When exactly one virtual machine is booted, \
+        you can use 'booted' instead, as in `vbctl status booted`.
 
         Exit codes: 1 failure, 3 command-line access unavailable, 4 not found or ambiguous, 5 wrong state, \
         6 guest app unavailable or feature unsupported, 7 timed out, 8 needs review or restricted by your organization.
@@ -90,13 +91,15 @@ struct ControlOptions: ParsableArguments {
         }
     }
 
-    private static func printError(_ text: String) {
+    static func printError(_ text: String) {
         FileHandle.standardError.write(Data((text + "\n").utf8))
     }
 }
 
 struct MachineArgument: ParsableArguments {
-    @Argument(help: ArgumentHelp("The virtual machine's name, UUID or bundle path.", valueName: "vm"))
+    static let help = "The virtual machine's name, UUID or bundle path, or 'booted' if exactly one VM is booted."
+
+    @Argument(help: ArgumentHelp(Self.help, valueName: "vm"))
     var machine: String
 
     var reference: String { VMReference.normalized(machine) }
@@ -141,7 +144,7 @@ extension VBCtl {
     struct Status: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Show the status of VirtualBuddy, or of a virtual machine.")
 
-        @Argument(help: ArgumentHelp("The virtual machine's name, UUID or bundle path. Shows the app's status when left out.", valueName: "vm"))
+        @Argument(help: ArgumentHelp("\(MachineArgument.help) Shows the app's status when left out.", valueName: "vm"))
         var machine: String?
 
         @OptionGroup var options: ControlOptions
@@ -227,7 +230,11 @@ extension VBCtl {
     struct Stop: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Shut down a virtual machine.",
-            discussion: "Asks the guest to shut down, which it may take a while to do, or refuse."
+            discussion: """
+            The guest can refuse to shut down. Use --yes only on a trusted, unlocked macOS guest with an English desktop. \
+            VirtualBuddy looks for the new power dialog and clicks Shut Down once. This requires Control permission. \
+            Save prompts and other dialogs are left alone.
+            """
         )
 
         @OptionGroup var machine: MachineArgument
@@ -238,9 +245,18 @@ extension VBCtl {
         @Flag(name: .long, help: "Wait until the virtual machine has shut down.")
         var wait = false
 
+        @Flag(name: .shortAndLong, help: "Confirm the macOS power dialog and wait for shutdown (default timeout: \(ControlProtocol.shutdownTimeout) seconds). Incompatible with --force.")
+        var yes = false
+
         @OptionGroup var options: ControlOptions
 
-        func run() async throws { try await options.run(.stop(vm: machine.reference, force: force, wait: wait)) }
+        func validate() throws {
+            guard !force || !yes else { throw ValidationError("Choose either --yes or --force.") }
+        }
+
+        var command: ControlCommand { .stop(vm: machine.reference, force: force, wait: wait || yes, confirm: yes) }
+
+        func run() async throws { try await options.run(command) }
     }
 
     struct Pause: AsyncParsableCommand {
@@ -528,7 +544,7 @@ extension VBCtl {
     struct Network: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Manage the network of a running virtual machine.",
-            subcommands: [NetworkStatus.self, NetworkReconnect.self, NetworkBridge.self]
+            subcommands: [NetworkStatus.self, NetworkIP.self, NetworkWaitForSSH.self, NetworkReconnect.self, NetworkBridge.self]
         )
     }
 

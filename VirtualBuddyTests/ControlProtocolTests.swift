@@ -186,6 +186,25 @@ struct ControlProtocolTests {
         #expect(throws: AutomationFailure.self) { try media.validatedByteCount() }
     }
 
+    @Test func shutdownConfirmationIsOptInAndImpliesWaiting() throws {
+        for flag in ["--yes", "-y"] {
+            let stop = try VBCtl.Stop.parse(["Sequoia", flag, "--timeout", "12"])
+            let request = ControlRequest(command: stop.command, timeout: stop.options.timeout)
+            let decoded = try JSONDecoder().decode(ControlRequest.self, from: JSONEncoder().encode(request))
+            guard case .stop("Sequoia", false, true, true) = decoded.command else {
+                Issue.record("The shutdown request lost its confirmation or wait flag." as Comment)
+                return
+            }
+            #expect(decoded.timeout == 12)
+            #expect(throws: Error.self) { try VBCtl.Stop.parse(["Sequoia", flag, "--force"]) }
+        }
+        let plain = try VBCtl.Stop.parse(["Sequoia"])
+        #expect(!plain.yes && !plain.wait && !plain.force)
+        let waiting = try VBCtl.Stop.parse(["Sequoia", "--wait"])
+        #expect(!waiting.yes && waiting.wait)
+        #expect(throws: Error.self) { try VBCtl.Stop.parse(["Sequoia", "--yes", "--timeout", "0"]) }
+    }
+
     @Test func startupScreenWaitIsOptIn() throws {
         let start = try VBCtl.Start.parse(["Sequoia"])
         #expect(start.waitFor == .running)

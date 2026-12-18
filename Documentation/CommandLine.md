@@ -22,7 +22,11 @@ For tab completion, add the script that `vbctl --generate-completion-script zsh`
 
 ## Use it
 
-A virtual machine is referred to by its name, its UUID or the path of its bundle. Names aren't case-sensitive.
+Wherever a command takes `<vm>`, use the virtual machine's name, UUID or bundle path. Names aren't case-sensitive.
+
+When exactly one VM is booted, you can use `booted` instead. For example, `vbctl status booted` shows its details. VirtualBuddy counts VMs that are starting or paused, too. If no VM is booted or more than one is booted, the command exits with code 4. Use `vbctl list --running` to see which VM to specify.
+
+The alias is case-insensitive and takes precedence over a VM named `booted`. Use that VM's UUID or bundle path to select it explicitly.
 
 ```sh
 vbctl list                              # every virtual machine and its state
@@ -42,7 +46,8 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `library` | Opens the library window. |
 | `open <vm>` | Opens a virtual machine's window without starting it. |
 | `start` (`boot`) `<vm>` | Starts a virtual machine, continuing from its saved state if it has one and resuming it if it's paused. `--recovery`, `--dfu` and `--install-device` choose how it starts. `--discard-saved-state` deletes the saved state first. `--wait-for-guest` waits for VirtualBuddyGuest. Use [`--wait-for interactive`](VMInput.md#wait-for-the-screen-in-scripts) to wait for a usable screen or `--wait-for display` for the first frame. |
-| `stop <vm> [--wait] [--force]` | Asks the guest to shut down. `--force` stops it immediately, which can lose data. |
+| `stop <vm> [--wait] [--yes]` | Asks the guest to shut down. `--wait` waits for guest shutdown. [`--yes`](#shut-down-a-macos-guest) confirms the macOS power dialog and implies `--wait`. |
+| `stop <vm> --force` | Stops the VM immediately, which can lose data. Incompatible with `--yes`. |
 | `pause <vm>`, `resume <vm>` | Pauses or resumes a virtual machine. |
 | `save <vm>` | Saves the virtual machine's state and stops it. |
 | `guest status <vm> [--wait]` | Shows whether VirtualBuddyGuest is connected. |
@@ -61,6 +66,8 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `mcp [--vm <uuid>] [--no-launch]` | Runs the [local MCP server](VMInput.md#connect-an-mcp-client) over stdio on macOS 15 or later. Has its own access switch. |
 | `share list\|add\|remove <vm> [<path>] [--read-only]` | Manages shared folders. |
 | `network status\|reconnect <vm>`, `network bridge <vm> <interface>` | Manages the network. |
+| `network ip <vm> [--wait] [--mac <address>]` | Prints the [guest’s DHCP IPv4 address](#guest-ip-and-ssh). Add `--wait` to wait for a lease. |
+| `network wait-for-ssh <vm> [--port <port>] [--mac <address>]` | Prints the IPv4 address once the guest’s [SSH server responds](#guest-ip-and-ssh). The default port is 22. |
 | `usb list <vm>`, `usb attach\|detach <vm> <device>` | Attaches USB devices connected to your Mac. Requires macOS 27. |
 | `base list` | Lists the base images in the library. |
 | `base create <vm> [--name <name>]` | Creates a base image from a macOS virtual machine that's shut down. Requires macOS 27. |
@@ -68,6 +75,46 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `reset <vm>` | Resets a virtual machine to the base image it was created from, deleting everything it changed. |
 
 Changing the display, shared folders, network and USB devices applies to a running virtual machine. `vbctl help <command>` describes each command in full.
+
+### Shut down a macOS guest
+
+```sh
+vbctl stop "CI Runner" --yes
+```
+
+Use `--yes` (or `-y`) only on a trusted macOS VM. It requires a Mac running macOS 14.4 or later, [Control permission](VMInput.md#choose-who-can-do-what), an attached pointer and an unlocked English desktop with the **File** and **Edit** menus visible. Keep the VM window open. It can be behind other windows. On macOS 27 or later, VirtualBuddy also tries to read a minimized window. No SSH connection or VirtualBuddyGuest installation is needed.
+
+VirtualBuddy checks the screen locally, asks the guest to shut down, then looks briefly for a new power dialog with **Shut Down**, **Restart**, **Sleep** and **Cancel**. It clicks **Shut Down** once if the dialog is stable and still matches. A guest app could imitate this dialog. Avoid interacting with the VM or resizing its display during the check.
+
+The command waits up to 120 seconds by default, including the screen checks. The first attempt after opening VirtualBuddy can take longer while text recognition starts. It can return earlier if it can’t verify the dialog. It never forces the VM off or answers save prompts. If it times out (exit code 7), check the VM before retrying. The guest may still be shutting down. Plain `stop` and `stop --wait` never read the display or send input.
+
+### Guest IP and SSH
+
+Use these commands with a running virtual machine on the default NAT network. Neither requires VirtualBuddyGuest, screen access or an open desktop session.
+
+```sh
+vbctl network ip Sequoia
+vbctl network ip Sequoia --wait --timeout 30 --json
+vbctl network wait-for-ssh Sequoia --port 2222
+```
+
+`network ip` checks your Mac’s DHCP leases and network routes without contacting the guest. A lease can survive a reboot. To check that SSH is answering, turn on **Remote Login** in the guest or run an SSH server. Both `network ip --wait` and `network wait-for-ssh` wait up to 60 seconds by default. Use `--timeout` to change the total wait, including address discovery.
+
+For example, if you’ve already verified the guest’s host key under the SSH alias `sequoia`, you can keep using that alias when its address changes.
+
+```sh
+vbctl start Sequoia --quiet || exit $?
+ip=$(vbctl network wait-for-ssh Sequoia) || exit $?
+ssh -o HostName="$ip" -o HostKeyAlias=sequoia -o StrictHostKeyChecking=yes sequoia
+```
+
+The SSH check reads the server’s SSH-2 identification line and disconnects before authentication. This can appear in the guest’s SSH log. Use your SSH client to verify the host key and log in. Clones may share keys, so check the guest’s identity before making destructive changes.
+
+With `--json`, the result includes `uuid`, `macAddress`, `address`, `source` (`dhcp`), `leaseExpiresAt` and `observedAt`. The SSH command also returns `port` and `sshIdentificationReceived`. Without `--json`, both print just the IPv4 address, even with `--quiet`.
+
+- If you have several NAT adapters, use `vbctl network status <vm>` to choose one and pass its MAC address with `--mac`.
+- Discovery needs a current IPv4 lease associated with that MAC. Bridged networks, static addresses, IPv6-only guests and some Linux DHCP client identifiers are unsupported.
+- Conflicting addresses, overlapping routes or a different MAC in the Mac’s ARP cache can prevent discovery. If the SSH connection is denied, check the calling app’s local network permissions and sandbox.
 
 ### Service tunnels
 
@@ -103,14 +150,14 @@ Every virtual machine created from a base image starts out with the same account
 
 ### Scripts
 
-Add `--json` to any command for output that's meant to be parsed, `--quiet` to leave out progress and confirmations, and `--timeout <seconds>` to limit how long a command waits, up to 86,400 seconds (one day). Leave it out to wait indefinitely. Errors go to standard error, as JSON with a `code` and a `message` when `--json` is used.
+Add `--json` to any command for output that's meant to be parsed, `--quiet` to leave out progress and confirmations, and `--timeout <seconds>` to limit how long a command waits, up to 86,400 seconds (one day). Without a timeout, commands wait indefinitely unless they specify a default. Errors go to standard error, as JSON with a `code` and a `message` when `--json` is used.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success. |
 | 1 | The command failed. |
 | 3 | Command-line access is off, or VirtualBuddy couldn't be reached. |
-| 4 | Nothing matches the name, or more than one thing does. |
+| 4 | No match or an ambiguous result, including an unavailable or conflicting guest address. |
 | 5 | The virtual machine is in the wrong state for the command. |
 | 6 | VirtualBuddyGuest isn't connected, or the feature isn't supported. |
 | 7 | Timed out. |
@@ -129,6 +176,6 @@ That check establishes what's talking to the app, not what started it. While com
 - `vbctl` can't change security settings, approve deep link clients, or approve service tunnels.
 - Service tunnels it adds are reviewed at the level you chose.
 
-MCP has its own socket and switch in Security settings. The signed helper can request only approved automation actions. For `vbctl`, only screen capture, screen waits, and input require [automation permissions](VMInput.md). Other management commands keep their existing permissions. Choose **Manage Permissions…** in Security settings or **Automation** in the virtual machine’s settings.
+MCP has its own socket and switch in Security settings. The signed helper can request only approved automation actions. For `vbctl`, screen capture, screen waits and input require [automation permissions](VMInput.md). This includes `stop --yes`. Other management commands keep their existing permissions. Choose **Manage Permissions…** in Security settings or **Automation** in the virtual machine’s settings.
 
 On a managed Mac, your organization can [disable command-line access](ManagedPreferences.md#disable-command-line-access).

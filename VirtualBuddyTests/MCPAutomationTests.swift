@@ -3,13 +3,19 @@ import Testing
 @testable import VirtualBuddy
 @testable import VirtualCore
 
+private extension VMInteractionService {
+    func permits(_ request: ControlRequest) -> Bool {
+        permissionCheck(for: request)()
+    }
+}
+
 @MainActor
 struct MCPAutomationTests {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let suite = "MCPAutomationTests.\(UUID().uuidString)"
 
     private func withLibrary(
-        duplicate: Bool = false, allowAnyAgent: Bool = true,
+        duplicate: Bool = false, allowAnyAgent: Bool = true, secondName: String? = nil,
         body: (MCPControlServer, VMInteractionService, VBVirtualMachine, VBVirtualMachine) async throws -> Void
     ) async throws {
         defer {
@@ -19,7 +25,7 @@ struct MCPAutomationTests {
         let first = try VBVirtualMachine(bundleURL: root.appendingPathComponent("Allowed.vbvm"), isNewInstall: true)
         try first.saveMetadata()
         // A name-first lookup of the UUID would incorrectly resolve this other VM.
-        let second = try VBVirtualMachine(bundleURL: root.appendingPathComponent("\(first.uuid).vbvm"), isNewInstall: true)
+        let second = try VBVirtualMachine(bundleURL: root.appendingPathComponent("\(secondName ?? first.uuid.uuidString).vbvm"), isNewInstall: true)
         try second.saveMetadata()
         if duplicate { try FileManager.default.copyItem(at: first.bundleURL, to: root.appendingPathComponent("Copy.vbvm")) }
         let settings = VBSettingsContainer(with: try #require(UserDefaults(suiteName: suite)))
@@ -33,6 +39,46 @@ struct MCPAutomationTests {
         let service = VMInteractionService(automation: automation, security: security)
         let server = MCPControlServer(interaction: service, enabled: { true })
         try await body(server, service, first, second)
+    }
+
+    @Test func bootedRequiresExactlyOneRegisteredVMAndReservesTheName() async throws {
+        try await withLibrary(secondName: "Booted") { _, service, first, second in
+            let automation = service.automation
+            let library = automation.library
+            let handler = ControlRequestHandler(automation: automation)
+            let status = ControlRequest(command: .status(vm: "booted"))
+
+            await #expect {
+                try await handler.handle(status) { _ in }
+            } throws: { ($0 as? ControlError)?.code == .notFound }
+
+            let one = VMInstance(with: try automation.virtualMachine(named: first.name), library: library) { _, _ in }
+            library.registerBootedVM(one)
+            defer { library.unregisterBootedVM(one) }
+            guard case .machine(let detail) = try await handler.handle(status, report: { _ in }) else {
+                Issue.record("Expected the booted virtual machine's status" as Comment)
+                return
+            }
+            #expect(detail.machine.uuid == first.uuid)
+            #expect(try automation.virtualMachine(matching: "BOOTED").uuid == first.uuid)
+            #expect(try automation.virtualMachine(matching: second.uuid.uuidString).uuid == second.uuid)
+            #expect(try automation.virtualMachine(matching: second.bundleURL.path).uuid == second.uuid)
+
+            let screenshot = ControlRequest(command: .screenshot(vm: "booted"))
+            let check = service.permissionCheck(for: screenshot)
+            #expect(check())
+
+            let two = VMInstance(with: try automation.virtualMachine(named: second.name), library: library) { _, _ in }
+            library.registerBootedVM(two)
+            defer { library.unregisterBootedVM(two) }
+            await #expect {
+                try await handler.handle(status) { _ in }
+            } throws: { ($0 as? ControlError)?.code == .ambiguous }
+            #expect(!service.permits(screenshot))
+            #expect(check())
+            try service.security.setAccess(.off, for: AutomationIdentity(first))
+            #expect(!check())
+        }
     }
 
     @Test func unidentifiedAgentsCannotDiscoverMachinesOrReadStatusByDefault() async throws {

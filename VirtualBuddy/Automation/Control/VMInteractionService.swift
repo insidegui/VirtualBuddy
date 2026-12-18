@@ -16,21 +16,25 @@ final class DisplayGeometry {
     private weak var display: VZGraphicsDisplay?
     private weak var window: NSWindow?
     private let frame: CGRect
+    private let minimized: Bool
 
-    init?(_ session: VirtualMachineSessionUI) {
-        guard let view = session.displayView(), let window = view.window, window.isVisible, !window.isMiniaturized,
+    init?(_ session: VirtualMachineSessionUI, allowMinimized: Bool = false) {
+        guard let view = session.displayView(), let window = view.window,
+              window.isMiniaturized ? allowMinimized : window.isVisible,
               !view.bounds.isEmpty, let display = view.virtualMachine?.graphicsDevices.first?.displays.first,
               display.sizeInPixels.width > 0, display.sizeInPixels.height > 0 else { return nil }
         self.view = view
         self.display = display
         self.window = window
+        minimized = window.isMiniaturized
         size = display.sizeInPixels
         frame = view.convert(view.bounds, to: nil)
     }
 
     func matches(_ session: VirtualMachineSessionUI) -> Bool {
         guard let view, let display, let window else { return false }
-        return session.displayView() === view && view.window === window && window.isVisible && !window.isMiniaturized
+        return session.displayView() === view && view.window === window
+            && window.isMiniaturized == minimized && (minimized || window.isVisible)
             && view.virtualMachine?.graphicsDevices.first?.displays.first === display
             && display.sizeInPixels == size && view.convert(view.bounds, to: nil) == frame
     }
@@ -118,11 +122,12 @@ final class VMInteractionService {
         return security.effectiveAccess(for: identity)
     }
 
-    func permits(_ request: ControlRequest) -> Bool {
+    /// Recheck the original machine even if "booted" changes while a command is in flight.
+    func permissionCheck(for request: ControlRequest) -> ControlServer.PermissionCheck {
         let target: String
         let required: VMAccess
         switch request.command {
-        case .input(let vm, _, _, _):
+        case .input(let vm, _, _, _), .stop(let vm, _, _, true):
             target = vm
             required = .control
         case .start(let vm, let options) where options.waitsForScreen:
@@ -131,10 +136,14 @@ final class VMInteractionService {
         case .screenshot(let vm, _), .waitForScreen(let vm, _, _), .capture(let vm, _):
             target = vm
             required = .view
-        default: return true
+        default: return { true }
         }
-        guard let vm = try? automation.virtualMachine(matching: target) else { return false }
-        return access(vm).allows(required)
+        guard let vm = try? automation.virtualMachine(matching: target) else { return { false } }
+        return { [self] in
+            guard let current = automation.library.virtualMachines.first(where: { $0.id == vm.id }),
+                  current.uuid == vm.uuid else { return false }
+            return access(current).allows(required)
+        }
     }
 
     func record(_ operation: AutomationActivity.Operation, from source: AutomationActivity.Source, for vm: VBVirtualMachine) {
@@ -283,6 +292,89 @@ final class VMInteractionService {
         let image = try await VMDisplayCapture.frame(of: session, geometry: geometry, output: output)
         try verify(vm, session: session, geometry: geometry)
         return image
+    }
+
+    /// Hold the same reservations used by screenshots, streams and gestures across
+    /// the entire observation, including the gap between matching and clicking.
+    @available(macOS 14.4, *)
+    func withDialogSession<T>(for vm: VBVirtualMachine, languages: [String], control: Bool = false,
+                              regions: (CGSize) -> [CGRect] = { [CGRect(origin: .zero, size: $0)] },
+                              allowMinimized: Bool = false, prepare: () async throws -> Void = {},
+                              perform: (DialogSession) async throws -> T) async throws -> T {
+        let required: VMAccess = control ? .control : .view
+        guard access(vm).allows(required) else {
+            throw ControlError(.accessDisabled, "Check automation permissions for this VM and make sure automation isn’t paused.")
+        }
+        guard let session = automation.sessionManager.session(for: vm), let identity = session.automationIdentity else {
+            throw ControlError(.invalidState, "The virtual machine has no active session.")
+        }
+        let id = vm.uuid
+        guard !waiting.contains(id), !capturingDisplay.contains(id), !activeInput.contains(id) else {
+            throw ControlError(.invalidState, "Another screen observation or input command is in progress.")
+        }
+        waiting.insert(id)
+        capturingDisplay.insert(id)
+        if control { activeInput.insert(id) }
+        defer {
+            waiting.remove(id)
+            capturingDisplay.remove(id)
+            if control { activeInput.remove(id) }
+        }
+
+        try Task.checkCancellation()
+        try await prepare()
+        guard let geometry = DisplayGeometry(session, allowMinimized: allowMinimized),
+              let window = session.displayView()?.window else {
+            throw ControlError(.invalidState, "Open the virtual machine window and wait for the display to appear.")
+        }
+        var interrupted = false
+        func validate() throws {
+            try Task.checkCancellation()
+            guard self.access(vm).allows(required) else { throw ControlError(.accessDisabled, "Access was revoked.") }
+            guard !interrupted, self.automation.sessionManager.session(for: vm) === session, geometry.matches(session),
+                  case .active = session.controller.currentRun?.phase, window.attachedSheet == nil,
+                  !control || session.displayView(requiring: [.pointingDevice]) != nil else {
+                throw ControlError(.invalidState, "The display, input devices or user activity interrupted dialog recognition.")
+            }
+        }
+        try validate()
+        let events: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown,
+                                             .otherMouseDown, .mouseMoved, .leftMouseDragged, .scrollWheel]
+        let monitor = control ? NSEvent.addLocalMonitorForEvents(matching: events) { event in
+            if event.window === window { interrupted = true }
+            return event
+        } : nil
+        if control { session.onAutomationInterruption { interrupted = true } }
+        record(.observeScreen, from: .commandLine, for: vm)
+        security.setActiveCapture(.observing, for: identity)
+        defer {
+            interrupted = true
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            if control { session.onAutomationInterruption(nil) }
+            security.setActiveCapture(nil, for: identity)
+        }
+
+        func click(_ point: CGPoint) async throws {
+            try validate()
+            let pixel = VMInput.Pixel(x: Int(point.x * geometry.size.width), y: Int(point.y * geometry.size.height))
+            let action = VMInput.click(pixel, button: .left, count: 1, modifiers: [])
+            let delivery = try VMInputDelivery(session: session, action: action)
+            self.record(.click, from: .commandLine, for: vm)
+            try await delivery.send(timeout: nil)
+        }
+        let output = DisplayGeometry.scaledSize(geometry.size, limit: 3840)
+        let crops = regions(output)
+        func read() async throws -> [ScreenText] {
+            // Without upscaling, a small window can occupy only the top-left
+            // corner of the image. A match there would point to the wrong pixel.
+            let image = try await VMDisplayCapture.frame(of: session, geometry: geometry, output: output, scalesToFit: true)
+            try validate()
+            return try await ScreenTextRecognition.recognize(image, languages: languages, regions: crops)
+        }
+        var deliver: ((CGPoint) async throws -> Void)?
+        if control { deliver = click }
+        let dialog = DialogSession(read: read, validate: validate, click: deliver)
+        return try await perform(dialog)
     }
 
     struct ScreenResult {

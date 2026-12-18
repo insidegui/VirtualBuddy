@@ -45,13 +45,18 @@ extension VMAutomationService {
     }
 
     func shutdown(_ vm: VBVirtualMachine, controller: VMController) async throws {
-        guard controller.state.isRunning || controller.state.isPaused else {
+        guard let run = controller.currentRun, controller.state.isRunning || controller.state.isPaused else {
             throw invalidState(vm, controller, "so it can't be asked to shut down. Pass --force to stop it regardless")
         }
 
         // A paused guest can't act on the request.
         if controller.state.isPaused { try await controller.resume() }
         try Task.checkCancellation()
-        try await controller.stop()
+        try await controller.stop {
+            try Task.checkCancellation()
+            guard controller.currentRun === run, controller.state.isRunning, case .active = run.phase else {
+                throw ControlError(.invalidState, "The virtual machine changed before the shutdown request.")
+            }
+        }
     }
 }

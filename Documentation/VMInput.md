@@ -22,9 +22,9 @@ Select **Don’t show again** to skip future View and Control reviews for all vi
 | --- | --- | --- |
 | Off | Hidden from discovery and unavailable to tools | No screen capture, screen waits, or input |
 | View | Discovery, status, screen capture, and screen waits | Screen capture and screen waits |
-| Control | View plus keyboard, pointer, start, pause, resume, graceful shutdown and separately authorized Xcode debugging | Screen capture, screen waits, and input |
+| Control | View plus keyboard, pointer, start, pause, resume, graceful shutdown and separately authorized Xcode debugging | Screen capture, screen waits, input and [`stop --yes`](CommandLine.md#shut-down-a-macos-guest) |
 
-Approved agents share the same virtual machine permissions. **Command-line access is separate.** When it’s on, any process running under your account can use `vbctl`, including [management commands](CommandLine.md) such as configuration and reset. Virtual machine permissions apply only to screen capture, screen waits, and input through `vbctl`. Screen capture includes screenshots, frame sequences, and silent video recordings.
+Approved agents share the same virtual machine permissions. **Command-line access is separate.** When it’s on, any process running under your account can use `vbctl`, including [management commands](CommandLine.md) such as configuration and reset. Virtual machine permissions apply to screen capture, screen waits and input through `vbctl`. This includes `stop --yes`, which observes the screen and sends a click. Plain `stop` and `stop --wait` need only command-line access. Screen capture includes screenshots, frame sequences, and silent video recordings.
 
 Use a test virtual machine with only the resources it needs. An agent can see the screen and use signed-in accounts, shared folders, tunnels, network services, microphones, and USB devices available to the guest. Clipboard sharing through VirtualBuddyGuest can relay content between the Mac and other guests. These resources can change after approval. Existing tunnel review and [managed restrictions](ManagedPreferences.md#disable-command-line-access) still apply. Consider where your MCP client sends images, recordings, and typed text.
 
@@ -38,7 +38,7 @@ For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized re
 
 The same metadata is written to the system log, which outlasts the app. To review it, run `log show --last 1h --info --predicate 'eventMessage BEGINSWITH "Automation request"'` in Terminal.
 
-**Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screen capture, screen waits, and input. Pausing clears recent frames. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
+**Pause Automation** hides the virtual machine from MCP, blocks MCP requests, and stops `vbctl` screen capture, screen waits, and input, including automatic confirmation by `stop --yes`. Pausing clears recent frames. The virtual machine keeps running and retains its permissions. The Automation button shows an orange pause badge. Click **Resume Automation** in the same panel or quit VirtualBuddy to end the pause. You don’t need to unlock Settings. If you suspended access in an earlier build, click **Resume Automation** once to clear that suspension.
 
 Pausing leaves other `vbctl` commands available. Actions already sent to the guest may still take effect. To revoke access, unlock **Settings → Security**, click **Manage Permissions…**, and choose **Off**. Click **Revoke All…** to reset the default to Off and clear all permissions, including those for virtual machines no longer in the library. Turning off an interface disconnects its clients and preserves permissions.
 

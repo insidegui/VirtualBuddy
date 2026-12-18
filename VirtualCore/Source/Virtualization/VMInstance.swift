@@ -15,6 +15,17 @@ import VMBridge
 import VMBridgeVirtualization
 import ManagedPreferencesKit
 
+/// A lightweight identity for one boot or restore. Waiting for this run never retains
+/// its VM, and a later boot of the same library entry cannot satisfy the wait.
+@MainActor
+public final class VMRun {
+    public enum Phase {
+        case active, cleaningUp, guestStopped, forced, saved, failed(Error)
+    }
+
+    public fileprivate(set) var phase: Phase = .active
+}
+
 @MainActor
 public final class VMInstance: NSObject, ObservableObject {
 
@@ -26,6 +37,7 @@ public final class VMInstance: NSObject, ObservableObject {
 
     private var _virtualMachine: VZVirtualMachine?
     private var runtimeConfiguration: VZVirtualMachineConfiguration?
+    private let instanceID = UUID()
     /// Restore must reconstruct the original displays even when their runtime settings have changed.
     private var initialDisplayDevices: [VBDisplayDevice] = []
 
@@ -104,9 +116,10 @@ public final class VMInstance: NSObject, ObservableObject {
         }
     }
     
-    var onVMStop: (Error?) -> Void = { _ in }
+    let run = VMRun()
+    private let onVMStop: (VMRun, Error?) -> Void
     
-    init(with vm: VBVirtualMachine, library: VMLibraryController, onVMStop: @escaping (Error?) -> Void) {
+    init(with vm: VBVirtualMachine, library: VMLibraryController, onVMStop: @escaping (VMRun, Error?) -> Void) {
         self.virtualMachineModel = vm
         self.runtimeModel = vm
         self.library = library
@@ -526,7 +539,7 @@ public final class VMInstance: NSObject, ObservableObject {
         }
     }
 
-    func stop() async throws {
+    func stop() throws {
         logger.debug(#function)
 
         let vm = try ensureVM()
@@ -539,10 +552,12 @@ public final class VMInstance: NSObject, ObservableObject {
 
         let vm = try ensureVM()
         
+        run.phase = .forced
         await stopGuestCommunication()
         do {
             try await vm.stop()
         } catch {
+            if !didHandleStop { run.phase = .active }
             try? startGuestCommunication()
             throw error
         }
@@ -552,6 +567,22 @@ public final class VMInstance: NSObject, ObservableObject {
         removeWorkingGuestAdditionsMedia()
 
         library.unregisterBootedVM(self)
+    }
+
+    /// The MAC belongs to the configuration used at boot, but the attachment can change at runtime.
+    var liveNetwork: VMLiveNetwork? {
+        guard let machine = _virtualMachine, let configuration = runtimeConfiguration else { return nil }
+        let devices = machine.networkDevices
+        guard devices.count == configuration.networkDevices.count else { return nil }
+        let adapters = zip(configuration.networkDevices, devices).map { config, device in
+            let attachment = device.attachment
+            return VMLiveNetwork.Device(
+                macAddress: config.macAddress.string.uppercased(),
+                isAttached: attachment != nil,
+                isNAT: attachment is VZNATNetworkDeviceAttachment
+            )
+        }
+        return VMLiveNetwork(instanceID: instanceID, devices: adapters)
     }
 
     /// Replaces every supported network attachment on the running VM.
@@ -670,7 +701,13 @@ public final class VMInstance: NSObject, ObservableObject {
     func tearDownAfterSave() async throws {
         let vm = try ensureVM()
 
-        try await vm.stop()
+        run.phase = .saved
+        do {
+            try await vm.stop()
+        } catch {
+            if !didHandleStop { run.phase = .active }
+            throw error
+        }
 
         await releaseStoppedVirtualMachine()
     }
@@ -786,7 +823,7 @@ public final class VMInstance: NSObject, ObservableObject {
             let e = Failure("The virtual machine instance is not available.")
 
             DispatchQueue.main.async {
-                self.onVMStop(e)
+                self.onVMStop(self.run, e)
             }
             
             throw e
@@ -852,6 +889,7 @@ extension VMInstance: VZVirtualMachineDelegate {
 
         guard !didHandleStop else { return }
         didHandleStop = true
+        if case .active = run.phase { run.phase = .cleaningUp }
 
         if let error {
             logger.error("Guest stopped with error: \(String(describing: error), privacy: .public)")
@@ -863,7 +901,10 @@ extension VMInstance: VZVirtualMachineDelegate {
             await stopGuestCommunication()
             removeWorkingGuestAdditionsMedia()
             library.unregisterBootedVM(self)
-            onVMStop(error)
+            if case .cleaningUp = run.phase {
+                run.phase = error.map(VMRun.Phase.failed) ?? .guestStopped
+            }
+            onVMStop(run, error)
         }
     }
     

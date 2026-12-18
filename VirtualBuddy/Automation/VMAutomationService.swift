@@ -22,9 +22,23 @@ final class VMAutomationService {
         return vm
     }
 
-    /// Finds a virtual machine by its name, its identifier or the path of its bundle.
+    /// Resolves a vbctl target using the same booted machines as the library window.
     func virtualMachine(matching reference: String) throws -> VBVirtualMachine {
-        try VMReference.resolve(reference, in: library.virtualMachines, name: \.name, uuid: \.uuid, path: \.bundleURL.path)
+        if reference.caseInsensitiveCompare("booted") == .orderedSame {
+            let booted = library.bootedMachineIdentifiers
+            guard let id = booted.first else {
+                throw ControlError(.notFound, "No virtual machine is booted. Start one with `vbctl start <vm>`.")
+            }
+            guard booted.count == 1 else {
+                throw ControlError(.ambiguous, "More than one virtual machine is booted. Run `vbctl list --running` and specify a name, UUID or bundle path.")
+            }
+            guard let vm = library.virtualMachines.first(where: { $0.id == id }) else {
+                throw ControlError(.notFound, "The booted virtual machine is no longer in the library.")
+            }
+            return vm
+        }
+
+        return try VMReference.resolve(reference, in: library.virtualMachines, name: \.name, uuid: \.uuid, path: \.bundleURL.path)
     }
 
     /// The controller of a virtual machine that has a session, whether or not it's running.

@@ -13,12 +13,13 @@ import VirtualCore
 @MainActor
 final class ControlServer {
     typealias Handler = @MainActor (ControlRequest, _ report: @escaping @MainActor (String) async -> Void) async throws -> ControlPayload
+    typealias PermissionCheck = @MainActor () -> Bool
 
     private let socketURL: URL
     private let runtimeDirectory: URL
     private let authorize: @MainActor () throws -> Void
     private let handler: Handler
-    private let permission: @MainActor (ControlRequest) -> Bool
+    private let permissionCheck: @MainActor (ControlRequest) -> PermissionCheck
 
     private lazy var listener = LocalControlListener(
         url: socketURL, runtime: runtimeDirectory, peer: DebugPeerRequirement.currentApplication
@@ -29,13 +30,13 @@ final class ControlServer {
     init(
         socketURL: URL = ControlProtocol.socketURL,
         runtimeDirectory: URL = ControlProtocol.runtimeDirectory,
-        permission: @escaping @MainActor (ControlRequest) -> Bool = { _ in true },
+        permissionCheck: @escaping @MainActor (ControlRequest) -> PermissionCheck = { _ in { true } },
         authorize: @escaping @MainActor () throws -> Void,
         handler: @escaping Handler
     ) {
         self.socketURL = socketURL
         self.runtimeDirectory = runtimeDirectory
-        self.permission = permission
+        self.permissionCheck = permissionCheck
         self.authorize = authorize
         self.handler = handler
     }
@@ -53,16 +54,17 @@ final class ControlServer {
                 throw ControlError(.incompatibleVersion, "vbctl and the running copy of VirtualBuddy are different versions. Quit and reopen VirtualBuddy, then try again.")
             }
             try ControlProtocol.validateTimeout(request.timeout)
-            listener.monitor(id) { [permission] in permission(request) }
             await LocalControlListener.whileConnected(to: socket) { [self] in
                 do {
+                    let check = permissionCheck(request)
+                    listener.monitor(id, check: check)
                     let payload = try await handler(request) { message in
                         try? await socket.send(ControlReply.event(message))
                     }
                     try Task.checkCancellation()
                     if case .screen(var screen) = payload {
                         try authorize()
-                        guard permission(request) else { throw ControlError(.accessDisabled, "Screen access was revoked.") }
+                        guard check() else { throw ControlError(.accessDisabled, "Screen access was revoked.") }
                         let png = screen.png
                         screen.png = nil
                         let media = try screen.media?.detachBytes()

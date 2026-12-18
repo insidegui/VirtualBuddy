@@ -42,7 +42,7 @@ import Combine
 
     private lazy var controlServer: ControlServer = {
         let handler = commandHandler
-        return ControlServer(permission: handler.interaction.permits) {
+        return ControlServer(permissionCheck: handler.interaction.permissionCheck) {
             try CommandLineAccess.requireEnabled()
         } handler: { request, report in
             try await handler.handle(request, report: report)
