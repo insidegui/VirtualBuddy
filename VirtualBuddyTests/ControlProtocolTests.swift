@@ -153,6 +153,13 @@ struct ControlProtocolTests {
     }
 
     @Test func captureOptionsAreValidatedBeforeSendingInput() throws {
+        let observe = try VBCtl.ObserveScreen.parse(["Sequoia"])
+        let record = try VBCtl.RecordScreen.parse(["Sequoia", "--json"])
+        #expect(observe.duration == 2 && observe.fps == 3 && !observe.recent)
+        #expect(record.duration == 3 && record.fps == 10)
+        #expect(InputObservation(until: .changed).timeout == 5)
+        #expect(InputObservation(until: .changed, timeout: 0.25, frames: 8).isValid)
+        #expect(!InputObservation(until: .stable, frames: 9).isValid)
         let key = try VBCtl.Input.Key.parse(["Sequoia", "command+space", "--observe", "stable_after_change", "--frames", "4", "--json"])
         #expect(key.options.observe == .stableAfterChange && key.options.frames == 4)
         #expect(throws: Error.self) { try VBCtl.Input.Key.parse(["Sequoia", "return", "--frames", "2"]) }

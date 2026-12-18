@@ -34,15 +34,17 @@ import Combine
 
     private var cancellables = Set<AnyCancellable>()
 
-    private lazy var debugBroker = DebugBroker(library: library, interaction: commandHandler.interaction)
+    private lazy var debugBroker = DebugBroker(library: library, interaction: interaction)
 
-    private lazy var commandHandler = ControlRequestHandler(automation: VMAutomationService(library: library, sessionManager: sessionManager))
-    private lazy var mcpServer = MCPControlServer(interaction: commandHandler.interaction, activity: debugBroker.activity)
+    private lazy var interaction = VMInteractionService(automation: VMAutomationService(library: library, sessionManager: sessionManager),
+                                                        security: .shared)
+    private lazy var commandHandler = ControlRequestHandler(interaction: interaction)
+    private lazy var mcpServer = MCPControlServer(interaction: interaction, activity: debugBroker.activity)
     private var automationMonitor: AutomationAccessMonitor?
 
     private lazy var controlServer: ControlServer = {
         let handler = commandHandler
-        return ControlServer(permissionCheck: handler.interaction.permissionCheck) {
+        return ControlServer(permissionCheck: handler.permissionCheck) {
             try CommandLineAccess.requireEnabled()
         } handler: { request, report in
             try await handler.handle(request, report: report)
@@ -104,7 +106,7 @@ import Combine
     /// The control socket exists only while command-line access is enabled and allowed.
     private func setAcceptsCommandLineConnections(_ accepts: Bool) {
         guard accepts else {
-            commandHandler.interaction.clearScreenHistory(for: .commandLine)
+            interaction.clearScreenHistory(for: .commandLine)
             return controlServer.stop()
         }
 
@@ -118,7 +120,7 @@ import Combine
     private func refreshAutomationAccess() {
         debugBroker.reauthorizeAutomation()
         controlServer.reauthorize()
-        commandHandler.interaction.pruneScreenHistory()
+        interaction.pruneScreenHistory()
         do {
             try mcpServer.refresh()
         } catch {

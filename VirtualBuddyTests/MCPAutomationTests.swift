@@ -4,8 +4,10 @@ import Testing
 @testable import VirtualCore
 
 private extension VMInteractionService {
+    var cli: ControlRequestHandler { ControlRequestHandler(interaction: self) }
+
     func permits(_ request: ControlRequest) -> Bool {
-        permissionCheck(for: request)()
+        cli.permissionCheck(for: request)()
     }
 }
 
@@ -45,7 +47,7 @@ struct MCPAutomationTests {
         try await withLibrary(secondName: "Booted") { _, service, first, second in
             let automation = service.automation
             let library = automation.library
-            let handler = ControlRequestHandler(automation: automation)
+            let handler = service.cli
             let status = ControlRequest(command: .status(vm: "booted"))
 
             await #expect {
@@ -65,7 +67,7 @@ struct MCPAutomationTests {
             #expect(try automation.virtualMachine(matching: second.bundleURL.path).uuid == second.uuid)
 
             let screenshot = ControlRequest(command: .screenshot(vm: "booted"))
-            let check = service.permissionCheck(for: screenshot)
+            let check = handler.permissionCheck(for: screenshot)
             #expect(check())
 
             let two = VMInstance(with: try automation.virtualMachine(named: second.name), library: library) { _, _ in }
@@ -116,6 +118,77 @@ struct MCPAutomationTests {
             #expect(try await self.denied(server, incompatible))
             let disabled = MCPControlServer(interaction: service, enabled: { false })
             #expect(try await self.denied(disabled, .init(action: .list)))
+        }
+    }
+
+    @Test func sameStatusHasDifferentDisclosureAndHistory() async throws {
+        try await withLibrary { server, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            let payload = try await service.cli.handle(.init(command: .status(vm: vm.name))) { _ in }
+            let (reply, _) = try await server.handle(.init(vm: vm.uuid, action: .status))
+            guard case .machine(let cli) = payload, case .status(let mcp) = reply else {
+                Issue.record("Expected both interfaces to report VM status." as Comment)
+                return
+            }
+            #expect(cli.machine.uuid == mcp.uuid)
+            #expect(cli.machine.state == mcp.state)
+            #expect(cli.machine.state == "not-installed")
+            let listed = try #require(service.automation.library.virtualMachines.first { $0.uuid == vm.uuid })
+            #expect(cli.machine.path == listed.bundleURL.path)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            let encoded = String(decoding: try encoder.encode(mcp), as: UTF8.self)
+            #expect(!encoded.contains(cli.machine.path))
+            #expect(!encoded.contains(self.root.lastPathComponent))
+            let history = service.security.recentAutomationRequests(for: identity)
+            #expect(history.map(\.operation) == [.status])
+            #expect(history.map(\.source) == [.mcp(clientName: nil)])
+        }
+    }
+
+    @Test func lifecycleFailuresKeepCLIDetailsPrivateAndAuditOnlyMCP() async throws {
+        try await withLibrary { server, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            try service.security.setAccess(.control, for: identity)
+            let noSession = "The virtual machine isn’t running."
+            let requests: [(ControlCommand, AutomationRequest.Action, String)] = [
+                (.start(vm: vm.name, options: .init()), .start(waitFor: .interactive, timeout: 60), "Finish installation in VirtualBuddy first."),
+                (.pause(vm: vm.name), .pause, noSession),
+                (.resume(vm: vm.name), .resume, noSession),
+                (.stop(vm: vm.name, force: false, wait: false, confirm: false), .shutdown, noSession)
+            ]
+            for (command, action, message) in requests {
+                await #expect {
+                    try await service.cli.handle(.init(command: command)) { _ in }
+                } throws: { error in
+                    guard let error = error as? ControlError else { return false }
+                    return error.code == .invalidState && error.message.contains(vm.name)
+                }
+                await #expect {
+                    try await server.handle(.init(vm: vm.uuid, action: action))
+                } throws: { ($0 as? AutomationFailure)?.message == message }
+            }
+            let history = service.security.recentAutomationRequests(for: identity)
+            #expect(history.map(\.operation) == [.shutdown, .resume, .pause, .start])
+            #expect(history.allSatisfy { $0.source == .mcp(clientName: nil) })
+        }
+    }
+
+    @Test func revokedContextCannotStartAnInteractionOrRecordActivity() async throws {
+        try await withLibrary { _, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            try service.security.setAccess(.control, for: identity)
+            let context = VMOperationContext(vm: vm, source: .mcp(clientName: "Test")) { false }
+            await #expect {
+                try await service.pause(context)
+            } throws: { ($0 as? ControlError)?.code == .accessDisabled }
+            await #expect {
+                try await service.input(.key("return"), in: context, timeout: nil)
+            } throws: { ($0 as? ControlError)?.code == .accessDisabled }
+            await #expect {
+                try await service.screen(context, condition: nil, timeout: 0, includePNG: true)
+            } throws: { ($0 as? ControlError)?.code == .accessDisabled }
+            #expect(service.security.recentAutomationRequests(for: identity).isEmpty)
         }
     }
 
@@ -204,7 +277,7 @@ struct MCPAutomationTests {
             #expect(service.permits(.init(command: .start(vm: vm.name, options: .init()))))
             #expect(service.permits(.init(command: .start(vm: vm.name, options: .init(waitForGuest: true)))))
             await #expect(throws: ControlError.self) {
-                try await service.commandLineScreen(vm, condition: .stable, timeout: 3, includePNG: false)
+                try await service.cli.handle(.init(command: .waitForScreen(vm: vm.name, condition: .stable, screenshot: false), timeout: 3)) { _ in }
             }
             #expect(try await self.denied(server, .init(vm: vm.uuid, action: .status)))
             #expect(try await self.denied(server, .init(vm: vm.uuid, action: .resume)))
@@ -250,7 +323,7 @@ struct MCPAutomationTests {
             try service.security.setAccess(.control, for: identity)
             // The VM is stopped. Authorized requests are recorded even when the guest can't act.
             await #expect(throws: AutomationFailure.self) { try await server.handle(request) }
-            await #expect(throws: ControlError.self) { try await service.commandLineScreen(vm, condition: nil, timeout: 0, includePNG: true) }
+            await #expect(throws: ControlError.self) { try await service.cli.handle(.init(command: .screenshot(vm: vm.name))) { _ in } }
             let history = service.security.recentAutomationRequests(for: identity)
             #expect(history.map(\.operation) == [.screenshot, .type, .status, .list])
             #expect(history.map(\.source) == [.commandLine, .mcp(clientName: nil), .mcp(clientName: nil), .mcp(clientName: nil)])

@@ -30,6 +30,12 @@ struct AutomationRequest: Codable, Sendable {
     static let version = 5
     static let defaultTimeout = 60
     static let timeoutRange = 1...90
+
+    /// CLI screen waits also accept fractional seconds.
+    static func isValidScreenTimeout(_ seconds: Double) -> Bool {
+        seconds > 0 && seconds <= Double(timeoutRange.upperBound)
+    }
+
     var version = Self.version
     var vm: UUID?
     var action: Action
@@ -102,6 +108,7 @@ struct AutomationMachine: Codable, Sendable {
 }
 
 struct AutomationImage: Codable, Sendable {
+    static let maximumDimension = 1600
     static let byteLimit = 16 * 1024 * 1024
     var width: Int
     var height: Int

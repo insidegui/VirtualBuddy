@@ -43,10 +43,20 @@ enum AutomationTools: String, CaseIterable, Sendable {
 
     private var readOnly: Bool { self == .debugStatus || self == .waitRun || self == .list || self == .status || self == .screenshot || self == .wait || self == .observe || self == .record }
 
+    private var captureDefaults: (duration: Int, fps: Int) {
+        self == .record ? ScreenCaptureRequest.recordingDefaults : ScreenCaptureRequest.observationDefaults
+    }
+
     private func fields(pinned: Bool) -> (properties: [String: Value], required: [String]) {
+        func integer(_ range: ClosedRange<Int>, default value: Int? = nil, description: String? = nil) -> Value {
+            var schema: [String: Value] = ["type": "integer", "minimum": .int(range.lowerBound), "maximum": .int(range.upperBound)]
+            if let value { schema["default"] = .int(value) }
+            if let description { schema["description"] = .string(description) }
+            return .object(schema)
+        }
         let uuid: Value = ["type": "string", "format": "uuid"]
-        let pixel: Value = ["type": "integer", "minimum": 0, "maximum": 1599]
-        let delta: Value = ["type": "integer", "minimum": -4096, "maximum": 4096]
+        let pixel = integer(0...(AutomationImage.maximumDimension - 1))
+        let delta = integer(VMInput.scrollDelta)
         var properties: [String: Value] = [:]
         if !pinned && self != .list { properties["vm"] = uuid }
         switch self {
@@ -57,7 +67,7 @@ enum AutomationTools: String, CaseIterable, Sendable {
             properties["bindingID"] = uuid
             properties["nextRunID"] = uuid
         case .key: properties["chord"] = ["type": "string"]
-        case .type: properties["text"] = ["type": "string", "minLength": 1, "maxLength": 4096]
+        case .type: properties["text"] = ["type": "string", "minLength": 1, "maxLength": .int(VMInput.maximumTextBytes)]
         case .move, .click, .drag:
             properties["geometry"] = uuid
             properties["x"] = pixel
@@ -70,11 +80,8 @@ enum AutomationTools: String, CaseIterable, Sendable {
         }
         let required = properties.keys.sorted()
         if self == .start || self == .wait || self == .waitRun {
-            properties["timeout"] = [
-                "type": "integer", "minimum": .int(AutomationRequest.timeoutRange.lowerBound),
-                "maximum": .int(AutomationRequest.timeoutRange.upperBound), "default": .int(AutomationRequest.defaultTimeout),
-                "description": "Maximum seconds to wait."
-            ]
+            properties["timeout"] = integer(AutomationRequest.timeoutRange, default: AutomationRequest.defaultTimeout,
+                                            description: "Maximum seconds to wait.")
         }
         if self == .start {
             properties["wait_for"] = ["type": "string", "enum": ["running", "display", "interactive"], "default": "interactive"]
@@ -84,7 +91,7 @@ enum AutomationTools: String, CaseIterable, Sendable {
         }
         if self == .click {
             properties["button"] = ["type": "string", "enum": ["left", "right", "middle"]]
-            properties["count"] = ["type": "integer", "minimum": 1, "maximum": 3]
+            properties["count"] = integer(VMInput.clickCount)
             properties["modifiers"] = ["type": "array", "uniqueItems": true, "items": [
                 "type": "string", "enum": ["command", "shift", "option", "control"]
             ]]
@@ -94,8 +101,9 @@ enum AutomationTools: String, CaseIterable, Sendable {
         }
         if self == .observe || self == .record {
             let video = self == .record
-            properties["duration"] = ["type": "integer", "minimum": 1, "maximum": .int(video ? 10 : 5), "default": .int(video ? 3 : 2)]
-            properties["fps"] = ["type": "integer", "minimum": 1, "maximum": 10, "default": .int(video ? 10 : 3)]
+            properties["duration"] = integer(video ? ScreenCaptureRequest.recordingDuration : ScreenCaptureRequest.observationDuration,
+                                             default: captureDefaults.duration)
+            properties["fps"] = integer(ScreenCaptureRequest.frameRate, default: captureDefaults.fps)
             if !video { properties["recent"] = ["type": "boolean", "default": false] }
         }
         if [.key, .type, .move, .click, .drag, .scroll].contains(self) {
@@ -104,9 +112,9 @@ enum AutomationTools: String, CaseIterable, Sendable {
                 "description": "Capture before input and return a fresh screenshot after the condition. Use stable_after_change to wait for a visible change to settle. A timeout does not undo input.",
                 "properties": [
                     "until": ["type": "string", "enum": ["changed", "stable", "stable_after_change"]],
-                    "timeout": ["type": "integer", "minimum": 1, "maximum": 90, "default": 5],
-                    "frames": ["type": "integer", "minimum": 0, "maximum": 8, "default": 0,
-                               "description": "Optional intermediate frames from the last five seconds."]
+                    "timeout": integer(AutomationRequest.timeoutRange, default: InputObservation.defaultTimeout),
+                    "frames": integer(InputObservation.frameRange, default: InputObservation.frameRange.lowerBound,
+                                      description: "Optional intermediate frames from the last five seconds.")
                 ]
             ]
         }
@@ -183,8 +191,8 @@ enum AutomationTools: String, CaseIterable, Sendable {
             }
             action = try .waitForScreen(condition, timeout: timeout())
         case .observe, .record:
-            let duration = try args["duration"] == nil ? (self == .record ? 3 : 2) : integer("duration")
-            let fps = try args["fps"] == nil ? (self == .record ? 10 : 3) : integer("fps")
+            let duration = try args["duration"] == nil ? captureDefaults.duration : integer("duration")
+            let fps = try args["fps"] == nil ? captureDefaults.fps : integer("fps")
             guard case .bool(let recent) = args["recent"] ?? .bool(false) else { throw invalid }
             let capture: ScreenCaptureRequest = self == .record ? .record(duration: duration, fps: fps)
                 : .observe(duration: duration, fps: fps, recent: recent)
@@ -221,8 +229,8 @@ enum AutomationTools: String, CaseIterable, Sendable {
             guard case .input(let gesture, let geometry, _) = action, case .object(let fields) = feedback,
                   fields.keys.allSatisfy({ ["until", "timeout", "frames"].contains($0) }),
                   case .string(let name) = fields["until"], let condition = InputObservation.Condition(rawValue: name),
-                  case .int(let seconds) = fields["timeout"] ?? .int(5),
-                  case .int(let frames) = fields["frames"] ?? .int(0) else { throw invalid }
+                  case .int(let seconds) = fields["timeout"] ?? .int(InputObservation.defaultTimeout),
+                  case .int(let frames) = fields["frames"] ?? .int(InputObservation.frameRange.lowerBound) else { throw invalid }
             let options = InputObservation(until: condition, timeout: Double(seconds), frames: frames)
             guard options.isValid else { throw invalid }
             action = .input(gesture, geometry: geometry, observe: options)

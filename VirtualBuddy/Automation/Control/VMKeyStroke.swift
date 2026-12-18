@@ -13,7 +13,7 @@ extension VMInput {
 }
 
 struct VMKeyStroke: Equatable, Sendable {
-    static let maximumTextBytes = 4096
+    static let maximumTextBytes = VMInput.maximumTextBytes
 
     typealias Modifier = VMInput.Modifier
 

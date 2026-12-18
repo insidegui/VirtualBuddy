@@ -65,9 +65,15 @@ struct MCPStdioTests {
             if ["move", "click", "drag", "scroll", "type_text", "key"].contains(name) {
                 #expect(properties["observe"]?["required"] as? [String] == ["until"])
                 #expect(!required.contains("observe"))
+                let feedback = try #require(properties["observe"]?["properties"] as? [String: [String: Any]])
+                #expect(feedback["timeout"]?["default"] as? Int == 5)
+                #expect(feedback["timeout"]?["maximum"] as? Int == 90)
+                #expect(feedback["frames"]?["maximum"] as? Int == 8)
             }
             if ["record_screen", "observe_screen"].contains(name) {
                 #expect(properties["duration"]?["maximum"] as? Int == (name == "record_screen" ? 10 : 5))
+                #expect(properties["duration"]?["default"] as? Int == (name == "record_screen" ? 3 : 2))
+                #expect(properties["fps"]?["default"] as? Int == (name == "record_screen" ? 10 : 3))
                 #expect((properties["recent"] != nil) == (name == "observe_screen"))
             }
             if name == "wait_for_screen" || name == "start_vm" {

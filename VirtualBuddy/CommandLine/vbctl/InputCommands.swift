@@ -11,7 +11,7 @@ struct ScreenWaitOptions: ParsableArguments {
     var screenshot = false
 
     func validateOutput(_ options: ControlOptions) throws {
-        do { _ = try ControlProtocol.screenTimeout(options.timeout) }
+        do { _ = try ScreenWaitTimeout.validate(options.timeout) }
         catch { throw ValidationError(error.localizedDescription) }
         if screenshot { try options.requireImageOutput() }
     }
@@ -108,7 +108,7 @@ struct InputOptions: ParsableArguments {
     var observe: InputObservation.Condition?
 
     @Option(help: "Include up to 8 timestamped frames with --observe and --json.")
-    var frames: Int = 0
+    var frames: Int = InputObservation.frameRange.lowerBound
 
     @OptionGroup var screen: ScreenWaitOptions
     @OptionGroup var options: ControlOptions
@@ -118,14 +118,14 @@ struct InputOptions: ParsableArguments {
             if screen.screenshot || frames != 0 { throw ValidationError("Use --observe with --screenshot or --frames.") }
             return
         }
-        guard (0...8).contains(frames), frames == 0 || options.json else {
+        guard InputObservation.frameRange.contains(frames), frames == 0 || options.json else {
             throw ValidationError("Use --json and choose up to 8 frames.")
         }
         try screen.validateOutput(options)
     }
 
     func send(_ vm: String, _ action: VMInput) async throws {
-        let feedback = observe.map { InputObservation(until: $0, timeout: options.timeout ?? 5, frames: frames) }
+        let feedback = observe.map { InputObservation(until: $0, timeout: options.timeout ?? Double(InputObservation.defaultTimeout), frames: frames) }
         try await options.run(.input(vm: vm, action: action, observe: feedback, screenshot: screen.screenshot))
     }
 }
@@ -137,8 +137,8 @@ extension VBCtl {
             discussion: "Capture up to 12 frames. For example, use --duration 2 --fps 3 to get six frames."
         )
         @OptionGroup var machine: MachineArgument
-        @Option(help: "Number of seconds to observe (1–5).") var duration = 2
-        @Option(help: "Frames per second (1–10).") var fps = 3
+        @Option(help: "Number of seconds to observe (1–5).") var duration = ScreenCaptureRequest.observationDefaults.duration
+        @Option(help: "Frames per second (1–10).") var fps = ScreenCaptureRequest.observationDefaults.fps
         @Flag(help: "Read the last capture from the past five seconds without starting a new one.") var recent = false
         @OptionGroup var options: ControlOptions
         var request: ScreenCaptureRequest { .observe(duration: duration, fps: fps, recent: recent) }
@@ -157,8 +157,8 @@ extension VBCtl {
             discussion: "Use --json for the movie and up to six timestamped JPEGs selected for visible changes."
         )
         @OptionGroup var machine: MachineArgument
-        @Option(help: "Number of seconds to record (1–10).") var duration = 3
-        @Option(help: "Frames per second (1–10).") var fps = 10
+        @Option(help: "Number of seconds to record (1–10).") var duration = ScreenCaptureRequest.recordingDefaults.duration
+        @Option(help: "Frames per second (1–10).") var fps = ScreenCaptureRequest.recordingDefaults.fps
         @OptionGroup var options: ControlOptions
         var request: ScreenCaptureRequest { .record(duration: duration, fps: fps) }
 

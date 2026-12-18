@@ -4,6 +4,17 @@ import VirtualCore
 import VirtualUI
 import Virtualization
 
+enum ScreenWaitTimeout {
+    static func validate(_ value: Double?) throws -> Double {
+        let timeout = value ?? Double(AutomationRequest.defaultTimeout)
+        let limit = AutomationRequest.timeoutRange.upperBound
+        guard AutomationRequest.isValidScreenTimeout(timeout) else {
+            throw ControlError(.failure, "Use a screen timeout greater than zero and up to \(limit) seconds.")
+        }
+        return timeout
+    }
+}
+
 /// A geometry is valid for one live display. Keep weak references so a previous
 /// screenshot can never retain a VM or identify the next VM in the same window.
 @MainActor
@@ -39,7 +50,7 @@ final class DisplayGeometry {
             && display.sizeInPixels == size && view.convert(view.bounds, to: nil) == frame
     }
 
-    nonisolated static func scaledSize(_ size: CGSize, limit: CGFloat = 1600) -> CGSize {
+    nonisolated static func scaledSize(_ size: CGSize, limit: CGFloat = CGFloat(AutomationImage.maximumDimension)) -> CGSize {
         let scale = min(1, limit / max(size.width, size.height))
         return CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
     }
@@ -86,20 +97,9 @@ final class VMInteractionService {
 
     // vbctl uses native pixels, MCP uses scaled pixels. Never compare across
     // rasterizations or let one interface evict the other’s fingerprints.
-    enum Interface {
-        case commandLine, mcp
-
-        init(_ source: AutomationActivity.Source) {
-            switch source {
-            case .mcp: self = .mcp
-            case .commandLine: self = .commandLine
-            }
-        }
-    }
-
     private struct ScreenKey: Hashable {
         let uuid: UUID
-        let interface: Interface
+        let interface: AutomationInterface
     }
     private var geometry = [ScreenKey: DisplayGeometry]()
     private struct RecentCapture {
@@ -122,60 +122,37 @@ final class VMInteractionService {
         return security.effectiveAccess(for: identity)
     }
 
-    /// Recheck the original machine even if "booted" changes while a command is in flight.
-    func permissionCheck(for request: ControlRequest) -> ControlServer.PermissionCheck {
-        let target: String
-        let required: VMAccess
-        switch request.command {
-        case .input(let vm, _, _, _), .stop(let vm, _, _, true):
-            target = vm
-            required = .control
-        case .start(let vm, let options) where options.waitsForScreen:
-            target = vm
-            required = .view
-        case .screenshot(let vm, _), .waitForScreen(let vm, _, _), .capture(let vm, _):
-            target = vm
-            required = .view
-        default: return { true }
-        }
-        guard let vm = try? automation.virtualMachine(matching: target) else { return { false } }
-        return { [self] in
-            guard let current = automation.library.virtualMachines.first(where: { $0.id == vm.id }),
-                  current.uuid == vm.uuid else { return false }
-            return access(current).allows(required)
-        }
-    }
-
     func record(_ operation: AutomationActivity.Operation, from source: AutomationActivity.Source, for vm: VBVirtualMachine) {
         guard let identity = try? AutomationIdentity(vm) else { return }
         security.recordAutomationRequest(operation, from: source, for: identity)
     }
 
-    private func session(_ vm: VBVirtualMachine, requiring required: VMAccess, operation: AutomationActivity.Operation,
-                         source: AutomationActivity.Source) throws -> VirtualMachineSessionUI {
-        try Task.checkCancellation()
+    private func session(_ context: VMOperationContext, requiring required: VMAccess,
+                         operation: AutomationActivity.Operation) throws -> VirtualMachineSessionUI {
+        let vm = context.vm
+        try context.checkAuthorization()
         guard access(vm).allows(required) else {
             logger.notice("Denied VM interaction")
             throw ControlError(.accessDisabled, "Check the toolbar for paused automation and verify the virtual machine’s permissions and identifier in Security settings.")
         }
-        record(operation, from: source, for: vm)
+        record(operation, from: context.source, for: vm)
         guard let session = automation.sessionManager.session(for: vm), session.controller.state.isRunning else {
             throw ControlError(.invalidState, "The virtual machine must be running.")
         }
         return session
     }
 
-    func input(_ action: VMInput, to vm: VBVirtualMachine, timeout: Double?,
-               source: AutomationActivity.Source = .commandLine, token: UUID? = nil,
+    func input(_ action: VMInput, in context: VMOperationContext, timeout: Double?, token: UUID? = nil,
                observe: InputObservation? = nil, includePNG: Bool = true) async throws -> ScreenResult? {
+        let vm = context.vm
         if let observe, !observe.isValid { throw ControlError(.failure, "Invalid observation options.") }
-        let session = try session(vm, requiring: .control, operation: action.operation, source: source)
+        let session = try session(context, requiring: .control, operation: action.operation)
         guard activeInput.insert(vm.uuid).inserted else {
             throw ControlError(.invalidState, "Another input command is in progress.")
         }
         defer { activeInput.remove(vm.uuid) }
         var gesture = action
-        if case .mcp = source {
+        if context.interface == .mcp {
             switch action {
             case .move, .click, .drag:
                 guard let current = geometry[ScreenKey(uuid: vm.uuid, interface: .mcp)], current.id == token, current.matches(session) else {
@@ -191,11 +168,10 @@ final class VMInteractionService {
             return nil
         }
 
-        let interface = Interface(source)
         try requireScreenAccess(vm)
         guard #available(macOS 14.4, *) else { throw ControlError(.unsupported, "Screen observation requires macOS 14.4 or later.") }
-        record(.observeScreen, from: source, for: vm)
-        return try await withStream(vm, session: session, interface: interface, activity: .observing, access: .control) { stream in
+        record(.observeScreen, from: context.source, for: vm)
+        return try await withStream(context, session: session, activity: .observing, access: .control) { stream in
             try stream.beginFeedback()
             let start = ContinuousClock.now
             try await delivery.send(timeout: timeout)
@@ -203,16 +179,14 @@ final class VMInteractionService {
             let media = stream.timeline.samples(from: start, through: .now, count: observe.frames)
             // Use the same rasterization as an ordinary screenshot for pointer
             // coordinates and fingerprints, even when the stream is smaller.
-            let final = try await self.screen(vm, condition: nil, timeout: 0, interface: interface, includePNG: includePNG) {
-                self.access(vm).allows(.control)
-            }
+            let final = try await self.captureScreen(context, condition: nil, timeout: 0, includePNG: includePNG, requiring: .control)
             return ScreenResult(image: final.image, data: final.data, timedOut: !matched, media: media)
         }
     }
 
     /// A status request never initiates capture. Only reuse recent evidence
     /// from a wait on this exact display when there's no live guest connection.
-    func readinessSource(_ vm: VBVirtualMachine, session: VirtualMachineSessionUI, interface: Interface) -> AutomationMachine.ReadinessSource? {
+    func readinessSource(_ vm: VBVirtualMachine, session: VirtualMachineSessionUI, interface: AutomationInterface) -> AutomationMachine.ReadinessSource? {
         let current = geometry[ScreenKey(uuid: vm.uuid, interface: interface)].flatMap { $0.matches(session) ? $0 : nil }
         if let check = current?.lastVisualCheck, ContinuousClock.now - check.time < .seconds(5) {
             guard check.interactive else { return nil }
@@ -234,7 +208,7 @@ final class VMInteractionService {
         }
     }
 
-    func clearScreenHistory(for interface: Interface) {
+    func clearScreenHistory(for interface: AutomationInterface) {
         recent = recent.filter { $0.key.interface != interface }
         geometry = geometry.filter { $0.key.interface != interface }
     }
@@ -249,29 +223,12 @@ final class VMInteractionService {
         }
     }
 
-    func commandLineScreen(_ vm: VBVirtualMachine, condition: AutomationRequest.ScreenCondition?, timeout: Double,
-                           includePNG: Bool) async throws -> ControlScreen {
-        try requireScreenAccess(vm)
-        record(timeout == 0 ? .screenshot : .waitForScreen, from: .commandLine, for: vm)
-        let result = try await screen(vm, condition: condition, timeout: timeout, interface: .commandLine, includePNG: includePNG) {
-            self.access(vm).allows(.view)
-        }
-        return try commandLineResult(result, for: vm)
-    }
-
-    func commandLineResult(_ result: ScreenResult, for vm: VBVirtualMachine) throws -> ControlScreen {
-        guard let session = automation.sessionManager.session(for: vm) else {
-            throw ControlError(.invalidState, "The virtual machine stopped during capture.")
-        }
-        let hasDisplay = result.image != nil || result.media != nil
-        let source = hasDisplay ? readinessSource(vm, session: session, interface: .commandLine) : nil
-        let readiness: AutomationMachine.Readiness
-        if source != nil { readiness = .interactive }
-        else if hasDisplay { readiness = .display }
-        else { readiness = .running }
-        return ControlScreen(width: result.image?.width, height: result.image?.height, fingerprint: result.image?.fingerprint,
-                             timedOut: result.timedOut, guestAppConnected: session.controller.isGuestAppConnected,
-                             readiness: readiness, readinessSource: source, png: result.data, media: result.media)
+    func screen(_ context: VMOperationContext, condition: AutomationRequest.ScreenCondition?, timeout: Double,
+                includePNG: Bool) async throws -> ScreenResult {
+        try context.checkAuthorization()
+        try requireScreenAccess(context.vm)
+        record(timeout == 0 ? .screenshot : .waitForScreen, from: context.source, for: context.vm)
+        return try await captureScreen(context, condition: condition, timeout: timeout, includePNG: includePNG)
     }
 
     private func verify(_ vm: VBVirtualMachine, session: VirtualMachineSessionUI, geometry: DisplayGeometry) throws {
@@ -297,10 +254,12 @@ final class VMInteractionService {
     /// Hold the same reservations used by screenshots, streams and gestures across
     /// the entire observation, including the gap between matching and clicking.
     @available(macOS 14.4, *)
-    func withDialogSession<T>(for vm: VBVirtualMachine, languages: [String], control: Bool = false,
+    func withDialogSession<T>(in context: VMOperationContext, languages: [String], control: Bool = false,
                               regions: (CGSize) -> [CGRect] = { [CGRect(origin: .zero, size: $0)] },
                               allowMinimized: Bool = false, prepare: () async throws -> Void = {},
                               perform: (DialogSession) async throws -> T) async throws -> T {
+        let vm = context.vm
+        try context.checkAuthorization()
         let required: VMAccess = control ? .control : .view
         guard access(vm).allows(required) else {
             throw ControlError(.accessDisabled, "Check automation permissions for this VM and make sure automation isn’t paused.")
@@ -329,7 +288,7 @@ final class VMInteractionService {
         }
         var interrupted = false
         func validate() throws {
-            try Task.checkCancellation()
+            try context.checkAuthorization()
             guard self.access(vm).allows(required) else { throw ControlError(.accessDisabled, "Access was revoked.") }
             guard !interrupted, self.automation.sessionManager.session(for: vm) === session, geometry.matches(session),
                   case .active = session.controller.currentRun?.phase, window.attachedSheet == nil,
@@ -345,7 +304,7 @@ final class VMInteractionService {
             return event
         } : nil
         if control { session.onAutomationInterruption { interrupted = true } }
-        record(.observeScreen, from: .commandLine, for: vm)
+        record(.observeScreen, from: context.source, for: vm)
         security.setActiveCapture(.observing, for: identity)
         defer {
             interrupted = true
@@ -359,7 +318,7 @@ final class VMInteractionService {
             let pixel = VMInput.Pixel(x: Int(point.x * geometry.size.width), y: Int(point.y * geometry.size.height))
             let action = VMInput.click(pixel, button: .left, count: 1, modifiers: [])
             let delivery = try VMInputDelivery(session: session, action: action)
-            self.record(.click, from: .commandLine, for: vm)
+            self.record(.click, from: context.source, for: vm)
             try await delivery.send(timeout: nil)
         }
         let output = DisplayGeometry.scaledSize(geometry.size, limit: 3840)
@@ -386,8 +345,9 @@ final class VMInteractionService {
 
     /// A nil condition means the first capturable frame. A zero timeout is reserved
     /// for an ordinary screenshot, which fails immediately if capture isn't possible.
-    func screen(_ vm: VBVirtualMachine, condition: AutomationRequest.ScreenCondition?, timeout: Double,
-                interface: Interface, includePNG: Bool, authorized: () -> Bool) async throws -> ScreenResult {
+    func captureScreen(_ context: VMOperationContext, condition: AutomationRequest.ScreenCondition?, timeout: Double,
+                       includePNG: Bool, requiring required: VMAccess = .view) async throws -> ScreenResult {
+        let vm = context.vm
         guard #available(macOS 14.4, *) else {
             throw ControlError(.unsupported, "Window capture requires macOS 14.4 or later.")
         }
@@ -399,7 +359,7 @@ final class VMInteractionService {
         }
         defer { if timeout > 0 { waiting.remove(vm.uuid) } }
 
-        let key = ScreenKey(uuid: vm.uuid, interface: interface)
+        let key = ScreenKey(uuid: vm.uuid, interface: context.interface)
         let deadline = ContinuousClock.now + .seconds(timeout)
         var tracker: ScreenWaitTracker
         switch condition {
@@ -416,8 +376,8 @@ final class VMInteractionService {
         }
 
         func validate() throws {
-            try Task.checkCancellation()
-            guard authorized() else { throw ControlError(.accessDisabled, "Access was revoked.") }
+            try context.checkAuthorization()
+            guard access(vm).allows(required) else { throw ControlError(.accessDisabled, "Access was revoked.") }
             guard case .running(let live) = session.controller.state, live === machine,
                   automation.sessionManager.session(for: vm) === session else {
                 throw ControlError(.invalidState, "The virtual machine stopped or paused during the wait.")
@@ -495,7 +455,8 @@ final class VMInteractionService {
 }
 
 extension VMInteractionService {
-    func capture(_ request: ScreenCaptureRequest, of vm: VBVirtualMachine, from source: AutomationActivity.Source) async throws -> ScreenResult {
+    func capture(_ request: ScreenCaptureRequest, in context: VMOperationContext) async throws -> ScreenResult {
+        let vm = context.vm
         guard request.isValid else { throw ControlError(.failure, "Invalid duration or frame rate.") }
         try requireScreenAccess(vm)
         guard #available(macOS 14.4, *) else { throw ControlError(.unsupported, "Screen capture requires macOS 14.4 or later.") }
@@ -503,9 +464,8 @@ extension VMInteractionService {
         case .record: .recordScreen
         case .observe: .observeScreen
         }
-        let session = try session(vm, requiring: .view, operation: operation, source: source)
-        let interface = Interface(source)
-        let key = ScreenKey(uuid: vm.uuid, interface: interface)
+        let session = try session(context, requiring: .view, operation: operation)
+        let key = ScreenKey(uuid: vm.uuid, interface: context.interface)
         let media: ScreenMedia
         switch request {
         case .observe(let duration, let fps, true):
@@ -516,7 +476,7 @@ extension VMInteractionService {
             }
             media = history
         case .observe(let duration, let fps, false):
-            media = try await withStream(vm, session: session, interface: interface, activity: .observing, access: .view) { stream in
+            media = try await withStream(context, session: session, activity: .observing, access: .view) { stream in
                 let start = ContinuousClock.now
                 let end = start + .seconds(duration)
                 try await stream.wait(until: end)
@@ -526,7 +486,7 @@ extension VMInteractionService {
                 return samples
             }
         case .record(let duration, let fps):
-            let (frames, size) = try await withStream(vm, session: session, interface: interface, activity: .recording, access: .view) { stream in
+            let (frames, size) = try await withStream(context, session: session, activity: .recording, access: .view) { stream in
                 let start = ContinuousClock.now
                 var frames = [StreamFrame]()
                 var byteCount = 0
@@ -542,16 +502,17 @@ extension VMInteractionService {
             }
             media = try await ScreenRecording.encode(frames, size: size, fps: fps)
         }
-        try Task.checkCancellation()
+        try context.checkAuthorization()
         try requireScreenAccess(vm)
         _ = try media.validatedByteCount()
         return ScreenResult(image: nil, data: nil, timedOut: false, media: media)
     }
 
     @available(macOS 14.4, *)
-    private func withStream<T>(_ vm: VBVirtualMachine, session: VirtualMachineSessionUI, interface: Interface,
+    private func withStream<T>(_ context: VMOperationContext, session: VirtualMachineSessionUI,
                                activity: SecuritySettingsSession.ScreenCapture, access required: VMAccess,
                                perform: (ScreenStream) async throws -> T) async throws -> T {
+        let vm = context.vm
         guard case .running(let machine) = session.controller.state, let display = DisplayGeometry(session),
               let identity = session.automationIdentity else {
             throw ControlError(.invalidState, "Open the virtual machine window and wait for the display to appear.")
@@ -571,9 +532,11 @@ extension VMInteractionService {
         security.setActiveCapture(activity, for: identity)
         defer { stream.stop() }
         try await stream.start()
+        try context.checkAuthorization()
         let value = try await perform(stream)
+        try context.checkAuthorization()
         try stream.check()
-        let key = ScreenKey(uuid: vm.uuid, interface: interface)
+        let key = ScreenKey(uuid: vm.uuid, interface: context.interface)
         let capture = RecentCapture(display: display, timeline: stream.timeline, end: .now)
         recent[key] = capture
         // Only retain the compressed frames briefly. Capture stops immediately.

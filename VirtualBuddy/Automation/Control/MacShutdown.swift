@@ -67,7 +67,9 @@ enum PowerDialog {
 
 @available(macOS 14.4, *)
 extension VMInteractionService {
-    func confirmShutdown(of vm: VBVirtualMachine, controller: VMController, run: VMRun, timeout: Double) async throws {
+    func confirmShutdown(in context: VMOperationContext, target: VMAutomationService.ShutdownTarget, timeout: Double) async throws {
+        let controller = target.controller
+        let run = target.run
         let deadline = ContinuousClock.now + .seconds(timeout)
         var requested = false
         var clicked = false
@@ -95,7 +97,7 @@ extension VMInteractionService {
         let allowMinimized: Bool
         if #available(macOS 27, *) { allowMinimized = true } else { allowMinimized = false }
         do {
-            try await withDialogSession(for: vm, languages: ["en-US"], control: true,
+            try await withDialogSession(in: context, languages: ["en-US"], control: true,
                                         regions: PowerDialog.regions, allowMinimized: allowMinimized) {
                 try validateRun()
                 if controller.state.isPaused { try await controller.resume() }
@@ -110,7 +112,7 @@ extension VMInteractionService {
                         throw ControlError(.invalidState, "The guest desktop check expired. No shutdown was requested.")
                     }
                     guard deadline - ContinuousClock.now >= .seconds(1) else { throw expiry() }
-                    self.record(.shutdown, from: .commandLine, for: vm)
+                    self.record(.shutdown, from: context.source, for: context.vm)
                 }
                 requested = true
                 let request = ContinuousClock.now
@@ -133,7 +135,7 @@ extension VMInteractionService {
             }
         }
 
-        while try !ControlRequestHandler.didShutDown(run, controller: controller) {
+        while try !target.didShutDown() {
             guard ContinuousClock.now < deadline else { throw expiry() }
             try await Task.sleep(until: min(deadline, .now + .milliseconds(200)), clock: .continuous)
         }
