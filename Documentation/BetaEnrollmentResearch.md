@@ -1,8 +1,64 @@
 # Beta updates in macOS guests
 
-Research notes · December 17, 2026 · [VirtualBuddyGuest feature plan](BetaEnrollmentPlan.md)
+Research notes · December 18, 2026 · [VirtualBuddyGuest feature plan](BetaEnrollmentPlan.md)
 
 **On a fresh macOS 27.3 VM, Software Update offered the macOS 27.4 beta after profile installation and continued to offer it after a reboot.** The test required no iCloud sign-in or Terminal commands. Discovery of a later beta after installing an OS update remains unverified.
+
+## Why Beta Updates can show only Off
+
+**Apple’s membership service returned an empty list to the signed-in VM.** On December 18, a macOS 27.3 guest (`26C60`, `VirtualMac2,1`) had one iCloud account with reported beta access, no MDM enrollment and no managed MobileAsset preferences. Software Update omitted the Beta Updates row. Opening `?action=showBetaUpdates` showed the account and a picker containing only **Off**.
+
+### Where the list became empty
+
+1. Before sign-in, `betaenrollmentagent` logged `Fetched accounts [0]` and ended the lookup. After sign-in, it logged `Will use iCloud account` and `Fetched accounts [1]`, then queried `POST https://bpapi.apple.com/api/v4/membership/programs?platforms=macos`.
+2. With the agent restarted and its HTTP cache set aside, opening Software Update produced two HTTP 200 responses with `cache_hit=false`. The fresh CFNetwork cache entry at 11:17:01 UTC contained exactly 15 bytes, `{"programs":[]}`. This is the response body **before** Seeding checks build prefixes. The original cache contained the same body and was restored after testing.
+3. Seeding evaluates `override || enrolled || (hasPrograms && isMDMAllowed)`. The guest logged `NO`, `NO`, `NO`, `YES`, respectively. With no programs and no existing enrollment, the check returned false. Settings logged `Beta enrollment is disabled`. Device management allowed enrollment and Lockdown Mode was off.
+4. The Software Update extension reads the account name separately. On this unmanaged guest its normal row starts hidden. The deep link repeats the query and can present the sheet even after that disabled result. The picker always includes **Off**, then adds the available programs. Opening the sheet can also make the row appear behind it.
+
+The [signed profile test](#signed-profile-verification) exercised a separate mechanism. A profile changes where MobileAsset looks for updates. Seeing a beta build in Software Update does not establish native enrollment or imply that the picker has any programs.
+
+### Does macOS reject the virtual model locally?
+
+The agent logged `No Mac product mapping for [virtual-machine]`. In the guest, `SDDevice.deviceClass` returned an empty string, but `currentDevicePlatform` returned `2` (macOS) and `deviceProductType` returned `VirtualMac2,1`. A separate process in the VM passed test arrays to a fresh `SDBetaManager` for each case, cached the result in memory and called `_canCurrentDeviceEnrollInBetaUpdates`. It did not enroll the VM or send the test data to Apple.
+
+| Input to `parseProgramsResponse:platforms:shouldCache:skipsBuildMatching:` | Normal build check | Build check skipped |
+| --- | --- | --- |
+| Empty array | 0 available, disabled | 0 available, disabled |
+| One synthetic macOS program with prefix `26D` | 1 available, enabled | 1 available, enabled |
+| Same program with prefix `25A` | 0 available, disabled | 1 available, enabled |
+
+The missing device class did not prevent the guest from accepting a matching entry. The real request identified the VM in `X-Product-Type`, `User-Agent` and `X-MMe-Client-Info`.
+
+**Apple’s response gave no reason for the empty list.** A physical Mac’s cached response contained 13 programs, but it came from a different account on November 19. That comparison cannot establish a VM exclusion. A useful control would be a simultaneous lookup on physical hardware with the same account and OS build.
+
+<details>
+<summary>Check a guest without collecting account details</summary>
+
+Open Software Update inside the guest, then run this in its Terminal.
+
+```sh
+/usr/bin/log show --last 10m --style compact --info --predicate '
+    process == "betaenrollmentagent" AND subsystem == "com.apple.seeding" AND
+    (eventMessage BEGINSWITH "Fetched accounts [" OR
+     eventMessage BEGINSWITH "Can Enroll?" OR
+     eventMessage BEGINSWITH "No accounts available")'
+```
+
+`Fetched accounts [0]` and `HasPrograms: NO` describe different stages. The latter alone cannot distinguish an empty server result from local filtering. On `26C60`, this read-only query checks for the exact empty response observed above without printing any program or account data.
+
+```sh
+sqlite3 -readonly "$HOME/Library/Caches/com.apple.betaenrollmentagent/Cache.db" <<'SQL'
+SELECT time_stamp,
+       CASE WHEN isDataOnFS = 0 AND CAST(receiver_data AS TEXT) = '{"programs":[]}'
+            THEN 'empty array' ELSE 'inconclusive' END
+FROM cfurl_cache_response JOIN cfurl_cache_receiver_data USING (entry_ID)
+WHERE request_key = 'https://bpapi.apple.com/api/v4/membership/programs?platforms=macos';
+SQL
+```
+
+The timestamp can predate a revalidation. A missing cache entry, an external response file or even different JSON whitespace makes this check inconclusive. Keep the full log, request headers and cache database private.
+
+</details>
 
 ## Signed profile verification
 
@@ -138,6 +194,24 @@ For D, the specific test input on 26B131 is the numeric `com.apple.seeding` pref
 4. Remove C’s profile, reboot, and confirm the managed keys disappear and normal scans resume. Compare with an untouched VM on the same build. Removal cannot downgrade an installed OS. Discard the test VMs.
 
 ## Static analysis references
+
+<details>
+<summary>Signed-in discovery on December 18</summary>
+
+The addresses below refer to the arm64e host images on macOS 27.2.1 (`26B131`). REA used Hopper on Seeding from the dyld shared cache and on the SoftwareUpdateSettingsExtension executable. Disassembly confirmed the header names, the response’s `programs` key and the eligibility branch.
+
+| Image | Code | Unslid address and REA evidence ID |
+| --- | --- | --- |
+| Seeding | `SDDevice.deviceProductType` and `deriveMacDeviceClassForProductType:` | `0x195ca7c2c` · `ev_09ebf29735a250a68229a00d96846d516983a319a676cb581de9dee0822e33bb`<br>`0x195ca7db0` · `ev_4ba76f4aed44468478ad27fc3550ec4a4b4409b4c9eb48f0c271cbadddd1675c` |
+| Seeding | `membershipURLForPlatforms:` and `_finallyQueryPrograms…` | `0x195cac404` · `ev_757627373347658806c9165e27da5a50cc5058568290fdf422e23296199c9a46`<br>`0x195cae8cc` · `ev_9f63881dd4e433e6cdee8d5dc17f6c37d13f7afdc0dda3ef511b3119eba0321e` |
+| Seeding | Query completion and `parseProgramsResponse:platforms:shouldCache:skipsBuildMatching:` | `0x195caf0c0` · `ev_4cff0e55c200f3e22bf120d26b8311fe4bd23b54446785e8813eb296c7cb6553`<br>`0x195caf9c0` · `ev_603ad47a3b480ab0ea2d9aa44f35e5ff11fb1969e3b2593efcd0d3351ccd56c4` |
+| Seeding | `availableBetaProgramsForPlatforms:` and `_canCurrentDeviceEnrollInBetaUpdates` | `0x195cb00a8` · `ev_b0f5af73dc7fd830622576d85ba321f35fbbfdb37146e7fac951dd86d4bd46e3`<br>`0x195cacdb0` · `ev_e80c4b2f626aaa7c26cd0fbd4f3777e25dd52e0c8490caa95651ea2553adb632` |
+| Settings | Row visibility and `fetchPrograms()` result | `0x1000789c0` · `ev_08c82a22b411a9a5d6a9cb0c2ef0ea48347c87b00837dd5ca0bfd3f6a67e68c0`<br>`0x10007c2a8` · `ev_676ec8cf6d4b40454cc59c92a92c8fb30e2fe8c03b279ad81c48969e8d16eabc` |
+| Settings | Sheet presentation and picker | `0x100085614` · `ev_a5d89ba6b04ef87da3d211f6d85e8af69c4d1e9a19e78a5ea0de7afb85e780b4`<br>`0x10006bcac` · `ev_0956a13e74a171f92e44ee9caf34e3a8c919a49f64dc5e4758f10eaa50ddccb4` |
+
+The guest runs a different build. In the `26C60` arm64e extension, the two program query calls are at `0x10007b014` and `0x10007b78c`. The call to `canCurrentDeviceEnrollInBetaUpdates` at `0x10007c278` branches past `availableBetaProgramsForPlatforms:` at `0x10007c2a8` on false. The device and alternate account lookups are at `0x10007db50` and `0x10007dc28`. The guest log recorded the disabled result in `BetaUpdatesManager.swift:213` and sheet presentation in `handleURLScheme()` at line 421, three milliseconds later.
+
+</details>
 
 REA evidence IDs from this investigation are listed with the corresponding entry points for reproducing the observations on 26B131. The framework images came from the local arm64e dyld shared cache. Disassembly and the shipped plists were used to check selector names, preference scopes, and scheduling.
 
