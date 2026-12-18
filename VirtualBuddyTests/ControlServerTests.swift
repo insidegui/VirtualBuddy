@@ -17,14 +17,14 @@ struct ControlServerTests {
 
     private func withServer(
         _ recorder: Recorder,
-        handler: @escaping ControlServer.Handler,
+        handler: @escaping @MainActor (ControlRequest, _ report: @escaping ControlRequestHandler.Report) async throws -> ControlPayload,
         _ body: (ControlServer) async throws -> Void
     ) async throws {
         let server = ControlServer(socketURL: socketURL, runtimeDirectory: directory) {
             guard recorder.isAuthorized else { throw ControlError(.accessDisabled, "Command-line access is turned off.") }
-        } handler: { request, report in
+        } handler: { request, report, reply in
             recorder.requests.append(request)
-            return try await handler(request, report)
+            try await reply(handler(request, report))
         }
         defer {
             server.stop()
@@ -212,11 +212,11 @@ struct ControlServerTests {
         let recorder = Recorder()
         let server = ControlServer(socketURL: socketURL, runtimeDirectory: directory, permissionCheck: { _ in
             { recorder.isAuthorized }
-        }, authorize: {}) { _, report in
+        }, authorize: {}) { _, report, reply in
             await report("Waiting")
             defer { if Task.isCancelled { recorder.cancellations += 1 } }
             try await Task.sleep(for: .seconds(60))
-            return .message("Unexpected reply")
+            try await reply(.message("Unexpected reply"))
         }
         defer {
             server.stop()
@@ -236,8 +236,8 @@ struct ControlServerTests {
 
     @Test func aSecondListenerCannotReplaceALiveEndpoint() async throws {
         try await withServer(Recorder()) { _, _ in .message("Original") } _: { _ in
-            let duplicate = ControlServer(socketURL: socketURL, runtimeDirectory: directory, authorize: {}) { _, _ in
-                .message("Unexpected")
+            let duplicate = ControlServer(socketURL: socketURL, runtimeDirectory: directory, authorize: {}) { _, _, reply in
+                try await reply(.message("Unexpected"))
             }
             defer { duplicate.stop() }
             #expect(throws: POSIXError.self) { try duplicate.start() }

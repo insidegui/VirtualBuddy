@@ -20,7 +20,7 @@ struct BaseImageLibraryTests {
     private func makeLibrary(security: SecuritySettingsSession? = nil) throws -> VMLibraryController {
         let container = VBSettingsContainer(with: try #require(UserDefaults(suiteName: suiteName)))
         container.settings.libraryURL = fixture.libraryURL
-        return VMLibraryController(settingsContainer: container, security: security)
+        return VMLibraryController(settingsContainer: container, security: security, reservationRoot: fixture.rootURL)
     }
 
     private func loaded(_ name: String, in library: VMLibraryController) throws -> VBVirtualMachine {
@@ -34,6 +34,134 @@ struct BaseImageLibraryTests {
         } catch {
             return error as? BaseImageError
         }
+    }
+
+    @Test func savedSessionRequiresExplicitSelectionAndBlocksTrash() async throws {
+        defer { cleanUp() }
+        let vm = try fixture.makeVirtualMachine()
+        try fixture.saveSession(in: vm, diskName: "Disk.img")
+        let library = try makeLibrary()
+        let claims = library.reservations
+        #expect(throws: VMReservationError.self) {
+            try claims.reserve([vm], allowSaved: false, ttl: 60, request: UUID())
+        }
+        let explicit = try claims.reserve([vm], allowSaved: true, ttl: 60, request: UUID())
+        await #expect(throws: VMReservationError.self) {
+            try await claims.release(explicit.reservationID, keep: false, trash: vm.uuid)
+        }
+        #expect(try claims.target(of: explicit.reservationID).savedSession != nil)
+        try await claims.release(explicit.reservationID, keep: false, trash: nil)
+        #expect(try loaded(vm.name, in: library).savedSession != nil)
+    }
+
+    @Test func orderedReservationsExcludeAliasesAndSurviveRelaunch() async throws {
+        defer { cleanUp() }
+        let first = try fixture.makeVirtualMachine(named: "First")
+        let second = try fixture.makeVirtualMachine(named: "Second")
+        let library = try makeLibrary()
+        let other = try makeLibrary()
+        let a = try library.reservations.reserve([first], allowSaved: true, ttl: 90, request: UUID())
+        let b = try other.reservations.reserve([first, first, second], allowSaved: false, ttl: 90, request: UUID())
+        #expect(a.vmUUID == first.uuid && b.vmUUID == second.uuid)
+        #expect(throws: VMReservationError.self) {
+            try library.reservations.reserve([second, first], allowSaved: false, ttl: 90, request: UUID())
+        }
+        #expect(throws: VMReservationError.self) { try library.rename(second, to: "Wrong") }
+        #expect(throws: VMReservationError.self) { try library.reservations.requireAccess(to: first) }
+        #expect(try other.reservations.renew(a.reservationID).vmUUID == first.uuid)
+        try await other.reservations.takeOver(first)
+        #expect(throws: VMReservationError.self) { try library.reservations.renew(a.reservationID) }
+        try await library.reservations.release(b.reservationID, keep: false, trash: nil)
+        #expect(try fixture.visibleEntries() == ["First.vbvm", "Second.vbvm"])
+    }
+
+    @Test func monotonicExpiryAndHandoffDrainOutstandingWork() async throws {
+        defer { cleanUp() }
+        let vm = try fixture.makeVirtualMachine()
+        let library = try makeLibrary()
+        var instant = ContinuousClock.now
+        let coordinator = VMReservationCoordinator(library: library, root: fixture.rootURL, now: { instant })
+        let receipt = try coordinator.reserve([vm], allowSaved: true, ttl: 30, request: UUID())
+        instant += .seconds(20)
+        _ = try coordinator.renew(receipt.reservationID)
+        instant += .seconds(20)
+        await coordinator.expire()
+        #expect(coordinator.isReserved(vm))
+        instant += .seconds(11)
+        await coordinator.expire()
+        #expect(!coordinator.isReserved(vm))
+        #expect(throws: VMReservationError.self) { try coordinator.target(of: receipt.reservationID) }
+
+        let next = try coordinator.reserve([vm], allowSaved: true, ttl: 60, request: UUID())
+        let (entered, signal) = AsyncStream.makeStream(of: Void.self)
+        let wait = Task {
+            defer { signal.finish() }
+            try await coordinator.withOperation(on: vm, reservation: next.reservationID) {
+                signal.yield()
+                try await Task.sleep(for: .seconds(30))
+            }
+        }
+        var iterator = entered.makeAsyncIterator()
+        guard await iterator.next() != nil else {
+            try await wait.value
+            Issue.record("The wait never began")
+            return
+        }
+        try await coordinator.takeOver(vm)
+        if case .success = await wait.result { Issue.record("Wait continued past takeover") }
+        #expect(!coordinator.isReserved(vm))
+    }
+
+    @Test @available(macOS 27.0, *)
+    func freshClaimsPublishOnceAndKeepTheirIdentityThroughReset() async throws {
+        defer { cleanUp() }
+        let base = try fixture.makeBaseImage()
+        let library = try makeLibrary()
+        let request = UUID()
+        async let a = library.reservations.create(from: base, ttl: 60, request: request)
+        async let b = library.reservations.create(from: base, ttl: 60, request: UUID())
+        let (first, second) = try await (a, b)
+        #expect(first.created && second.created && first.vmUUID != second.vmUUID)
+        #expect(try await library.reservations.create(from: base, ttl: 60, request: request) == first)
+        let vm = try library.reservations.target(of: first.reservationID)
+        let sibling = try library.reservations.target(of: second.reservationID)
+        #expect(try Data(contentsOf: vm.machineIdentifierURL) != Data(contentsOf: sibling.machineIdentifierURL))
+        let disk = vm.bundleURL.appendingPathComponent("Disk.asif")
+        try Data("changed".utf8).write(to: disk)
+        await #expect(throws: VMReservationError.self) { try await library.resetToBaseImage(vm) }
+        await #expect(throws: VMReservationError.self) {
+            try await library.reservations.release(first.reservationID, keep: false, trash: sibling.uuid)
+        }
+        #expect(FileManager.default.fileExists(atPath: disk.path))
+        try await library.reservations.withOperation(on: vm, reservation: first.reservationID, reset: true) {
+            try await library.resetToBaseImage(vm)
+        }
+        #expect(!FileManager.default.fileExists(atPath: disk.path))
+        #expect(try library.reservations.target(of: first.reservationID).uuid == vm.uuid)
+        try await library.reservations.release(first.reservationID, keep: true, trash: nil)
+        await #expect(throws: VMReservationError.self) {
+            try await library.reservations.create(from: base, ttl: 60, request: request)
+        }
+        try await library.reservations.takeOver(sibling)
+        #expect(library.virtualMachines(linkedTo: base).count == 2)
+    }
+
+    @Test @available(macOS 27.0, *)
+    func replacementCannotInheritAutomaticDisposal() async throws {
+        defer { cleanUp() }
+        let base = try fixture.makeBaseImage()
+        let library = try makeLibrary()
+        let claim = try await library.reservations.create(from: base, ttl: 60, request: UUID())
+        let vm = try library.reservations.target(of: claim.reservationID)
+        let original = fixture.rootURL.appendingPathComponent("Moved.vbvm")
+        try FileManager.default.moveItem(at: vm.bundleURL, to: original)
+        try FileManager.default.copyItem(at: original, to: vm.bundleURL)
+        library.reload(animated: false)
+        await #expect(throws: VMReservationError.self) {
+            try await library.reservations.release(claim.reservationID, keep: false, trash: nil)
+        }
+        #expect(FileManager.default.fileExists(atPath: vm.bundleURL.path))
+        try await library.reservations.takeOver(vm)
     }
 
     @Test func baseImagesInTheLibraryAreNotMistakenForVirtualMachines() throws {

@@ -16,6 +16,7 @@ enum ControlOutput {
     static func json(_ payload: ControlPayload) throws -> String {
         let encoder = jsonEncoder()
         let data: Data = switch payload {
+        case .reservation(let value): try encoder.encode(value)
         case .screen(let screen): try encoder.encode(screen)
         case .message(let message): try encoder.encode(["message": message])
         case .machines(let value): try encoder.encode(value)
@@ -57,12 +58,16 @@ enum ControlOutput {
         switch payload {
         case .screen(let screen):
             return screen.fingerprint?.uuidString ?? ""
+        case .reservation(let value):
+            return fields([("Name", value.name), ("VM UUID", value.vmUUID.uuidString),
+                           ("Reservation ID", value.reservationID.uuidString), ("Expires", value.expiresAt.ISO8601Format()),
+                           ("On release", value.created ? "Move to Trash" : "Keep")])
         case .message(let message):
             return message
         case .machines(let machines):
             guard !machines.isEmpty else { return "No virtual machines." }
             return table(["NAME", "STATE", "GUEST APP", "SYSTEM"], machines.map {
-                [$0.name, $0.state, $0.guest ?? "-", systemDescription($0)]
+                [$0.name, $0.reserved ? "\($0.state) (reserved)" : $0.state, $0.guest ?? "-", systemDescription($0)]
             })
         case .machine(let detail):
             return text(detail)
@@ -73,7 +78,7 @@ enum ControlOutput {
                 ("Virtual machines", "\(status.machineCount)")
             ])
             if !status.active.isEmpty {
-                lines += "\n\n" + table(["RUNNING", "STATE", "GUEST APP"], status.active.map { [$0.name, $0.state, $0.guest ?? "-"] })
+                lines += "\n\n" + table(["RUNNING", "STATE", "GUEST APP"], status.active.map { [$0.name, $0.reserved ? "\($0.state) (reserved)" : $0.state, $0.guest ?? "-"] })
             }
             return lines
         case .guest(let guest):
@@ -179,6 +184,7 @@ enum ControlOutput {
             ("UUID", machine.uuid.uuidString),
             ("Path", machine.path)
         ]
+        if let expiry = machine.reservationExpiresAt { rows.append(("Reserved until", expiry.ISO8601Format())) }
         if let baseImage = machine.baseImage { rows.append(("Base image", baseImage)) }
         if let display = detail.display { rows.append(("Display", text(display))) }
         if let appearance = detail.appearance { rows.append(("Appearance", text(.appearance(appearance)))) }

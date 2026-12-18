@@ -62,7 +62,7 @@ Use [`vbctl`][cli] from the runner for VM management and the [MCP tools][tools] 
 ## Pilot with existing features
 
 1. **Create once.** On a macOS 27 host with 2.3 beta 3 or later, use a shut-down, signed-out test template with a managed boot disk and no saved session. Use [`vbctl base create` and `vbctl create … --base`][images] to make two new test VMs. Preserve the original slots during evaluation. Record each new VM’s UUID, path and MAC against its SSH alias. Verify the SSH host identity, including whether the template copied host keys. A new MAC alone cannot authenticate a guest.
-2. **Reset under the existing lock.** In the proposed hook’s `up` phase, check `machine.uuid`, `path`, `baseImage` and `state` in `vbctl status <vm> --json` against the enrolled slot. Only reset a known disposable, stopped, linked VM. Run `vbctl reset <vm>`, then `vbctl start <vm>` and wait with a deadline for authenticated SSH.
+2. **Reset under the existing lock.** In the proposed hook’s `up` phase, check `machine.uuid`, `path`, `baseImage` and `state` in `vbctl status <vm> --json` against the runner’s record for that alias. Only reset a known disposable, stopped, linked VM. Run `vbctl reset <vm>`, then `vbctl start <vm>` and wait with a deadline for authenticated SSH.
 3. **Check the guest before clearing data.** Compare the guest’s active MAC with `vbctl network status <vm> --json` before letting the harness empty Downloads. Retain DuckDuckGo’s reset checks and manifest. On DuckDuckGo’s main branch, cold startup needs a runner change or a wrapper with equivalent locking. Both [unattended selection][skill] and [self-test][selftest] currently probe SSH before reserving a VM.
 4. **Finish under the same lock.** Collect evidence and stop streams first. In `down`, request `vbctl stop <vm> --wait --timeout 60` and confirm the stopped state. macOS may wait indefinitely for confirmation in the guest. With the new build, try [`vbctl stop <vm> --yes`](GracefulShutdown.md) on a trusted English-language test slot with Control permission. Its default timeout includes the first text recognition pass. On timeout, mark the slot unavailable for recovery. MCP’s `shutdown_vm` only requests shutdown. Avoid automatic force-stop on an unknown or persistent machine.
 
@@ -84,9 +84,12 @@ An alternative is worth testing. With VirtualBuddyGuest running at login, [Servi
 
 ### 2. Give a run exclusive use of a disposable VM
 
-Expose a reservation tied to a user-designated set of VMs, with the VM and base UUIDs, owner, expiration and explicit release. Keep a reservation across a before/after pair, reset between revisions and allow an explicit persistent mode for multi-step work. Return a distinct busy result and surface abandoned runs for recovery. DuckDuckGo’s [PIR review](https://github.com/duckduckgo/apple-browsers/pull/8805#discussion_r4775937473) shows how independent lock directories could let two tools select one VM.
+[VM reservations](../CommandLine.md#reserve-a-virtual-machine) provide three ways to select a VM using existing command-line access. The runner supplies the candidates on each call.
 
-Enforce ownership and expected base identity when resetting. Today [status reports the base by name](../../VirtualBuddy/Automation/Control/ControlRequestHandler.swift), and the CLI has no atomic reservation or disposable-VM removal. Keep destructive operations outside ordinary MCP Control. For exact parity with #8809, limit automatic disposal to a VM created for that reservation. Never infer ownership from `vm-1` or a library path.
+- Use `vbctl reserve vm-1 vm-2 --json` for stable machines. If these are only SSH aliases, pass their mapped VirtualBuddy UUIDs. Use `vbctl reserve --base "Browser Testing" --json` when any available VM linked to that image will do. Both forms keep the VM and its changes on release.
+- For [DuckDuckGo #8809](https://github.com/duckduckgo/apple-browsers/pull/8809), use `vbctl reserve --base "Browser Testing" --create --json` to get a fresh linked VM with its own UUID and MAC. Discover the endpoint on each boot. After collecting evidence and shutting down, `vbctl release` moves that VM to the Trash. Use `--keep` to investigate a failure.
+
+For `prove --base`, hold one reservation around both revisions and explicitly reset the linked VM in between. Keep destructive operations outside ordinary MCP Control. DuckDuckGo’s [PIR review](https://github.com/duckduckgo/apple-browsers/pull/8805#discussion_r4775937473) shows how independent lock directories could let two tools select one VM. Keep the existing lock until all consumers of those guests migrate together.
 
 ### 3. Make unattended failures diagnosable
 
@@ -99,7 +102,7 @@ If SSH permissions remain a barrier, evaluate an opt-in VirtualBuddyGuest servic
 ## How to evaluate the pilot
 
 - Run DuckDuckGo’s [self-test][selftest] on each slot after repeated resets, including the refusal tests and offline fixture. Compare time to authenticated SSH with #8809’s reported range and track time to the first verified app window separately.
-- Run two proofs with distinct clipboard markers while the host user copies text. Check all three pasteboards and repeat after a guest reconnect. Confirm a third request reports busy. Repeat a `--base` comparison with the VM minimized.
+- Run two proofs with distinct clipboard markers while the host user copies text. Check all three pasteboards and repeat after a guest reconnect. Confirm a third request for the same two machines reports busy. Repeat a `--base` comparison with the VM minimized.
 - Interrupt a run during transfer and again during cleanup. Check the next run for old listeners, locks and state. A blocked shutdown must preserve evidence and leave the other VM alone. Run `selftest --vpn` separately on the persistent guest.
 
 [setup]: https://github.com/duckduckgo/apple-browsers/blob/8b85d38dc575b8f128ced60e4b18d7f2673c4436/.agents/skills/verify-macos-browser/VM-SETUP.md

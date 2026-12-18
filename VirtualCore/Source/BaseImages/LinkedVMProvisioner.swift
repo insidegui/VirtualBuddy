@@ -46,6 +46,17 @@ struct LinkedVMProvisioner: Sendable {
 
     /// - Returns: The virtual machine at its destination. Its overlay is created the first time it starts up.
     func createVirtualMachine(from baseImage: VBBaseImage, at destinationURL: URL) throws -> VBVirtualMachine {
+        let model = try prepare(from: baseImage, at: destinationURL)
+        do {
+            return try publish(model, at: destinationURL)
+        } catch {
+            try? fileSystem.remove(model.bundleURL)
+            throw error
+        }
+    }
+
+    /// The directory identity and UUID are final before the bundle becomes visible.
+    func prepare(from baseImage: VBBaseImage, at destinationURL: URL) throws -> VBVirtualMachine {
         guard !fileSystem.exists(destinationURL) else {
             throw VBVirtualMachine.BundleAlreadyExistsError()
         }
@@ -80,12 +91,15 @@ struct LinkedVMProvisioner: Sendable {
 
             try model.saveMetadata()
 
-            try fileSystem.move(from: workURL, to: destinationURL, replacingExisting: false)
+            return model
         } catch {
             try? fileSystem.remove(workURL)
             throw error
         }
+    }
 
+    func publish(_ model: VBVirtualMachine, at destinationURL: URL) throws -> VBVirtualMachine {
+        try fileSystem.move(from: model.bundleURL, to: destinationURL, replacingExisting: false)
         return try VBVirtualMachine(bundleURL: destinationURL, isNewInstall: false, createIfNeeded: false)
     }
 }

@@ -17,13 +17,14 @@ struct VBCtl: AsyncParsableCommand {
         you can use 'booted' instead, as in `vbctl status booted`.
 
         Exit codes: 1 failure, 3 command-line access unavailable, 4 not found or ambiguous, 5 wrong state, \
-        6 guest app unavailable or feature unsupported, 7 timed out, 8 needs review or restricted by your organization.
+        6 guest app unavailable or feature unsupported, 7 timed out, 8 needs review or restricted by your organization, \
+        9 busy, 10 reservation lost.
         """,
         subcommands: [
             MCP.self, List.self, Status.self, Library.self,
             Open.self, Start.self, Stop.self, Pause.self, Resume.self, Save.self,
             Guest.self, Tunnel.self, Display.self, Input.self, Screenshot.self, WaitForScreen.self, ObserveScreen.self, RecordScreen.self, Share.self, Network.self, USB.self,
-            Base.self, Create.self, Reset.self,
+            Base.self, Create.self, Reset.self, Reserve.self, Renew.self, Release.self,
         ]
     )
 }
@@ -43,6 +44,17 @@ struct ControlOptions: ParsableArguments {
     @Flag(name: .long, help: "Fail instead of opening VirtualBuddy when it isn't running.")
     var noLaunch = false
 
+    @Option(help: ArgumentHelp("Reservation ID. Overrides VBCTL_RESERVATION.", valueName: "id"))
+    var reservation: String?
+
+    func reservationID(environment: [String: String] = ProcessInfo.processInfo.environment) throws -> UUID? {
+        guard let value = reservation ?? environment["VBCTL_RESERVATION"] else { return nil }
+        guard let id = UUID(uuidString: value) else {
+            throw ControlError(.reservationLost, "Pass a valid reservation ID with --reservation or VBCTL_RESERVATION.")
+        }
+        return id
+    }
+
     func validate() throws {
         do { try ControlProtocol.validateTimeout(timeout) }
         catch { throw ValidationError(error.localizedDescription) }
@@ -53,7 +65,7 @@ struct ControlOptions: ParsableArguments {
     func run(_ command: ControlCommand) async throws {
         do {
             let payload = try await ControlClient.perform(
-                ControlRequest(command: command, timeout: timeout),
+                ControlRequest(command: command, reservationID: try reservationID(), timeout: timeout),
                 launchingApp: !noLaunch,
                 onEvent: { if !quiet && !json { Self.printError($0) } }
             )

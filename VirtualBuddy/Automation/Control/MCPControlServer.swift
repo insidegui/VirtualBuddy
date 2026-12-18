@@ -69,10 +69,10 @@ final class MCPControlServer {
         let connection = MCPAgentConnection(peer: peer, parent: request.parentAuditToken)
         await LocalControlListener.whileConnected(to: socket) { [self] in
             do {
-                let (reply, data) = try await handle(request, from: connection, id: id)
-                try Task.checkCancellation()
-                try await socket.send(reply)
-                if let data { try await socket.write(data) }
+                _ = try await handle(request, from: connection, id: id) { reply, data in
+                    try await socket.send(reply)
+                    if let data { try await socket.write(data) }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 logger.notice("MCP request failed or was denied")
@@ -87,7 +87,7 @@ final class MCPControlServer {
     /// through the CLI's name-first resolver or disclose why a VM was omitted.
     private func target(_ request: AuthorizedRequest) -> VBVirtualMachine? {
         guard let id = request.vm, let vm = automation.library.virtualMachines.first(where: { $0.uuid == id }),
-              interaction.access(vm).allows(request.action.permission) else { return nil }
+              !interaction.reservations.isReserved(vm), interaction.access(vm).allows(request.action.permission) else { return nil }
         return vm
     }
 
@@ -99,7 +99,7 @@ final class MCPControlServer {
 
     private func status(_ vm: VBVirtualMachine) -> AutomationMachine? {
         let access = interaction.access(vm)
-        guard access != .off else { return nil }
+        guard access != .off, !interaction.reservations.isReserved(vm) else { return nil }
         let status = automation.status(of: vm, interface: .mcp)
         let display = interaction.displayStatus(of: vm, interface: .mcp)
         let report = status.liveSystem ?? status.cachedSystem
@@ -113,7 +113,8 @@ final class MCPControlServer {
                                  clipboardSharingEnabled: status.clipboardSharingEnabled)
     }
 
-    func handle(_ request: AutomationRequest, from connection: MCPAgentConnection? = nil, id: UUID? = nil) async throws -> (AutomationReply, Data?) {
+    func handle(_ request: AutomationRequest, from connection: MCPAgentConnection? = nil, id: UUID? = nil,
+                send: @escaping @MainActor (AutomationReply, Data?) async throws -> Void = { _, _ in }) async throws -> (AutomationReply, Data?) {
         try Task.checkCancellation()
         guard enabled() else { throw AutomationFailure("MCP access is off.") }
         guard request.version == AutomationRequest.version else {
@@ -130,10 +131,20 @@ final class MCPControlServer {
                 return self?.isAuthorized(authorized) == true
             }
         }
-        let result = try await perform(authorized)
-        try Task.checkCancellation()
-        guard isAuthorized(authorized) else { throw AutomationFailure("Access was revoked.") }
-        return result
+        @MainActor func respond() async throws -> (AutomationReply, Data?) {
+            let result = try await perform(authorized)
+            try Task.checkCancellation()
+            guard isAuthorized(authorized) else { throw AutomationFailure("Access was revoked.") }
+            try await send(result.0, result.1)
+            return result
+        }
+        if case .list = request.action { return try await respond() }
+        guard let vm = target(authorized) else { throw AutomationFailure("The virtual machine is unavailable.") }
+        do {
+            return try await interaction.reservations.withOperation(on: vm, respond)
+        } catch is VMReservationError {
+            throw AutomationFailure("The virtual machine is unavailable.")
+        }
     }
 
     private func perform(_ request: AuthorizedRequest) async throws -> (AutomationReply, Data?) {

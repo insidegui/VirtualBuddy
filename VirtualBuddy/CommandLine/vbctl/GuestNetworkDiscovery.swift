@@ -16,13 +16,18 @@ struct GuestNetworkDiscovery: Sendable {
     typealias Instant = ContinuousClock.Instant
     typealias Snapshot = @Sendable (_ vm: String, _ mac: String?, _ launch: Bool) async throws -> ControlNetworkSnapshot
 
-    var snapshot: Snapshot = { vm, mac, launch in
-        let request = ControlRequest(command: .networkSnapshot(vm: vm, mac: mac))
-        guard case .networkSnapshot(let value) = try await ControlClient.perform(request, launchingApp: launch, onEvent: { _ in }) else {
-            throw ControlError(.incompatibleVersion, "VirtualBuddy didn't return a network snapshot.")
+    var snapshot: Snapshot = liveSnapshot(reservationID: nil)
+
+    static func liveSnapshot(reservationID: UUID?) -> Snapshot {
+        { vm, mac, launch in
+            let request = ControlRequest(command: .networkSnapshot(vm: vm, mac: mac), reservationID: reservationID)
+            guard case .networkSnapshot(let value) = try await ControlClient.perform(request, launchingApp: launch, onEvent: { _ in }) else {
+                throw ControlError(.incompatibleVersion, "VirtualBuddy didn't return a network snapshot.")
+            }
+            return value
         }
-        return value
     }
+
     var lease: @Sendable (String) throws -> DHCPLease = { try DHCPLease.lookup(mac: $0) }
     var route: @Sendable (String, String) throws -> GuestRoute = { try GuestRoute.resolve(address: $0, mac: $1) }
     var probe: @Sendable (String, GuestRoute, UInt16, Instant) async throws -> Void = {

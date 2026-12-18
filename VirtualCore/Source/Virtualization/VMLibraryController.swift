@@ -13,6 +13,9 @@ import BuddyFoundation
 @MainActor
 public final class VMLibraryController: ObservableObject {
 
+    private let reservationRoot: URL
+    public private(set) lazy var reservations = VMReservationCoordinator(library: self, root: reservationRoot)
+
     private let logger = Logger(for: VMLibraryController.self)
 
     public enum State: Identifiable {
@@ -116,7 +119,12 @@ public final class VMLibraryController: ObservableObject {
         self.init(settingsContainer: .current, security: .shared)
     }
 
-    public init(settingsContainer: VBSettingsContainer, security: SecuritySettingsSession? = nil) {
+    public convenience init(settingsContainer: VBSettingsContainer, security: SecuritySettingsSession? = nil) {
+        self.init(settingsContainer: settingsContainer, security: security, reservationRoot: .applicationSupportDirectory)
+    }
+
+    init(settingsContainer: VBSettingsContainer, security: SecuritySettingsSession? = nil, reservationRoot: URL) {
+        self.reservationRoot = reservationRoot
         self.security = security
         self.settingsContainer = settingsContainer
         self.settings = settingsContainer.settings
@@ -130,6 +138,7 @@ public final class VMLibraryController: ObservableObject {
         )
 
         loadMachines()
+        _ = reservations
         bind()
     }
 
@@ -149,6 +158,10 @@ public final class VMLibraryController: ObservableObject {
         didSet {
             guard oldValue != libraryURL else { return }
             stopObservingRemovableVolumeNotifications()
+            let previous = reservations
+            reservations = VMReservationCoordinator(library: self, root: reservationRoot)
+            reservations.closeSession = previous.closeSession
+            reservations.invalidateHistory = previous.invalidateHistory
             loadMachines()
         }
     }
@@ -533,6 +546,7 @@ public extension VMLibraryController {
     /// The virtual machine can't be started, resumed, discarded, renamed or trashed while it's being copied.
     @discardableResult
     func duplicate(_ vm: VBVirtualMachine) async throws -> VBVirtualMachine {
+        try reservations.requireAccess(to: vm)
         guard !isBeingDuplicated(vm) else {
             throw Failure("\"\(vm.name)\" is already being duplicated.")
         }
@@ -578,6 +592,13 @@ public extension VMLibraryController {
     }
 
     func moveToTrash(_ vm: VBVirtualMachine) async throws {
+        try reservations.requireAccess(to: vm)
+        let lock = try ReservationLock(vm.bundleURL)
+        defer { withExtendedLifetime(lock) {} }
+        try await recycle(vm)
+    }
+
+    internal func recycle(_ vm: VBVirtualMachine) async throws {
         guard !isBeingDuplicated(vm) else {
             throw Failure("\"\(vm.name)\" is being duplicated. Wait for that to finish before moving it to the trash.")
         }
@@ -590,6 +611,7 @@ public extension VMLibraryController {
     }
 
     func rename(_ vm: VBVirtualMachine, to newName: String) throws {
+        try reservations.requireAccess(to: vm)
         guard !isBeingDuplicated(vm) else {
             throw Failure("\"\(vm.name)\" is being duplicated. Wait for that to finish before renaming it.")
         }
@@ -660,6 +682,7 @@ extension VMLibraryController {
     /// - Parameter keepApprovals: Approves again, for the virtual machine with its new identifier, the settings that are approved for it with its current one.
     @discardableResult
     func assignNewIdentifier(to vm: VBVirtualMachine, keepApprovals: VMBundleDuplicator.ApprovalCarrier) throws -> VBVirtualMachine {
+        try reservations.requireAccess(to: vm)
         /// A virtual machine that's open would save its previous identifier again along with its other metadata.
         guard !isExecuting(vm), activeController(for: vm.id) == nil else {
             throw Failure("\"\(vm.name)\" is open. Close its window, then try again.")
@@ -737,6 +760,7 @@ public extension VMLibraryController {
 
     /// Stops showing a virtual machine that's stored outside the library directory, leaving its files untouched.
     func removeExternalVirtualMachine(_ vm: VBVirtualMachine) throws {
+        try reservations.requireAccess(to: vm)
         guard isExternal(vm) else {
             throw Failure("\"\(vm.name)\" is stored in the library directory. Move it to the trash to remove it from the library.")
         }

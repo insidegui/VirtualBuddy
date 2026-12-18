@@ -52,6 +52,7 @@ struct SwiftUIVMView: NSViewControllerRepresentable {
     var vmECID: UInt64?
     @Binding var automaticallyReconfiguresDisplay: Bool
     var session: VirtualMachineSessionUI?
+    var acceptsLocalInput = true
     /// Called with the progress of the shortcuts that toggle input devices when held down.
     /// The shortcuts are only enabled when a handler is provided.
     var onInputToggleHold: ((VMInputToggleHoldEvent) -> Void)? = nil
@@ -71,6 +72,7 @@ struct SwiftUIVMView: NSViewControllerRepresentable {
 
         nsViewController.vmECID = vmECID
         nsViewController.isDFUModeVM = isDFUModeVM
+        nsViewController.vmView.acceptsLocalInput = acceptsLocalInput
         nsViewController.eventDeliveryMask = context.environment.virtualMachineEventDeliveryMask
         nsViewController.inputToggleHoldHandler = onInputToggleHold
 
@@ -293,6 +295,15 @@ final class VirtualBuddyVMView: VZVirtualMachineView {
         }
     }
 
+    // Direct automation events still use the user’s keyboard and mouse toggles.
+    var acceptsLocalInput = true {
+        didSet {
+            guard acceptsLocalInput != oldValue else { return }
+            if !acceptsLocalInput, window?.firstResponder === self { window?.makeFirstResponder(nil) }
+            updateCaptureSystemKeysState()
+        }
+    }
+
     var capturesSystemKeysEnabled: Bool = false {
         didSet {
             guard capturesSystemKeysEnabled != oldValue else { return }
@@ -302,7 +313,7 @@ final class VirtualBuddyVMView: VZVirtualMachineView {
 
     private func updateCaptureSystemKeysState() {
         /// We only want to enable capture system keys when the explicit setting is enabled and when keyboard event capture is also enabled.
-        capturesSystemKeys = capturesSystemKeysEnabled && eventDeliveryMask.contains(.keyboard)
+        capturesSystemKeys = acceptsLocalInput && capturesSystemKeysEnabled && eventDeliveryMask.contains(.keyboard)
 
         UILog("eventDeliveryMask = \(eventDeliveryMask); capturesSystemKeysEnabled = \(capturesSystemKeysEnabled); capturesSystemKeys = \(capturesSystemKeys)")
     }
@@ -391,7 +402,7 @@ final class VirtualBuddyVMView: VZVirtualMachineView {
     // MARK: Event Filtering
 
     override var acceptsFirstResponder: Bool {
-        guard eventDeliveryMask.allowsKeyboardEvents else { return false }
+        guard acceptsLocalInput, eventDeliveryMask.allowsKeyboardEvents else { return false }
         return super.acceptsFirstResponder
     }
 
@@ -401,7 +412,7 @@ final class VirtualBuddyVMView: VZVirtualMachineView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard eventDeliveryMask.allowsMouseEvents else { return nil }
+        guard acceptsLocalInput, eventDeliveryMask.allowsMouseEvents else { return nil }
         return super.hitTest(point)
     }
 

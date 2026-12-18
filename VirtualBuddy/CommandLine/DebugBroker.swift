@@ -15,7 +15,7 @@ extension DebugBroker {
         } authorizeAutomation: { binding in
             guard MCPAccess.isEnabled, interaction.security.debugProjectScope(for: binding.scheme) != nil,
                   let vm = library.virtualMachines.first(where: { $0.uuid == binding.destination }),
-                  interaction.access(vm) == .control else {
+                  !library.reservations.isReserved(vm), interaction.access(vm) == .control else {
                 throw MacDebugError("Review project folders in Developer settings and automation access in Security settings.")
             }
         } resolveDestination: { id in

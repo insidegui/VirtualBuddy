@@ -34,7 +34,7 @@ struct MCPAutomationTests {
         if duplicate { try FileManager.default.copyItem(at: first.bundleURL, to: root.appendingPathComponent("Copy.vbvm")) }
         let settings = VBSettingsContainer(with: try #require(UserDefaults(suiteName: suite)))
         settings.settings.libraryURL = root
-        let library = VMLibraryController(settingsContainer: settings)
+        let library = VMLibraryController(settingsContainer: settings, reservationRoot: root)
         let security = SecuritySettingsSession(storage: .inMemory()) { _ in }
         try await security.unlock()
         if allowAnyAgent { try security.setAllowsAnyMCPAgent(true) }
@@ -43,6 +43,70 @@ struct MCPAutomationTests {
         let service = VMInteractionService(automation: automation, security: security)
         let server = MCPControlServer(interaction: service, enabled: { true })
         try await body(server, service, first, second)
+    }
+
+    @Test func replyDeliveryStillOccupiesTheVM() async throws {
+        try await withLibrary { _, service, first, _ in
+            var vm = first
+            vm.metadata.installFinished = true
+            try Data("model".utf8).write(to: vm.hardwareModelURL)
+            try vm.saveMetadata()
+            service.automation.library.reload(animated: false)
+            let cli = service.cli
+            let reserve = ControlRequest(command: .reserve(candidates: [vm.name], base: nil, create: false, ttl: 30, requestID: UUID()))
+            try await cli.handle(.init(command: .status(vm: vm.name)), reply: { _ in
+                do {
+                    try await cli.handle(reserve, report: { _ in })
+                    Issue.record("Reservation succeeded during reply delivery" as Comment)
+                } catch let error as ControlError {
+                    #expect(error.code == .busy)
+                }
+            }, report: { _ in })
+            guard case .reservation(let receipt) = try await cli.handle(reserve, report: { _ in }) else {
+                Issue.record("Missing reservation" as Comment)
+                return
+            }
+            try await service.reservations.release(receipt.reservationID, keep: true, trash: nil)
+        }
+    }
+
+    @Test func reservationsExcludeOtherInterfacesAndResolveTheOwnersExactUUID() async throws {
+        try await withLibrary { server, service, first, other in
+            var vm = first
+            vm.metadata.installFinished = true
+            try Data("model".utf8).write(to: vm.hardwareModelURL)
+            try vm.saveMetadata()
+            service.automation.library.reload(animated: false)
+            let cli = service.cli
+            let request = ControlRequest(command: .reserve(candidates: [vm.name], base: nil, create: false, ttl: 3600, requestID: UUID()))
+            guard case .reservation(let claim) = try await cli.handle(request, report: { _ in }) else {
+                Issue.record("Missing reservation" as Comment); return
+            }
+            let id = claim.reservationID
+            #expect(claim.vmUUID == vm.uuid && !claim.created)
+            for target in [nil, vm.uuid] {
+                let (reply, _) = try await server.handle(.init(vm: target, action: .list))
+                guard case .machines(let list) = reply else { Issue.record("Expected list" as Comment); return }
+                #expect(list.isEmpty)
+            }
+            #expect(try await self.denied(server, .init(vm: vm.uuid, action: .status)))
+            let status = try await cli.handle(.init(command: .status(vm: vm.name)), report: { _ in })
+            #expect(!(try ControlOutput.json(status)).contains(id.uuidString))
+            let owned = try await cli.handle(.init(command: .status(vm: vm.uuid.uuidString), reservationID: id), report: { _ in })
+            guard case .machine(let detail) = owned else { Issue.record("Expected machine" as Comment); return }
+            #expect(detail.machine.uuid == vm.uuid && detail.machine.reserved)
+            for reference in [vm.name, vm.bundleURL.path] {
+                do {
+                    _ = try await cli.handle(.init(command: .guestInfo(vm: reference)), report: { _ in })
+                    Issue.record("Competing access succeeded" as Comment)
+                } catch let error as ControlError { #expect(error.code == .busy) }
+            }
+            #expect(throws: VMReservationError.self) { try service.target(other.bundleURL.path, reservation: id) }
+            #expect(!service.permits(.init(command: .stop(vm: vm.name, force: false, wait: true, confirm: true), reservationID: id)))
+            _ = try await cli.handle(.init(command: .release(keep: false, trash: nil), reservationID: id), report: { _ in })
+            #expect(try await !self.denied(server, .init(vm: vm.uuid, action: .status)))
+            #expect(throws: VMReservationError.self) { try service.target(vm.name, reservation: id) }
+        }
     }
 
     @Test func bootedRequiresExactlyOneRegisteredVMAndReservesTheName() async throws {

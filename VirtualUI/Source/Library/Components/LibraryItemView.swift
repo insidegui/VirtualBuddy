@@ -91,6 +91,8 @@ struct LibraryItemView: View {
     @State private var showingXcodeDebugSetup = false
     @Environment(\.openCocoaWindow) private var openCocoaWindow
 
+    private var reserved: Bool { library.reservations.isReserved(vm) }
+
     private var isVMBooted: Bool { library.bootedMachineIdentifiers.contains(vm.id) }
 
     private var hasOpenSession: Bool { sessionManager.session(for: vm) != nil }
@@ -128,7 +130,12 @@ struct LibraryItemView: View {
                     }
                 }
                 .overlay {
-                    if isDuplicating {
+                    if reserved {
+                        Label("Reserved", systemImage: "lock.fill")
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.regularMaterial, in: Capsule())
+                    } else if isDuplicating {
                         ZStack {
                             Rectangle().fill(.ultraThinMaterial)
                             VStack(spacing: 8) {
@@ -153,7 +160,7 @@ struct LibraryItemView: View {
                 }
             }
             .font(.system(size: 16, weight: .medium, design: .rounded))
-            .disabled(isVMBooted || isDuplicating)
+            .disabled(reserved || isVMBooted || isDuplicating)
         }
         .padding([.leading, .trailing, .top], 6)
         .padding(.bottom, 12)
@@ -165,7 +172,19 @@ struct LibraryItemView: View {
         .shadow(color: Color.black.opacity(0.14), radius: 12)
         .shadow(color: Color.black.opacity(0.56), radius: 1)
         .scaleEffect(isPressed ? 0.98 : 1)
-        .contextMenu { contextMenuItems }
+        .contextMenu {
+            if reserved {
+                TakeOverVMButton(vm: vm)
+            } else {
+                contextMenuItems
+            }
+        }
+        .onChange(of: reserved) { _, reserved in
+            if reserved {
+                configurationVM = nil
+                showingXcodeDebugSetup = false
+            }
+        }
         .sheet(item: $configurationVM) { configurationVM in
             LibraryVMConfigurationSheet(vm: configurationVM, library: library)
                 .environmentObject(library)
@@ -540,6 +559,7 @@ private struct SavedSessionLibraryBadge: View {
 /// saving the configuration directly to the VM's bundle when the user confirms.
 private struct LibraryVMConfigurationSheet: View {
 
+    @EnvironmentObject private var library: VMLibraryController
     @State private var vm: VBVirtualMachine
     @StateObject private var viewModel: VMConfigurationViewModel
 
@@ -564,6 +584,7 @@ private struct LibraryVMConfigurationSheet: View {
         vm.configuration = configuration
 
         do {
+            try library.reservations.requireAccess(to: vm)
             try vm.saveMetadata()
         } catch {
             NSAlert(error: error).runModal()

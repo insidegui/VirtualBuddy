@@ -113,6 +113,13 @@ final class VMInteractionService {
     init(automation: VMAutomationService, security: SecuritySettingsSession) {
         self.automation = automation
         self.security = security
+        automation.library.reservations.invalidateHistory = { [weak self] id in
+            self?.recent = self?.recent.filter { $0.key.uuid != id } ?? [:]
+            self?.geometry = self?.geometry.filter { $0.key.uuid != id } ?? [:]
+        }
+        automation.library.reservations.closeSession = { [weak manager = automation.sessionManager] vm in
+            try await manager?.closeStoppedSession(for: vm)
+        }
     }
 
     func access(_ vm: VBVirtualMachine) -> VMAccess {

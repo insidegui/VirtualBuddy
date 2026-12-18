@@ -50,7 +50,8 @@ extension VBCtl {
 
         func resolve(wait: Bool, port: UInt16?) async throws {
             do {
-                let result = try await GuestNetworkDiscovery().resolve(
+                let snapshot = GuestNetworkDiscovery.liveSnapshot(reservationID: try options.reservationID())
+                let result = try await GuestNetworkDiscovery(snapshot: snapshot).resolve(
                     vm: machine.reference, mac: mac, launch: !options.noLaunch, wait: wait,
                     port: port, timeout: options.timeout ?? 60
                 )

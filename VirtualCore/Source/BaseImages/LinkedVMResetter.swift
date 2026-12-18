@@ -19,7 +19,11 @@ struct LinkedVMResetter: Sendable {
     ///
     /// The disk and the boot configuration are two files that can't be replaced in a single step. If resetting is interrupted between
     /// the two, such as by a power loss, the virtual machine is left with one but not the other, and resetting it again finishes the job.
-    func reset(_ vm: VBVirtualMachine) throws {
+    func reset(_ vm: VBVirtualMachine, expected: VMClaim? = nil) throws {
+        if let expected {
+            let current = try VBVirtualMachine(bundleURL: vm.bundleURL, createIfNeeded: false)
+            try expected.verify(current, store: baseImages)
+        }
         let linkedDevices = vm.storageDevices.filter { $0.linkedImage != nil }
 
         guard let bootImage = (try? vm.bootDevice)?.linkedImage else {
@@ -28,6 +32,7 @@ struct LinkedVMResetter: Sendable {
 
         /// Without the base image there's nothing to go back to, so nothing is discarded before it's known to be there.
         let baseImage = try baseImages.resolve(bootImage.base)
+        if let expected, try ReservationBase(baseImage) != expected.base { throw VMReservationError.lost }
         try baseImage.verifyDiskImage()
 
         let workURL = vm.bundleURL.appending(path: "\(Self.workDirectoryPrefix)\(UUID().uuidString)", directoryHint: .isDirectory)
