@@ -23,15 +23,6 @@ enum ControlProtocol {
         }
     }
 
-    static func screenTimeout(_ value: Double?) throws -> Double {
-        let timeout = value ?? Double(AutomationRequest.defaultTimeout)
-        let limit = AutomationRequest.timeoutRange.upperBound
-        guard timeout > 0, timeout <= Double(limit) else {
-            throw ControlError(.failure, "Use a screen timeout greater than zero and up to \(limit) seconds.")
-        }
-        return timeout
-    }
-
     static let screenshotByteLimit = 128 * 1024 * 1024
 
     /// The socket's folder is in `/tmp` because Darwin limits the length of Unix-domain socket addresses.

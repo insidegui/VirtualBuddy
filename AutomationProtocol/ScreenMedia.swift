@@ -2,30 +2,40 @@ import Foundation
 import MacDebugProtocol
 
 struct InputObservation: Codable, Sendable {
+    static let defaultTimeout = 5
+    static let frameRange = 0...8
+
     enum Condition: String, CaseIterable, Codable, Sendable {
         case changed, stable
         case stableAfterChange = "stable_after_change"
     }
 
     var until: Condition
-    var timeout: Double = 5
-    var frames: Int = 0
+    var timeout: Double = Double(Self.defaultTimeout)
+    var frames: Int = Self.frameRange.lowerBound
 
     var isValid: Bool {
-        timeout > 0 && timeout <= Double(AutomationRequest.timeoutRange.upperBound) && (0...8).contains(frames)
+        AutomationRequest.isValidScreenTimeout(timeout) && Self.frameRange.contains(frames)
     }
 }
 
 enum ScreenCaptureRequest: Codable, Sendable {
+    static let observationDuration = 1...5
+    static let recordingDuration = 1...10
+    static let frameRate = 1...10
+    static let maximumFrames = 12
+    static let observationDefaults = (duration: 2, fps: 3)
+    static let recordingDefaults = (duration: 3, fps: 10)
+
     case observe(duration: Int, fps: Int, recent: Bool)
     case record(duration: Int, fps: Int)
 
     var isValid: Bool {
         switch self {
         case .observe(let duration, let fps, _):
-            (1...5).contains(duration) && (1...10).contains(fps) && duration * fps <= 12
+            Self.observationDuration.contains(duration) && Self.frameRate.contains(fps) && duration * fps <= Self.maximumFrames
         case .record(let duration, let fps):
-            (1...10).contains(duration) && (1...10).contains(fps)
+            Self.recordingDuration.contains(duration) && Self.frameRate.contains(fps)
         }
     }
 }
@@ -58,7 +68,7 @@ struct ScreenMedia: Codable, Sendable {
     var mp4: Data?
 
     func validatedByteCount() throws -> Int {
-        guard (1...12).contains(frames.count), frames.allSatisfy({ (1...Self.byteLimit).contains($0.byteCount) }),
+        guard (1...ScreenCaptureRequest.maximumFrames).contains(frames.count), frames.allSatisfy({ (1...Self.byteLimit).contains($0.byteCount) }),
               videoByteCount.map({ (1...Self.byteLimit).contains($0) }) ?? true else {
             throw AutomationFailure("Invalid media size.")
         }

@@ -91,7 +91,7 @@ struct VMInputDelivery {
         case .move(let pixel):
             view.mouseMoved(with: try mouse(.mouseMoved, at: location(pixel)))
         case .click(let pixel, let button, let count, let modifiers):
-            guard (1...3).contains(count) else { throw ControlError(.failure, "Choose a click count from 1 to 3.") }
+            guard VMInput.clickCount.contains(count) else { throw ControlError(.failure, "Choose a click count from 1 to 3.") }
             guard Set(modifiers).count == modifiers.count else { throw ControlError(.failure, "Specify each modifier only once.") }
             let point = try location(pixel)
             view.mouseMoved(with: try mouse(.mouseMoved, at: point))
@@ -130,7 +130,7 @@ struct VMInputDelivery {
                 view.mouseDragged(with: try mouse(.leftMouseDragged, at: point, count: 1))
             }
         case .scroll(let dx, let dy):
-            guard (-4096...4096).contains(dx), (-4096...4096).contains(dy), dx != 0 || dy != 0 else {
+            guard VMInput.scrollDelta.contains(Int(dx)), VMInput.scrollDelta.contains(Int(dy)), dx != 0 || dy != 0 else {
                 throw ControlError(.failure, "Specify a nonzero scroll delta of up to 4096 pixels per axis.")
             }
             guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0),

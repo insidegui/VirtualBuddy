@@ -2,6 +2,10 @@ import Foundation
 
 /// A complete gesture. No key or button is left down between client requests.
 enum VMInput: Codable, Sendable {
+    static let clickCount = 1...3
+    static let scrollDelta = -4096...4096
+    static let maximumTextBytes = 4096
+
     enum Button: String, Codable, CaseIterable, Sendable { case left, right, middle }
 
     struct Pixel: Codable, Sendable {
