@@ -3,12 +3,60 @@ import Security
 import CryptoKit
 
 public enum BetaProfileSignature {
-    public static let publisher = "Developer ID Application: Buddy Software LTDA (8C7439RJLG)"
-    public static let fingerprint = "4A3AB87D27D9AEA33383BC0C709174472D16056332E8C6F2D61E85F88A8C2AC4"
+    private static let teamID = "8C7439RJLG"
+    public static let publisher = "Developer ID Application: Buddy Software LTDA (\(teamID))"
 
-    public static func matches(_ certificate: SecCertificate) -> Bool {
-        SHA256.hash(data: SecCertificateCopyData(certificate) as Data)
-            .map { String(format: "%02X", $0) }.joined() == fingerprint
+    // Only the system domain supplies roots. A locally trusted CA can copy Apple's
+    // certificate names and extension OIDs, so compare the actual root bytes.
+    private static let appleRoots: Set<Data> = {
+        var roots: CFArray?
+        guard SecTrustSettingsCopyCertificates(.system, &roots) == errSecSuccess,
+              let certificates = roots as? [SecCertificate] else { return [] }
+        return Set(certificates.compactMap { certificate in
+            var name: CFString?
+            guard SecCertificateCopyCommonName(certificate, &name) == errSecSuccess,
+                  let name = name as String?, name.hasPrefix("Apple "), name.contains("Root CA") else { return nil }
+            return SecCertificateCopyData(certificate) as Data
+        })
+    }()
+
+    private static func signingPolicy() throws -> SecPolicy {
+        guard let policy = SecPolicyCreateWithProperties(kSecPolicyAppleCodeSigning, nil) else {
+            throw BetaProfileError.signature
+        }
+        return policy
+    }
+
+    public static func validateSigningCertificate(_ certificate: SecCertificate) throws {
+        var trust: SecTrust?
+        guard SecTrustCreateWithCertificates(certificate, try signingPolicy(), &trust) == errSecSuccess,
+              let trust else { throw BetaProfileError.signature }
+        try validatePublisher(trust)
+    }
+
+    private static func validatePublisher(_ trust: SecTrust) throws {
+        guard SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil),
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              matchesDeveloperID(chain, teamID: teamID) else { throw BetaProfileError.signature }
+    }
+
+    // Apply the Developer ID Application requirements to the evaluated signer chain.
+    static func matchesDeveloperID(_ chain: [SecCertificate], teamID: String) -> Bool {
+        let developerIDApplication = "1.2.840.113635.100.6.1.13"
+        let developerIDAuthority = "1.2.840.113635.100.6.2.6"
+        let subject = kSecOIDX509V1SubjectName as String
+        guard chain.count >= 3, let root = chain.last,
+              appleRoots.contains(SecCertificateCopyData(root) as Data),
+              let issuer = SecCertificateCopyValues(chain[1], [developerIDAuthority] as CFArray, nil) as? [String: Any],
+              issuer[developerIDAuthority] != nil,
+              let leaf = SecCertificateCopyValues(chain[0], [developerIDApplication, subject] as CFArray, nil) as? [String: Any],
+              leaf[developerIDApplication] != nil,
+              let name = leaf[subject] as? [String: Any],
+              let fields = name[kSecPropertyKeyValue as String] as? [[String: Any]] else { return false }
+        let organizationalUnit = kSecOIDOrganizationalUnitName as String
+        let units = fields.filter { $0[kSecPropertyKeyLabel as String] as? String == organizationalUnit }
+        return units.count == 1 && units[0][kSecPropertyKeyValue as String] as? String == teamID
     }
 
     static func digest(_ data: Data) -> String {
@@ -36,13 +84,9 @@ public enum BetaProfileSignature {
 
         var status = CMSSignerStatus.unsigned
         var trust: SecTrust?
-        var signer: SecCertificate?
-        guard CMSDecoderCopySignerStatus(decoder, 0, SecPolicyCreateBasicX509(), false, &status, &trust, nil) == errSecSuccess,
-              status == .valid, let trust,
-              CMSDecoderCopySignerCert(decoder, 0, &signer) == errSecSuccess,
-              let signer, matches(signer),
-              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
-              SecTrustEvaluateWithError(trust, nil) else { throw BetaProfileError.signature }
+        guard CMSDecoderCopySignerStatus(decoder, 0, try signingPolicy(), false, &status, &trust, nil) == errSecSuccess,
+              status == .valid, let trust else { throw BetaProfileError.signature }
+        try validatePublisher(trust)
         return payload as Data? ?? Data()
     }
 }

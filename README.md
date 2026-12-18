@@ -70,6 +70,8 @@ Open **macOS Beta Updates…** from the VirtualBuddyGuest menu bar icon inside t
 2. In the guest’s **System Settings → General → Device Management**, double-click **VirtualBuddy — macOS Beta Updates**. Check that it’s signed by **Developer ID Application: Buddy Software LTDA (8C7439RJLG)** before installing.
 3. Open **Software Update** in the VM. The profile changes update checks for all users of that VM. A beta may appear even when macOS hides its Beta Updates setting.
 
+VirtualBuddy and VirtualBuddyGuest verify the catalog and profiles against Buddy Software’s Developer ID Application signing team (`8C7439RJLG`). If macOS rejects a replacement after a certificate renewal, remove the old profile in Device Management before installing the new one.
+
 To stop using the profile, remove it in Device Management. This keeps the installed macOS version. **Forget Choice** only clears the app’s saved selection. For background and troubleshooting, see [discussion #194](https://github.com/insidegui/VirtualBuddy/discussions/194).
 
 ### Run a macOS app from Xcode

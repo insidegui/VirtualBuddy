@@ -112,22 +112,24 @@ actor BetaProfileStore {
 
     private func loadCatalog(refresh: Bool) async throws -> BetaProfileCatalog {
         let url = directory.appending(path: "index.json")
-        if last == nil, FileManager.default.fileExists(atPath: url.path) {
-            last = try BetaProfileCatalog.verified(Data(contentsOf: url), allowExpired: true)
-        }
+        let cached = last == nil && FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
         let data: Data
         do {
             data = try await index(refresh)
         } catch let error as URLError where [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains(error.code) {
-            guard let last else { throw error }
-            try last.validate()
-            return last
+            guard let bytes = try last?.encoded() ?? cached else { throw error }
+            let verified = try BetaProfileCatalog.verified(bytes)
+            last = verified
+            return verified
         }
-        let current = try BetaProfileCatalog.verified(data, development: development)
+        let current = try BetaProfileCatalog.verified(data, development: development, replacing: cached)
         if let last { try current.requireSuccessor(of: last) }
         if current != last {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try current.encoded().write(to: url, options: .atomic)
+            let encoded = try current.encoded()
+            if cached != encoded {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try encoded.write(to: url, options: .atomic)
+            }
             last = current
         }
         freshUntil = Date().addingTimeInterval(30)

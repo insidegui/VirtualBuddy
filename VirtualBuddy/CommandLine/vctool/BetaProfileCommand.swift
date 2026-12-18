@@ -1,5 +1,6 @@
 import ArgumentParser
 import BuddyFoundation
+import CryptoKit
 import Foundation
 import Security
 import VirtualCore
@@ -16,7 +17,7 @@ extension CatalogCommand {
             @Option(name: .shortAndLong, help: "Existing beta_profiles_v1.json file.")
             var output: String
 
-            @Option(help: "SHA-256 fingerprint of the publisher’s Keychain certificate.")
+            @Option(help: "SHA-256 fingerprint selecting a Developer ID Application certificate for the publishing team in Keychain.")
             var identity: String
 
             @Option(help: "UTC catalog expiration, e.g. 2027-03-01T00:00:00Z.")
@@ -181,8 +182,8 @@ private struct ProfileSigner {
     private let identity: SecIdentity
 
     init(fingerprint: String) throws {
-        guard fingerprint.uppercased() == BetaProfileSignature.fingerprint else {
-            throw ValidationError("The selected certificate does not match the publisher trusted by VirtualBuddy.")
+        guard fingerprint.wholeMatch(of: /[a-fA-F0-9]{64}/) != nil else {
+            throw ValidationError("Select a Keychain identity by its 64-digit SHA-256 certificate fingerprint.")
         }
         let query: [String: Any] = [
             kSecClass as String: kSecClassIdentity,
@@ -194,19 +195,19 @@ private struct ProfileSigner {
         let matches = (result as? [SecIdentity] ?? []).filter { item in
             var certificate: SecCertificate?
             guard SecIdentityCopyCertificate(item, &certificate) == errSecSuccess, let certificate else { return false }
-            return BetaProfileSignature.matches(certificate)
+            let digest = SHA256.hash(data: SecCertificateCopyData(certificate) as Data)
+            return digest.map { String(format: "%02X", $0) }.joined() == fingerprint.uppercased()
         }
         guard matches.count == 1, let selected = matches.first else {
             throw ValidationError("Expected exactly one matching Keychain identity with a private key.")
         }
         var certificate: SecCertificate?
-        var trust: SecTrust?
-        guard SecIdentityCopyCertificate(selected, &certificate) == errSecSuccess, let certificate,
-              SecTrustCreateWithCertificates(certificate, SecPolicyCreateBasicX509(), &trust) == errSecSuccess,
-              let trust, SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
-              SecTrustEvaluateWithError(trust, nil) else { throw BetaProfileError.signature }
+        guard SecIdentityCopyCertificate(selected, &certificate) == errSecSuccess, let certificate else {
+            throw BetaProfileError.signature
+        }
+        try BetaProfileSignature.validateSigningCertificate(certificate)
         identity = selected
-        print("Signing with \(BetaProfileSignature.publisher)")
+        print("Signing with \(BetaProfileSignature.publisher) [SHA-256 \(fingerprint.uppercased())]")
     }
 
     private static func check(_ status: OSStatus) throws {

@@ -186,10 +186,7 @@ struct GuestBetaUpdatesView: View {
         guard guest.isVirtual, let token = session.betaProfileSession else { return }
         perform(token) {
             let bytes = try await session.fetchBetaProfile(.catalog(refresh: refresh), session: token)
-            let next = try BetaProfileCatalog.verified(bytes)
-            if let lastCatalog {
-                try next.requireSuccessor(of: BetaProfileCatalog.verified(lastCatalog, allowExpired: true))
-            }
+            let next = try BetaProfileCatalog.verified(bytes, replacing: lastCatalog)
             lastCatalog = bytes
             catalog = next
             logger.info("Verified beta catalog revision \(next.revision) with \(choices.count) matching profiles.")

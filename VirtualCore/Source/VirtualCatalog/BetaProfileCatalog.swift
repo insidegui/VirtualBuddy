@@ -156,7 +156,21 @@ public struct BetaProfileCatalog: Codable, Sendable, Equatable {
         return try unsigned.encoded()
     }
 
-    public static func verified(_ data: Data, allowExpired: Bool = false, development: Bool = false) throws -> Self {
+    public static func verified(_ data: Data, allowExpired: Bool = false, development: Bool = false, replacing cached: Data? = nil) throws -> Self {
+        let catalog = try decode(data, allowExpired: allowExpired, development: development)
+        if catalog.revision > 0 {
+            guard let signature = catalog.signature else { throw BetaProfileError.signature }
+            try BetaProfileSignature.verify(signature, detached: catalog.signingContent())
+        }
+        if let cached, cached != data {
+            // A previous signer may have expired. Use the cache only to reject rollbacks.
+            // Only the independently verified incoming catalog can authorize a download.
+            try catalog.requireSuccessor(of: decode(cached, allowExpired: true, development: false))
+        }
+        return catalog
+    }
+
+    private static func decode(_ data: Data, allowExpired: Bool, development: Bool) throws -> Self {
         guard data.count <= maximumSize else { throw BetaProfileError.invalid("Beta profile catalog is too large.") }
         let catalog = try JSONDecoder().decode(Self.self, from: data)
         try catalog.validate(allowExpired: allowExpired)
@@ -170,10 +184,6 @@ public struct BetaProfileCatalog: Codable, Sendable, Equatable {
         let expected = try JSONSerialization.jsonObject(with: catalog.encoded()) as? NSDictionary
         guard let object, let expected, expected.isEqual(to: object), !hasDuplicateKeys(data) else {
             throw BetaProfileError.invalid("Unexpected or repeated beta catalog fields.")
-        }
-        if catalog.revision > 0 {
-            guard let signature = catalog.signature else { throw BetaProfileError.signature }
-            try BetaProfileSignature.verify(signature, detached: catalog.signingContent())
         }
         return catalog
     }
