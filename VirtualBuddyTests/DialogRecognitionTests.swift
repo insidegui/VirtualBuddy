@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Vision
 @testable import VirtualBuddy
 
 struct DialogRecognitionTests {
@@ -39,6 +40,20 @@ struct DialogRecognitionTests {
                 Issue.record("An unreadable, incomplete or ambiguous frame must not establish presence or absence." as Comment)
                 continue
             }
+        }
+    }
+
+    @Test func powerDialogUsesLanguageCorrectionAndRequiresExactLabels() {
+        let request = ScreenTextRecognition.makeRequest(languages: ["en-US"])
+        #expect(request.recognitionLanguages == ["en-US"])
+        #expect(request.usesLanguageCorrection)
+
+        // Vision's uncorrected top candidate at 800 × 904 had confidence 1.
+        var misread = buttons
+        misread[2] = label("Sieep", y: 0.52)
+        guard case .inconclusive(.incomplete) = sample(misread, at: now) else {
+            Issue.record("A misspelled button must not establish presence or absence." as Comment)
+            return
         }
     }
 

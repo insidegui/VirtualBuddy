@@ -98,6 +98,12 @@ On December 18, 2026 the signed managed beta ran the command against the macOS 2
 
 After raising the default to 120 seconds and refreshing a slow initial sample, a fresh app launch followed by `vbctl stop "macOS 27" --yes --json` completed in 31 seconds. An independent `status` check reported `stopped`. The guest app was connected during this test. The offline overlay trials above establish the separate evidence about guest communication.
 
+### A timeout with the dialog visible
+
+On the same guest at 800 × 904 in dark mode, `stop --yes` returned exit 7 after the ten-second dialog check. With language correction disabled, Vision repeatedly read **Sleep** as **Sieep** with confidence 1.0. The other three labels matched. Each frame was incomplete, so the tracker never established a stable match. Rendering the same guest resolution in a larger window could hide the problem.
+
+On the same frame, enabling English language correction returned **Sleep** as the top candidate. [ScreenTextRecognition](../../VirtualBuddy/Automation/Control/ScreenTextRecognition.swift) now enables correction and the matcher still requires all four exact labels. The managed build rejected a pre-existing dialog, then completed two shutdowns at a fixed 800 × 904 in about 11 and 20 seconds. With automatic resizing enabled, shutdown took 22 seconds at 1468 × 1660 and 20 seconds at 800 × 904. Each run ended in `stopped`.
+
 ## Regression checks
 
 - **Prove reuse before wiring up input.** Alongside [`ScreenObservationTests`](../../VirtualBuddyTests/ScreenObservationTests.swift), run the same matcher and tracker against the power dialog and a synthetic read-only sheet with a horizontal layout. Inject text observations and timestamps. Verify that an existing sheet satisfies a presence check, that only a fresh transition satisfies an appearance check, and that an inconclusive baseline never counts as absence. Neither test needs a VM, Vision or input permission.
