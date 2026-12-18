@@ -10,5 +10,7 @@
 	<true/>
 	<key>com.apple.vm.networking</key>
 	<true/>
+	<key>com.apple.developer.networking.topology-observation</key>
+	<true/>
 </dict>
 </plist>
