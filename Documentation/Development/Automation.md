@@ -2,6 +2,8 @@
 
 The app gives `vbctl` and MCP [one instance of `VMInteractionService`](../../VirtualBuddy/Bootstrap/VirtualBuddyAppDelegate.swift). Implement the VM operation once. Each interface explicitly chooses which operations, arguments and results to expose.
 
+The [VM reservation plan](VMReservations.md#where-to-enforce-exclusivity) describes how to coordinate ownership across commands and boots for both existing VMs and [disposable VMs created on demand](VMReservations.md#create-a-disposable-vm-on-demand). Today’s input, capture and lifecycle locks last for individual operations.
+
 ## Follow an existing operation
 
 For example, `vbctl observe-screen` and MCP’s `observe_screen` both create a [`ScreenCaptureRequest`](../../AutomationProtocol/ScreenMedia.swift). Its defaults and limits drive the [command-line options](../../VirtualBuddy/CommandLine/vbctl/InputCommands.swift), the [MCP tool schema and parser](../../VirtualBuddyMCP/AutomationTools.swift), and validation in the app. Both handlers call [`capture(_:in:)`](../../VirtualBuddy/Automation/Control/VMInteractionService.swift). That method owns the reservation, checks the live session, records activity and returns the frames. Each handler encodes its own reply.
