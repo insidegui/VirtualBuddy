@@ -227,6 +227,7 @@ private struct AutomationSharingIcons: View {
                 indicator("clipboard", label: sharing.clipboard == .guestApp
                           ? Text("Clipboard via VirtualBuddyGuest", bundle: #bundle)
                           : Text("Clipboard", bundle: #bundle))
+                    .imageScale(.small)
             }
             if sharing.folders > 0 {
                 indicator("folder", count: sharing.folders,
