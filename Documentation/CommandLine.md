@@ -22,7 +22,11 @@ For tab completion, add the script that `vbctl --generate-completion-script zsh`
 
 ## Use it
 
-A virtual machine is referred to by its name, its UUID or the path of its bundle. Names aren't case-sensitive.
+Wherever a command takes `<vm>`, use the virtual machine's name, UUID or bundle path. Names aren't case-sensitive.
+
+When exactly one VM is booted, you can use `booted` instead. For example, `vbctl status booted` shows its details. VirtualBuddy counts VMs that are starting or paused, too. If no VM is booted or more than one is booted, the command exits with code 4. Use `vbctl list --running` to see which VM to specify.
+
+The alias is case-insensitive and takes precedence over a VM named `booted`. Use that VM's UUID or bundle path to select it explicitly.
 
 ```sh
 vbctl list                              # every virtual machine and its state

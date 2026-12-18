@@ -6,7 +6,8 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    static let version = 5
+    // Older versions interpret the booted alias as a literal VM name.
+    static let version = 6
 
     /// Includes Vision's first recognition pass after launching the app.
     static let shutdownTimeout = 120

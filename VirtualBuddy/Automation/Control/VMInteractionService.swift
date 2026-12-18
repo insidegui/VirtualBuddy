@@ -122,7 +122,8 @@ final class VMInteractionService {
         return security.effectiveAccess(for: identity)
     }
 
-    func permits(_ request: ControlRequest) -> Bool {
+    /// Recheck the original machine even if "booted" changes while a command is in flight.
+    func permissionCheck(for request: ControlRequest) -> ControlServer.PermissionCheck {
         let target: String
         let required: VMAccess
         switch request.command {
@@ -135,10 +136,14 @@ final class VMInteractionService {
         case .screenshot(let vm, _), .waitForScreen(let vm, _, _), .capture(let vm, _):
             target = vm
             required = .view
-        default: return true
+        default: return { true }
         }
-        guard let vm = try? automation.virtualMachine(matching: target) else { return false }
-        return access(vm).allows(required)
+        guard let vm = try? automation.virtualMachine(matching: target) else { return { false } }
+        return { [self] in
+            guard let current = automation.library.virtualMachines.first(where: { $0.id == vm.id }),
+                  current.uuid == vm.uuid else { return false }
+            return access(current).allows(required)
+        }
     }
 
     func record(_ operation: AutomationActivity.Operation, from source: AutomationActivity.Source, for vm: VBVirtualMachine) {

@@ -210,8 +210,8 @@ struct ControlServerTests {
     ])
     func revokingAccessCancelsAnInFlightRequest(_ command: ControlCommand) async throws {
         let recorder = Recorder()
-        let server = ControlServer(socketURL: socketURL, runtimeDirectory: directory, permission: { _ in
-            recorder.isAuthorized
+        let server = ControlServer(socketURL: socketURL, runtimeDirectory: directory, permissionCheck: { _ in
+            { recorder.isAuthorized }
         }, authorize: {}) { _, report in
             await report("Waiting")
             defer { if Task.isCancelled { recorder.cancellations += 1 } }
