@@ -11,6 +11,8 @@ struct DebugBuildRequest: Codable, Sendable {
     let developer: URL
     let automaticSigning: Bool
     let options: DebugLaunchOptions
+    var scheme: URL?
+    var target: String?
 }
 
 struct DebugBuild {
@@ -27,6 +29,13 @@ struct DebugBuild {
             return url.standardizedFileURL
         }
         guard request.binding == binding.id else { throw MacDebugError("The Run action does not match its Xcode scheme.") }
+        if binding.automatedSource != nil {
+            guard let file = request.scheme, file.isFileURL, file.pathExtension == "xcscheme",
+                  file.deletingLastPathComponent().standardizedFileURL.path == binding.scheme.deletingLastPathComponent().standardizedFileURL.path,
+                  request.target == binding.target else {
+                throw MacDebugError("Run the approved personal scheme from its original project.")
+            }
+        }
         destination = binding.destination
         product = try local(request.product)
         executable = try local(request.executable)
@@ -60,6 +69,9 @@ public final class DebugBroker {
     private let provisioning: DebugProvisioning
     private let bindings: any DebugBindingStore
     private let authorize: @MainActor () throws -> Void
+    private let authorizeAutomation: @MainActor (DebugBinding) throws -> Void
+    public let activity = DebugRunActivity()
+    private var automatic = [UUID: DebugBinding]()
     private let resolveDestination: @MainActor (UUID) async throws -> any RemoteDebugSession
     private var runs: [UUID: UUID] = [:]
     private var preparations: [UUID: Task<DebugHandoff, Error>] = [:]
@@ -78,6 +90,7 @@ public final class DebugBroker {
         provisioning: DebugProvisioning,
         bindings: any DebugBindingStore,
         authorize: @escaping @MainActor () throws -> Void,
+        authorizeAutomation: @escaping @MainActor (DebugBinding) throws -> Void = { _ in throw MacDebugError("Automatic debugging is disabled.") },
         resolveDestination: @escaping @MainActor (UUID) async throws -> any RemoteDebugSession
     ) {
         self.configuration = configuration
@@ -85,6 +98,7 @@ public final class DebugBroker {
         self.provisioning = provisioning
         self.bindings = bindings
         self.authorize = authorize
+        self.authorizeAutomation = authorizeAutomation
         self.resolveDestination = resolveDestination
     }
 
@@ -102,6 +116,18 @@ public final class DebugBroker {
         listenerTask.cancel()
         self.listenerTask = nil
         unlink(configuration.endpoint(pid: getpid()).path)
+    }
+
+    public func reauthorizeAutomation() {
+        for (id, binding) in automatic {
+            do {
+                try authorize()
+                try authorizeAutomation(binding)
+            } catch {
+                preparations[id]?.cancel()
+                relays[id]?.cancel()
+            }
+        }
     }
 
     public func start() throws {
@@ -165,9 +191,11 @@ public final class DebugBroker {
             guard let binding = try bindings.binding(for: request.binding) else {
                 throw MacDebugError("This Xcode scheme has not been approved. Set up Xcode debugging for it again.")
             }
+            if binding.automatedSource != nil { try authorizeAutomation(binding) }
             let build = try DebugBuild(request, binding: binding)
             guard runs[build.destination] == nil else { throw MacDebugError("A debug run is active on this destination. Stop it in Xcode before launching again.") }
-            let run = UUID()
+            let run = activity.begin(binding: binding.id)
+            if binding.automatedSource != nil { automatic[run] = binding }
             runs[build.destination] = run
             let prepare = Task { try await self.prepare(build, run: run) }
             preparations[run] = prepare
@@ -191,6 +219,7 @@ public final class DebugBroker {
                     await relays[run]?.value
                 }
             } catch {
+                activity.update(run, .failed)
                 finish(build.destination, run: run)
                 try? await socket.send(DebugBuildReply.failure(error.localizedDescription))
             }
@@ -199,6 +228,7 @@ public final class DebugBroker {
 
     private func finish(_ destination: UUID, run: UUID) {
         if runs[destination] == run { runs[destination] = nil }
+        automatic[run] = nil
         relays[run] = nil
         cache.release(run)
     }
@@ -209,24 +239,37 @@ public final class DebugBroker {
             let images = try await session.prepareDebugRun(run)
             let cancel: @MainActor @Sendable () -> Void = { self.preparations[run]?.cancel() }
             let (sysroot, bundlePath, remote) = try await DebugTools.withTemporaryDirectory { @MainActor work in
+                self.activity.update(run, .checkingProvisioning)
                 let product = try await self.provisioning.prepare(build, session: session, run: run, work: work, cancel: cancel)
+                self.activity.update(run, .preparingSymbols)
                 let sysroot = try await self.cache.acquire(images, session: session, destinationID: build.destination, run: run,
                                                           developer: build.developer, cancel: cancel)
+                self.activity.update(run, .deploying)
                 let zip = work.appendingPathComponent("Application.zip")
                 try await DebugTools.run(URL(fileURLWithPath: "/usr/bin/ditto"), ["-c", "-k", "--sequesterRsrc", "--keepParent", product.path, zip.path])
                 try self.authorize()
+                try Task.checkCancellation()
+                if let approval = self.automatic[run] { try self.authorizeAutomation(approval) }
                 let (path, remote) = try await session.launch(zip, options: build.options, run: run)
                 return (sysroot, path, remote)
             }
             let url = configuration.runtimeDirectory.appendingPathComponent(run.uuidString + ".sock")
             try Task.checkCancellation()
             let listener = try DebugSocket.unix(url, listening: true)
+            activity.update(run, .waitingForDebugger)
             relays[run] = Task {
                 do {
                     let local = try await listener.accept(timeout: 90000)
                     unlink(url.path)
+                    try Task.checkCancellation()
+                    if let approval = automatic[run] { try authorizeAutomation(approval) }
+                    activity.update(run, .connected)
                     await DebugSocket.relay(local, remote)
-                } catch { logger.debug("Debug relay ended: \(error.localizedDescription)") }
+                    activity.update(run, .ended)
+                } catch {
+                    activity.update(run, .failed)
+                    logger.debug("Debug relay ended: \(error.localizedDescription)")
+                }
                 remote.stop()
                 unlink(url.path)
                 await session.cancelDebugRun(run)

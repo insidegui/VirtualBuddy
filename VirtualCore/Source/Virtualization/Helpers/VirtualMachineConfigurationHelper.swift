@@ -71,7 +71,7 @@ extension VirtualMachineConfigurationHelper {
 
             return disk
         } catch {
-            throw Failure("Failed to instantiate a disk image for the VM: \(error.localizedDescription).")
+            throw Failure("Couldn’t create the disk image. \(error.localizedDescription)")
         }
     }
     

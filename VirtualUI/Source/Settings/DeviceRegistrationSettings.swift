@@ -20,20 +20,31 @@ struct DeviceRegistrationSettings: View {
 
     var body: some View {
         SettingsRow("Device registration:") {
-            ForEach(teams, id: \.self) { team in
-                HStack {
-                    Text("Team \(team)").font(.body.monospacedDigit())
-                    Spacer()
-                    Button("Remove…") { removing = team }
+            SettingsItemList(maximumHeight: 120) {
+                if teams.isEmpty {
+                    Text("No team API keys")
+                        .settingsListItemTitle()
+                } else {
+                    ForEach(teams, id: \.self) { team in
+                        HStack {
+                            Image(systemName: "key")
+                                .accessibilityHidden(true)
+                            Text("Team \(team)")
+                                .settingsListItemTitle()
+                                .monospacedDigit()
+                            Spacer()
+                            Button("Remove…") { removing = team }
+                        }
+                    }
                 }
             }
             Button("Add Team API Key…") { editing = true }
-            SettingsCaption("An optional App Store Connect team key lets VirtualBuddy register a virtual machine with your signing team. The private key is stored in the host Mac’s Keychain, and VirtualBuddy asks for Touch ID or your password before using it.")
+            SettingsCaption("Use an App Store Connect team key to register virtual machines. VirtualBuddy stores the key in your keychain and asks for Touch ID or your password before using it.")
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
         }
         .task { await reload() }
         .sheet(isPresented: $editing, onDismiss: { Task { await reload() } }) { RegistrationKeyEditor(keys: keys) }
-        .confirmationDialog("Remove this team’s API key from the host Mac’s Keychain?", isPresented: Binding(
+        .confirmationDialog("Remove this team’s API key from your keychain?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), presenting: removing) { team in
             Button("Remove Key", role: .destructive) {
@@ -73,7 +84,7 @@ struct RegistrationKeyEditor: View {
 
     var body: some View {
         XcodeRunSheet(title: "Add Team API Key",
-                      subtitle: "Choose an App Store Connect team key with permission to register devices. The private key is stored in the host Mac’s Keychain, and VirtualBuddy asks for Touch ID or your password before using it.") {
+                      subtitle: "Choose an App Store Connect key that can register devices. VirtualBuddy stores it in your keychain and asks for Touch ID or your password before using it.") {
             XcodeRunRow(symbol: "key", title: "App Store Connect Credentials") {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                     GridRow {

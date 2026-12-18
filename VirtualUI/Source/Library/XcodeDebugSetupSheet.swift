@@ -124,7 +124,7 @@ private struct XcodeDebugSetupForm: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Set Up Xcode Debugging", bundle: #bundle)
                     .font(.title2.bold())
-                Text("To debug on **\(vmName)**, log in to the VM with VirtualBuddyGuest running and Xcode or Apple’s Command Line Tools installed.", bundle: #bundle)
+                Text("Log in to **\(vmName)** and open VirtualBuddyGuest. Make sure Xcode or the Command Line Tools are installed there.", bundle: #bundle)
                     .foregroundStyle(.secondary)
             }
             .padding(24)
@@ -171,23 +171,23 @@ private struct XcodeDebugSetupForm: View {
                     if needsXcodeRelaunch {
                         Text("Quit and reopen Xcode before running the scheme.", bundle: #bundle)
                     } else if !commandsEnabled {
-                        Text("Enable this experimental Xcode setting to connect its debugger to the VM. You’ll need to relaunch Xcode.", bundle: #bundle)
+                        Text("Turn on this experimental setting, then quit and reopen Xcode to connect the debugger.", bundle: #bundle)
                     }
                 } control: {
                     if !commandsEnabled {
-                        Button { enableCommands() } label: { Text("Enable", bundle: #bundle) }
+                        Button { enableCommands() } label: { Text("Turn On", bundle: #bundle) }
                     }
                 }
 
                 Divider()
 
-                SetupStep(title: "VM run scheme", complete: createdScheme != nil) {
+                SetupStep(title: "Run scheme", complete: createdScheme != nil) {
                     if let createdScheme {
                         let name = createdScheme.deletingPathExtension().lastPathComponent
                         Text("In Xcode, select **\(name)** and **My Mac**, then press **⌘R**. The first run caches symbols for this version of macOS.", bundle: #bundle)
                             .textSelection(.enabled)
                     } else {
-                        Text("The scheme will be saved in your Xcode user data.", bundle: #bundle)
+                        Text("Xcode saves this scheme in your user data.", bundle: #bundle)
                     }
                 } control: { EmptyView() }
             }
@@ -353,7 +353,7 @@ private enum SetupPreview {
         } control: { EmptyView() }
         SetupStep(title: "Custom LLDB Commands", complete: false) {
             EmptyView()
-        } control: { Button("Enable") {} }
+        } control: { Button("Turn On") {} }
     }
     .padding()
     .frame(width: 480)

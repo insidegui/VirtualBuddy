@@ -64,7 +64,7 @@ struct GuestAppConfigurationView: View {
 
             if guestAppDisabled {
                 ManagedRestrictionBannerView(title: "Guest app mounting is disabled by your organization.")
-                Text("Restart the VM to apply. An already installed guest app is unaffected.")
+                Text("Restart the virtual machine to apply changes. This won’t affect an installed copy of VirtualBuddyGuest.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -100,14 +100,14 @@ struct GuestAppConfigurationView: View {
                 } else {
                     switch support {
                     case .sharedFoldersOnly:
-                        Text("This legacy version of VirtualBuddyGuest only mounts shared folders automatically. Clipboard sharing requires the latest VirtualBuddyGuest app and macOS \(Bundle.embeddedGuestApp.minimumSystemVersion.shortDescription) or later in the virtual machine.")
+                        Text("This version only mounts shared folders. To share the Clipboard, use the latest VirtualBuddyGuest and macOS \(Bundle.embeddedGuestApp.minimumSystemVersion.shortDescription) or later in the virtual machine.")
                     case .full:
-                        Text("VirtualBuddyGuest mounts shared folders automatically and shares the clipboard between your Mac and the virtual machine.")
+                        Text("VirtualBuddyGuest mounts shared folders automatically and syncs the Clipboard with your Mac.")
                     case .unsupported:
                         EmptyView()
                     }
 
-                    Text("To install the app in your virtual machine, select the “Guest” disk in the Finder sidebar, then double-click the VirtualBuddyGuest app icon.")
+                    Text("In the virtual machine, select Guest in the Finder sidebar, then double-click VirtualBuddyGuest to install it.")
                 }
             }
             .font(.caption)

@@ -157,12 +157,12 @@ public extension VBDisplayDevice {
 public extension VBPointingDevice.Kind {
     var warning: String? {
         guard self == .trackpad else { return nil }
-        return "Trackpad is only recognized by VMs running macOS 13 and later."
+        return "The trackpad requires macOS 13 or later in the virtual machine."
     }
     
     var error: String? {
         guard !isSupportedByHost else { return nil }
-        return "Trackpad requires both host and VM to be on macOS 13 or later."
+        return "The trackpad requires macOS 13 or later on your Mac and in the virtual machine."
     }
 
     var isSupportedByHost: Bool { true }
@@ -171,12 +171,12 @@ public extension VBPointingDevice.Kind {
 public extension VBKeyboardDevice.Kind {
     var warning: String? {
         guard self != .generic else { return nil }
-        return "Mac keyboard is only recognized by VMs running macOS 13 and later."
+        return "The Mac keyboard requires macOS 13 or later in the virtual machine."
     }
 
     var error: String? {
         guard !isSupportedByHost else { return nil }
-        return "Mac keyboard requires macOS 14 or later on host and macOS 13 or later on VM."
+        return "The Mac keyboard requires macOS 14 or later on your Mac and macOS 13 or later in the virtual machine."
     }
 
     var isSupportedByHost: Bool {

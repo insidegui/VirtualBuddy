@@ -41,13 +41,13 @@ struct SecuritySettingsView: View {
                 } label: {
                     Label(session.isUnlocked ? "Lock" : "Unlock Settings", systemImage: session.isUnlocked ? "lock.open" : "lock")
                 }
-                SettingsCaption("Unlock with Touch ID or your password before making changes.")
+                SettingsCaption("Unlock with Touch ID or your password.")
             }
 
             SettingsDivider()
 
             SettingsRow("App access:") {
-                SettingsItemList {
+                SettingsItemList(maximumHeight: 120) {
                     if descriptors.isEmpty {
                         Text("No apps have requested access.")
                             .settingsListItemTitle()
@@ -69,7 +69,7 @@ struct SecuritySettingsView: View {
                     }
                 }
                 .disabled(!session.isUnlocked)
-                SettingsCaption("VirtualBuddy asks the first time an app opens a deep link. Allowed apps aren't asked again.")
+                SettingsCaption("VirtualBuddy asks the first time an app opens a deep link.")
             }
 
             SettingsDivider()
@@ -93,7 +93,7 @@ struct SecuritySettingsView: View {
                 SettingsCaption(effectiveLevel.explanation)
 
                 if session.rememberedTunnelCount == nil {
-                    SettingsCaption("VirtualBuddy can't read its security settings from the Keychain, so every change is reviewed.")
+                    SettingsCaption("VirtualBuddy can’t read the keychain. Review is required for every change.")
                 } else if let count = session.rememberedTunnelCount, count > 0 || effectiveLevel == .reviewNew {
                     Button("Forget Reviewed Tunnels…") { isConfirmingForget = true }
                         .disabled(!session.isUnlocked || count == 0)
@@ -109,15 +109,19 @@ struct SecuritySettingsView: View {
                     .disabled(!session.isUnlocked || commandLineAccessDisabled)
 
                 if commandLineAccessDisabled {
-                    ManagedRestrictionBannerView(title: "Command-line access is disabled by your organization.")
+                    ManagedRestrictionBannerView(title: "Your organization has turned off command-line access.")
                 } else {
-                    SettingsCaption("Anything running as you can use vbctl to control virtual machines. Tunnels it adds are still reviewed.")
+                    SettingsCaption("Any process running under your account can use vbctl. Tunnel review rules still apply.")
                 }
 
                 if session.isCommandLineAccessEnabled && !commandLineAccessDisabled {
                     CommandLineToolSettings(installer: commandLineTool)
                 }
             }
+
+            SettingsDivider()
+
+            AutomationSettingsRow(session: session, commandLineRestricted: commandLineAccessDisabled)
         }
         .task {
             for await descriptors in store.clientDescriptors() {
@@ -141,7 +145,7 @@ struct SecuritySettingsView: View {
                 perform { try session.forgetRememberedTunnels() }
             }
         } message: {
-            Text("Tunnels that run because they were reviewed before stop until they're reviewed again, including in running virtual machines.")
+            Text("Tunnels that rely on a previous review stop until you review them again, even in running virtual machines.")
         }
     }
 
@@ -174,6 +178,8 @@ struct SecuritySettingsView: View {
         Task {
             do {
                 try await session.unlock()
+            } catch is CancellationError {
+                return
             } catch let error as LAError where error.code == .userCancel || error.code == .appCancel || error.code == .systemCancel {
                 // Nothing to report when the user changed their mind.
             } catch {
@@ -240,7 +246,7 @@ private struct CommandLineToolSettings: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: { command in
-            Text("None of the folders in your PATH can be changed without an administrator password. Run this command in Terminal to install vbctl:\n\n\(command)")
+            Text("Installing vbctl requires an administrator password. Run this command in Terminal.\n\n\(command)")
         }
     }
 
@@ -272,11 +278,11 @@ private extension ServiceTunnelSecurityLevel {
     var explanation: LocalizedStringKey {
         switch self {
         case .reviewAll:
-            "VirtualBuddy asks before a virtual machine adds a tunnel or uses one that wasn't approved for it on this Mac."
+            "VirtualBuddy asks before each virtual machine uses a new or unapproved tunnel on this Mac."
         case .reviewNew:
-            "VirtualBuddy asks the first time a tunnel uses a port or socket on this Mac. After that, any virtual machine can use it."
+            "Approve each port or socket once for all virtual machines on this Mac."
         case .reviewNone:
-            "Virtual machines can add tunnels to any port or socket on this Mac without asking. Only use this with virtual machines you trust."
+            "Virtual machines can create tunnels to any port or socket on this Mac without asking. Choose this only for trusted guests."
         }
     }
 }
@@ -381,7 +387,7 @@ extension DeepLinkSentinel {
     SettingsScreen.preview(.security)
 }
 
-#Preview("Security Settings (Command Line On)") {
-    SettingsScreen.preview(.security, securitySession: .preview(commandLineAccess: true))
+#Preview("Security Settings (Automation On)") {
+    SettingsScreen.preview(.security, securitySession: .preview(commandLineAccess: true, mcpAccess: true))
 }
 #endif

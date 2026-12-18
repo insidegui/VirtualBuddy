@@ -3,6 +3,7 @@ import VirtualCore
 import ManagedPreferencesUI
 import Combine
 import AVFoundation
+import Virtualization
 
 public final class VirtualMachineSessionUI: ObservableObject {
 
@@ -30,6 +31,29 @@ public final class VirtualMachineSessionUI: ObservableObject {
 
     public let controller: VMController
     public let virtualMachine: VBVirtualMachine
+    public let automationIdentity: AutomationIdentity?
+
+    /// The session can outlive its display, for example when the VM stops.
+    @MainActor weak var machineView: VirtualBuddyVMView?
+
+    /// Release synthetic buttons and modifiers before the view starts filtering events.
+    @MainActor
+    public func onAutomationInterruption(_ handler: (@MainActor () -> Void)?) {
+        machineView?.interruptAutomation = handler
+    }
+
+    @MainActor
+    public func displayView(requiring devices: Set<VMInputDevice> = []) -> VZVirtualMachineView? {
+        guard let view = machineView, case .running(let vm) = controller.state,
+              view.virtualMachine === vm, vm.state == .running, view.window != nil, !controller.options.bootInDFUMode
+        else { return nil }
+
+        // The session changes first. Wait until SwiftUI has also updated the view.
+        for device in devices {
+            guard eventDeliveryMask.contains(device.deliveryMask), view.eventDeliveryMask.contains(device.deliveryMask) else { return nil }
+        }
+        return view
+    }
 
     /// What the session is waiting for while the window stays open, when that isn't visible in the controller state.
     @Published private(set) var activity: SessionActivity?
@@ -57,6 +81,7 @@ public final class VirtualMachineSessionUI: ObservableObject {
     public init(controller: VMController) {
         self.controller = controller
         self.virtualMachine = controller.virtualMachineModel
+        self.automationIdentity = try? AutomationIdentity(controller.virtualMachineModel)
         self.inputStatusHUD = VMInputStatusHUDPresenter()
 
         self.prompts = SessionAlertPrompts(ui: self)

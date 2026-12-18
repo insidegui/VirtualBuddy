@@ -21,7 +21,7 @@ struct ServiceTunnelDetail: View {
             }
 
             if tunnel.listener.hasCharactersOutsideASCII || tunnel.destination.hasCharactersOutsideASCII {
-                Text("A socket path in this tunnel has characters that can look identical to other characters. Make sure it's the location you expect.")
+                Text("This socket path may contain look-alike characters. Verify the location before you continue.")
                     .font(.footnote)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
@@ -49,9 +49,9 @@ extension ServiceTunnel {
     /// What allowing the tunnel lets the other side do, in terms of the side that's exposed by it.
     var consequence: String {
         if listensOnHost {
-            "Apps on this Mac that connect to \(listener.address) will be talking to the virtual machine, not to a service on this Mac."
+            "Connections to \(listener.address) on this Mac go to the virtual machine."
         } else {
-            "While the virtual machine is running, it will be able to connect to this service on your Mac. The service sees those connections as coming from an app on your Mac."
+            "The virtual machine can access this service on your Mac. The service treats these connections as local."
         }
     }
 }

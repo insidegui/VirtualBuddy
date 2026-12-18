@@ -89,6 +89,12 @@ public struct VirtualMachineSessionView: View {
             }
         }
         .toolbar {
+            if let identity = ui.automationIdentity {
+                ToolbarItem(placement: .primaryAction) {
+                    AutomationStatusButton(identity: identity)
+                }
+            }
+
             if controller.isRunning {
                 if let guestAppStatus {
                     ToolbarItem(placement: .primaryAction) {
@@ -227,6 +233,7 @@ public struct VirtualMachineSessionView: View {
             isDFUModeVM: controller.options.bootInDFUMode,
             vmECID: controller.virtualMachineModel.ECID,
             automaticallyReconfiguresDisplay: .constant(controller.liveConfiguration.hardware.displayDevices.first?.automaticallyReconfiguresDisplay ?? false),
+            session: ui,
             onInputToggleHold: onInputToggleHold
         )
         .virtualMachineEventDeliveryMask(ui.eventDeliveryMask)

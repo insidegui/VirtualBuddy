@@ -17,6 +17,7 @@ final class SystemInformationGuestService: GuestService {
     private var updateTask: Task<Void, Never>?
     private var revision: UInt64 = 0
     private var receivedRevision: UInt64 = 0
+    private(set) var currentInformation: GuestSystemInformation?
     var onSystemInformation: ((GuestSystemInformation) -> Void)?
 
     init(context: GuestServiceContext, collect: @escaping () async throws -> GuestSystemInformation,
@@ -67,6 +68,7 @@ final class SystemInformationGuestService: GuestService {
         guard isHost, session == update.session, !Task.isCancelled,
               update.revision > receivedRevision else { return }
         receivedRevision = update.revision
+        currentInformation = update.information
         onSystemInformation?(update.information)
     }
 
@@ -77,5 +79,6 @@ final class SystemInformationGuestService: GuestService {
         updateTask = nil
         revision = 0
         receivedRevision = 0
+        currentInformation = nil
     }
 }

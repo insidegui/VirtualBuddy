@@ -31,6 +31,20 @@ extension SettingsTab {
 
 private let kSelectedTabKey = "SettingsScreen.selectedTab"
 
+struct OpenSecuritySettingsButton: View {
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(kSelectedTabKey) private var selectedTab: SettingsTab = .general
+
+    var body: some View {
+        Button {
+            selectedTab = .security
+            openSettings()
+        } label: {
+            Text("Open Security Settings…", bundle: #bundle)
+        }
+    }
+}
+
 public struct SettingsScreen: View {
 
     #if DEBUG
@@ -46,11 +60,11 @@ public struct SettingsScreen: View {
         previewTab: SettingsTab? = nil,
         enableAutomaticUpdates: Binding<Bool>,
         deepLinkSentinel: @escaping @autoclosure () -> DeepLinkSentinel,
-        securitySession: SecuritySettingsSession = .shared
+        securitySession: SecuritySettingsSession? = nil
     ) {
         self._enableAutomaticUpdates = enableAutomaticUpdates
         self.deepLinkSentinel = deepLinkSentinel
-        self.securitySession = securitySession
+        self.securitySession = securitySession ?? .shared
 
         #if DEBUG
         self.previewTab = previewTab
@@ -89,7 +103,7 @@ public struct SettingsScreen: View {
             SecuritySettingsView(session: securitySession)
                 .environmentObject(deepLinkSentinel())
         case .developer:
-            DeveloperSettingsView(isEnabled: $container.settings.developerFeaturesEnabled)
+            DeveloperSettingsView(isEnabled: $container.settings.developerFeaturesEnabled, securitySession: securitySession)
         }
     }
 }
@@ -108,6 +122,7 @@ extension SettingsScreen {
     static func preview(_ tab: SettingsTab? = nil, securitySession: SecuritySettingsSession? = nil) -> some View {
         SettingsScreen(previewTab: tab, enableAutomaticUpdates: .constant(true), deepLinkSentinel: .preview, securitySession: securitySession ?? .preview())
             .environmentObject(VBSettingsContainer.preview)
+            .environmentObject(VMLibraryController.preview)
     }
 }
 

@@ -117,21 +117,22 @@ private struct DebugCacheList: View {
                 } else {
                     ForEach(entries) { entry in
                         HStack {
-                            VStack(alignment: .leading) {
-                                Text("macOS " + entry.system)
-                                    .settingsListItemTitle()
-                                Text(entry.bytes.formatted(.byteCount(style: .file)))
-                                    .font(.callout)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text("macOS " + entry.system)
+                                .settingsListItemTitle()
+
                             Spacer()
+
+                            Text(entry.bytes.formatted(.byteCount(style: .file)))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+
                             Button(entry.removing ? "Deleting…" : "Delete", action: entry.remove)
                                 .disabled(entry.inUse || entry.removing)
                         }
                     }
                 }
             }
-            SettingsCaption("Xcode uses these symbols to show function names from the VM’s system libraries in stack traces. If you delete them, VirtualBuddy rebuilds the cache the next time you debug that macOS build.")
+            SettingsCaption("These symbols are used by Xcode when debugging an app running in a virtual machine.")
         }
     }
 }

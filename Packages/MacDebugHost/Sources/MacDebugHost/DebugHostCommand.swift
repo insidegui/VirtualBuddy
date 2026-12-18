@@ -21,7 +21,7 @@ public enum DebugHostCommand {
         try record(.failure("This Run action did not finish preparing the target."))
         do {
             let settings = ProcessInfo.processInfo.environment
-            let (xml, binding) = try DebugScheme.installed(binding: id, settings: settings)
+            let (xml, binding, file) = try DebugScheme.installed(binding: id, settings: settings)
             guard CustomLLDBCommands.isEnabled else { throw MacDebugError("Enable Custom LLDB Commands in Xcode debugging setup, then relaunch Xcode.") }
             guard settings["PLATFORM_NAME"] == "macosx", let directory = settings["TARGET_BUILD_DIR"],
                   let name = settings["FULL_PRODUCT_NAME"], name.hasSuffix(".app"), let path = settings["EXECUTABLE_PATH"],
@@ -32,7 +32,8 @@ public enum DebugHostCommand {
             }
             let build = DebugBuildRequest(binding: binding.scheme, product: product, executable: executable,
                                           developer: URL(fileURLWithPath: developer), automaticSigning: settings["CODE_SIGN_STYLE"] == "Automatic",
-                                          options: try DebugScheme.launchOptions(from: xml, settings: settings))
+                                          options: try DebugScheme.launchOptions(from: xml, settings: settings),
+                                          scheme: file, target: binding.target)
             let config = NSWorkspace.OpenConfiguration()
             config.activates = false
             let host = try await NSWorkspace.shared.openApplication(at: configuration.applicationURL, configuration: config)

@@ -72,7 +72,7 @@ public final class VMInstance: NSObject, ObservableObject {
 
     func connectDebugger(to port: UInt32) async throws -> VZVirtioSocketConnection {
         guard let device = try virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
-            throw Failure("The VM has no guest communication socket.")
+            throw Failure("The guest communication socket is missing.")
         }
         return try await device.connect(toPort: port)
     }
@@ -397,7 +397,7 @@ public final class VMInstance: NSObject, ObservableObject {
 
             enforceSharedFoldersPolicy()
             networkAttachmentHelper?.enforcePolicy()
-            try runtimeConfiguration.require("The VM configuration is unavailable.")
+            try runtimeConfiguration.require("The virtual machine configuration is unavailable.")
                 .validateMicrophonePolicy(preferences: VirtualBuddyManagedPreferences.schema.reader())
             try await vm.start(options: startOptions)
             enforceSharedFoldersPolicy()
@@ -446,7 +446,7 @@ public final class VMInstance: NSObject, ObservableObject {
         enforceSharedFoldersPolicy()
         networkAttachmentHelper?.enforcePolicy()
         if #available(macOS 27.0, *) { await usbDeviceController?.enforcePolicy() }
-        try runtimeConfiguration.require("The VM configuration is unavailable.")
+        try runtimeConfiguration.require("The virtual machine configuration is unavailable.")
             .validateMicrophonePolicy(preferences: VirtualBuddyManagedPreferences.schema.reader())
         try await vm.resume()
         enforceSharedFoldersPolicy()
@@ -618,7 +618,7 @@ public final class VMInstance: NSObject, ObservableObject {
         var model = runtimeModel
         // Live resolution and density are device state, not the configuration used to construct the VM.
         model.configuration.hardware.displayDevices = initialDisplayDevices
-        let runtimeConfiguration = try runtimeConfiguration.require("The VM configuration is unavailable.")
+        let runtimeConfiguration = try runtimeConfiguration.require("The virtual machine configuration is unavailable.")
 
         var resources = [SavedSessionCapturePlan.ResourceSource]()
 
@@ -707,7 +707,7 @@ public final class VMInstance: NSObject, ObservableObject {
 
         do {
             let vm = try ensureVM()
-            let configuration = try runtimeConfiguration.require("The VM configuration is unavailable.")
+            let configuration = try runtimeConfiguration.require("The virtual machine configuration is unavailable.")
 
             if let difference = SavedSessionRuntimeDescription(configuration: configuration).firstDifference(from: preparation.manifest.runtimeDescription) {
                 throw SavedSessionError.configurationChanged(difference)

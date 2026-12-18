@@ -75,9 +75,9 @@ private struct GuestTunnelsList: View {
 
     private var footnote: String {
         if isAvailable {
-            "Tunnels requested here must be approved in the virtual machine’s settings in VirtualBuddy on the host Mac."
+            "Approve requests in the virtual machine’s settings on the host Mac."
         } else {
-            "Service tunnels require a connection to a version of VirtualBuddy that supports them."
+            "Connect to a version of VirtualBuddy that supports service tunnels."
         }
     }
 

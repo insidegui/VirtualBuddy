@@ -46,7 +46,18 @@ To prevent the [`vbctl` command-line tool](CommandLine.md) from controlling Virt
 <true/>
 ```
 
-The profile locks **Settings → Security → Allow vbctl to control VirtualBuddy** off and closes the socket the tool connects to, including while the app is running. Commands that are waiting for something end, and new ones are refused. Deep links are unaffected. Removing the restriction restores the user's saved choice, which is off until the user turns it on.
+The profile locks both **Allow vbctl to control VirtualBuddy** and **Allow MCP access** off in Settings → Security. VirtualBuddy closes both sockets and cancels outstanding requests. Actions already delivered to a VM may have taken effect. Deep links are unaffected. Removing the restriction restores the user's saved choices and permissions.
+
+## Disable MCP access
+
+To restrict the [built-in MCP server](VMInput.md) independently, deploy this Boolean in the same domain.
+
+```xml
+<key>DisableMCPAccess</key>
+<true/>
+```
+
+This locks **Allow MCP access** off and disconnects MCP clients. It leaves ordinary command-line access unchanged, including any VM permissions used by CLI scripts. Both preferences can only restrict access. Neither grants access to a VM.
 
 ## Restrict service tunnels
 
@@ -133,7 +144,8 @@ Apart from the service tunnel lists and review level described above, all manage
 | `DisableProvisioningRemoteLogin` | Prevents VirtualBuddy from enabling remote login (SSH) during macOS guest provisioning. |
 | `DisableProvisioningAutomaticLogin` | Prevents VirtualBuddy from enabling automatic login during macOS guest provisioning. |
 | `DisableDeveloperFeatures` | Locks developer features off and blocks Xcode debugging setup and new debug runs. |
-| `DisableCommandLineAccess` | Locks command-line access off, so that `vbctl` can't control the app. |
+| `DisableCommandLineAccess` | Locks command-line and MCP access off. |
+| `DisableMCPAccess` | Locks MCP access off independently of ordinary command-line access. |
 | `DisableServiceTunnels` and the other service tunnel preferences | Stops service tunnels, or the part of the feature each one names, as described under [Restrict service tunnels](#restrict-service-tunnels). |
 | `ServiceTunnelMinimumReviewLevel` | Sets the least review of service tunnels users can choose, as described under [Require service tunnels to be reviewed](#require-service-tunnels-to-be-reviewed). |
 

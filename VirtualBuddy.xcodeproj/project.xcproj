@@ -17,6 +17,12 @@
   },
   "packages": [
     {
+      "kind": "remote",
+      "repository": "https://github.com/modelcontextprotocol/swift-sdk.git",
+      "version": {
+        "version": "1.0.0",
+      },
+    }, {
       "kind": "local",
       "path": "Packages/AppStoreConnectDevices",
     }, {
@@ -85,6 +91,9 @@
     },
   ],
   "files": [
+    { "path": "Plugins", "type": "folder", "target-membership": [ "VirtualBuddy/resources" ] },
+    { "kind": "folder", "path": "VirtualBuddyMCP", "target-membership": [ "VirtualBuddyMCP" ] },
+    { "kind": "folder", "path": "AutomationProtocol", "target-membership": [ "VirtualBuddy", "VirtualBuddyMCP" ] },
     {
       "kind": "folder",
       "path": "Scripts",
@@ -312,6 +321,7 @@
             "VirtualWormholeTests/frameworks",
           ],
         },
+        { "path": "<PRODUCTS>/VirtualBuddyMCP", "id": "BFC340DCEFA34FE093D747D2", "type": "compiled.mach-o.executable", "index": false, "target-membership": [ { "build-phase": "VirtualBuddy/copy/Embed MCP Server", "code-sign-on-copy": true } ] },
         { "path": "<PRODUCTS>/VirtualBuddyGuest.app", "id": "F4C18A4228491B8500335EC7", "type": "wrapper.application", "index": false, "target-membership": [ "VirtualBuddy/copy/Embed Guest App" ] },
         {
           "path": "<PRODUCTS>/VirtualUI.framework",
@@ -361,6 +371,13 @@
       "kind": "group",
       "name": "Frameworks",
       "children": [
+        {
+          "path": "<SDK>/usr/lib/libbsm.tbd",
+          "target-membership": [
+            "VirtualBuddy/frameworks",
+            "VirtualBuddyMCP/frameworks",
+          ],
+        },
         { "path": "<SDK>/usr/lib/libcurl.tbd", "target-membership": [ "VirtualBuddy/frameworks" ] },
         { "path": "<SDK>/System/Library/Frameworks/Virtualization.framework" },
       ],
@@ -403,6 +420,7 @@
         "VirtualBuddyGuest",
         "VirtualInstallation",
         "VirtualInstallationService",
+        "VirtualBuddyMCP",
       ],
       "build-phases": [
         "compile-sources",
@@ -412,6 +430,11 @@
           "kind": "copy",
           "name": "Embed Frameworks",
           "bundle-base-path": "frameworks-directory",
+        }, {
+          "kind": "copy",
+          "name": "Embed MCP Server",
+          "bundle-base-path": "build-products-directory",
+          "relative-path": "$(CONTENTS_FOLDER_PATH)/Helpers",
         }, {
           "kind": "copy",
           "name": "Embed Guest App",
@@ -1090,6 +1113,38 @@
         "SWIFT_EMIT_LOC_STRINGS": "YES",
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
         "SWIFT_VERSION": "5.0",
+      },
+    }, {
+      "name": "VirtualBuddyMCP",
+      "id": "098571C5630945B49801AAE0",
+      "product": "Products/VirtualBuddyMCP",
+      "product-type": "tool",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "product-name": "MacDebugProtocol",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "swift-sdk",
+          "product-name": "MCP",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "CODE_SIGN_STYLE": "Automatic",
+        "CREATE_INFOPLIST_SECTION_IN_BINARY": "YES",
+        "DEVELOPMENT_TEAM": "8C7439RJLG",
+        "ENABLE_HARDENED_RUNTIME": "YES",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "LD_RUNPATH_SEARCH_PATHS": "$(VB_APP_RUNPATH_SEARCH_PATHS)",
+        "MACOSX_DEPLOYMENT_TARGET": "15.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": "$(VIRTUALBUDDY_BUNDLE_ID).MCP",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SKIP_INSTALL": "YES",
+        "SWIFT_VERSION": "6.0",
       },
     }, {
       "name": "vctool",

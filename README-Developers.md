@@ -12,7 +12,35 @@ The guest needs the current VirtualBuddyGuest app running in a logged-in desktop
 
 ## Set up the Xcode scheme
 
-With a macOS virtual machine’s window focused, choose **Guest → Set Up Xcode Debugging…**. You can also right-click the virtual machine in the VirtualBuddy library and choose **Set Up Xcode Debugging…**. In the setup sheet, choose the app’s project or workspace and its app scheme. Enable **Custom LLDB Commands** if needed, then click **Create Scheme**. If you enabled the setting, relaunch Xcode. Choose the generated **App — VM** scheme with **My Mac** as the destination, then press **⌘R**.
+With a macOS virtual machine’s window focused, choose **Guest → Set Up Xcode Debugging…**. You can also right-click the virtual machine in the VirtualBuddy library and choose **Set Up Xcode Debugging…**. In the setup sheet, choose the app’s project or workspace and its app scheme. If needed, click **Turn On** for **Custom LLDB Commands**, then click **Create Scheme**. Quit and reopen Xcode if you changed the setting. Choose the generated scheme named after your app and virtual machine with **My Mac** as the destination, then press **⌘R**.
+
+## Debug with a coding agent
+
+Give your agent access to both Xcode MCP and [VirtualBuddy MCP](Documentation/VMInput.md#connect-an-mcp-client). Xcode builds on the host. VirtualBuddy transfers the built app to the guest and connects the debugger. Your source stays on the host. You can leave Remote Login, shared folders and general command-line access off.
+
+1. In **Settings → Security**, turn on **Allow MCP access**. Under **Manage Permissions…**, grant **Control** to each test virtual machine.
+2. In **Settings → Developer**, turn on **Allow agents to set up Xcode debugging**. Click **Add Project Folder…** and choose a folder containing the workspace and its projects. To skip individual approvals, turn on **Allow all project folders**. Turn it off to use your saved list again.
+3. If **Turn On Custom LLDB Commands** appears, click it and quit and reopen Xcode. This experimental setting affects all projects.
+4. Check the [guest and signing requirements](#requirements). The latest VirtualBuddyGuest can check for Apple’s debugger before launch. Older compatible versions check at launch.
+
+Developer and Security settings share one unlock for changes to these permissions. Authenticate once with Touch ID or your password. Closing Settings, locking Security settings, switching users or putting the display to sleep locks them again.
+
+For example, ask your agent to “Reproduce the settings window bug on macOS 27, fix it, and repeat the same steps on macOS 26 and 27.” The agent can discover the guest builds and prepare a scheme for each approved combination. [Device registration and signing](#provisioning-and-device-registration) can still require your attention.
+
+Choose folders containing only projects you trust. [Approve the agent](Documentation/VMInput.md#approve-an-agent) when it first requests access. All approved agents share the same project and virtual machine permissions. Xcode can execute project scripts on your Mac, and Run arguments and environment variables can reach the guest. To withdraw access, remove a folder from the list or turn off automatic setup for all projects. VirtualBuddy leaves personal schemes in place. See [how approvals work](Documentation/XcodeDebuggingSecurity.md#automatic-setup-for-coding-agents).
+
+### Workflow guides
+
+VirtualBuddy publishes [three Agent Skills](Plugins/VirtualBuddy/skills) over MCP. Clients can also request the same guides with `get_workflow`. For Codex, the optional [VirtualBuddy plugin](Plugins/VirtualBuddy) packages those skills with a local `vbctl mcp` connection. Make sure `vbctl` is on the client’s PATH before using the plugin. Use one VirtualBuddy connection per client to avoid duplicate tools. Configure Xcode MCP separately.
+
+To install the plugin from VirtualBuddy in Applications, run these commands and start a new Codex session.
+
+```sh
+codex plugin marketplace add /Applications/VirtualBuddy.app/Contents/Resources/Plugins
+codex plugin add virtualbuddy@virtualbuddy-local
+```
+
+When developing VirtualBuddy, you can use the checkout’s `Plugins` directory as the marketplace instead.
 
 ## Provisioning and device registration
 

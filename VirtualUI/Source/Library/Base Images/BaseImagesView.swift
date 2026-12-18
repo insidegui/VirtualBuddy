@@ -123,9 +123,9 @@ private struct BaseImagesContent: View {
             "No Base Images",
             systemImage: "square.stack.3d.up",
             description: Text("""
-            A base image is a sealed copy of a virtual machine. New virtual machines created from it share its disk instead of copying it.
+            A base image is a sealed copy of a virtual machine. New virtual machines can share its disk.
 
-            To create one, right-click a macOS virtual machine in your library and choose Create Base Image.
+            Control-click a macOS virtual machine in the library and choose Create Base Image.
             """)
         )
         .padding(32)

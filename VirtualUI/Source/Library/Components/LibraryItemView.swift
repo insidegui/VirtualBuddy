@@ -142,7 +142,7 @@ struct LibraryItemView: View {
             EphemeralTextField($name, alignment: .leading, setFocus: nameFieldFocus) { name in
                 Text(name)
             } editableContent: { name in
-                TextField("VM Name", text: name)
+                TextField("Name", text: name)
                     .onSubmit { rename(name.wrappedValue) }
             } validate: { name in
                 do {
@@ -316,7 +316,7 @@ struct LibraryItemView: View {
         if library.isExecuting(vm) {
             "Use Save & Close or shut down the virtual machine to duplicate it."
         } else if vm.savedSession != nil {
-            "To keep this point for later, duplicate the saved VM before resuming it. Resuming a copy continues that copy."
+            "To keep this saved session, duplicate the virtual machine before resuming."
         } else {
             "Duplicate this virtual machine."
         }

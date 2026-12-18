@@ -5,6 +5,7 @@ import MacDebugTarget
 
 struct DebugRequest: VMMessage {
     enum Action: Codable, Sendable {
+        case preflight
         case prepare
         case provisioningUDID
         case image(String, UUID)
@@ -17,6 +18,7 @@ struct DebugRequest: VMMessage {
 }
 
 enum DebugReply: VMMessage {
+    case preflight(Bool)
     case images(DebugSystemImages)
     case provisioningUDID(String)
     case listening(DebugEndpoint)
@@ -31,6 +33,8 @@ public struct DebugEndpoint: Codable, Sendable {
 
 @MainActor
 final class DebugGuestService: GuestService {
+    static let preflightCapability = "debug-preflight-v1"
+    var supportsPreflight = false
     static let capability = "debug-launch-v1"
     static let provisioningCapability = "debug-provisioning-udid"
     var available = false
@@ -78,6 +82,7 @@ final class DebugGuestService: GuestService {
         super.invalidate()
         cancelRun()
         available = false
+        supportsPreflight = false
         supportsProvisioning = false
     }
 
@@ -111,8 +116,12 @@ final class DebugGuestService: GuestService {
 
     private func perform(_ request: DebugRequest) async throws -> DebugReply {
         try requireSession(request.session)
+        if case .preflight = request.action {
+            let available = await Task.detached { TargetDebugRun.hasDebugger() }.value
+            return .preflight(available)
+        }
         if case .prepare = request.action {
-            guard run == nil else { throw MacDebugError("A debugger session is already active in this VM.") }
+            guard run == nil else { throw MacDebugError("A debugger is already connected to this virtual machine.") }
             let root = FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Application Support/VirtualBuddy/Debugging")
             let run = try TargetDebugRun(id: request.run, storageRoot: root)
@@ -127,7 +136,7 @@ final class DebugGuestService: GuestService {
             try requireSession(request.session)
             guard self.run === run else { throw CancellationError() }
             return .provisioningUDID(udid)
-        case .prepare: throw GuestSessionError.invalidReply
+        case .prepare, .preflight: throw GuestSessionError.invalidReply
         case .cancel:
             cancelRun()
             return .done
@@ -153,9 +162,9 @@ final class DebugGuestService: GuestService {
         }
     }
 
-    func request(_ action: DebugRequest.Action, run: UUID) async throws -> DebugReply {
-        guard available, let token = session else { throw MacDebugError("Update VirtualBuddyGuest in the VM and log in to its desktop.") }
-        let reply = try await connection.request(DebugRequest(session: token, run: run, action: action), reply: DebugReply.self, timeout: .seconds(1200))
+    func request(_ action: DebugRequest.Action, run: UUID, timeout: Duration = .seconds(1200)) async throws -> DebugReply {
+        guard available, let token = session else { throw MacDebugError("Update VirtualBuddyGuest and log in to the virtual machine.") }
+        let reply = try await connection.request(DebugRequest(session: token, run: run, action: action), reply: DebugReply.self, timeout: timeout)
         try requireSession(token)
         if case .failure(let reason) = reply { throw MacDebugError(reason) }
         return reply
@@ -171,6 +180,14 @@ final class DebugGuestService: GuestService {
 }
 
 extension HostGuestSession {
+    /// Older guests can still launch apps. Unknown availability is checked at Run time.
+    public func debugServerAvailable() async throws -> Bool? {
+        guard engine.debugging.supportsPreflight else { return nil }
+        guard case .preflight(let available) = try await engine.debugging.request(.preflight, run: UUID(), timeout: .seconds(5))
+        else { throw GuestSessionError.invalidReply }
+        return available
+    }
+
     public var supportsDebugging: Bool { engine.debugging.available }
     public func provisioningUDID(for run: UUID) async throws -> String {
         guard engine.debugging.supportsProvisioning else {

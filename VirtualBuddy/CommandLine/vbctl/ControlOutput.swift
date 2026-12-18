@@ -8,6 +8,7 @@ enum ControlOutput {
         encoder.dateEncodingStrategy = .iso8601
 
         let data: Data = switch payload {
+        case .screen(let screen): try encoder.encode(screen)
         case .message(let message): try encoder.encode(["message": message])
         case .machines(let value): try encoder.encode(value)
         case .machine(let value): try encoder.encode(value)
@@ -45,6 +46,8 @@ enum ControlOutput {
 
     static func text(_ payload: ControlPayload) -> String {
         switch payload {
+        case .screen(let screen):
+            return screen.fingerprint?.uuidString ?? ""
         case .message(let message):
             return message
         case .machines(let machines):

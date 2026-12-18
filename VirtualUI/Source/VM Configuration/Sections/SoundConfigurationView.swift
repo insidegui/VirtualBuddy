@@ -27,7 +27,7 @@ struct SoundConfigurationView: View {
             }
             if microphoneInputDisabled {
                 ManagedRestrictionBannerView(title: "Microphone input is disabled by your organization.")
-                Text("Restart the VM to apply.")
+                Text("Restart the virtual machine to apply changes.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

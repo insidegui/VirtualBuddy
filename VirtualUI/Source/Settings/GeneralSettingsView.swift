@@ -28,12 +28,12 @@ struct GeneralSettingsView: View {
 
             SettingsRow("Other locations:") {
                 Toggle("Show virtual machines from other locations", isOn: $settings.showExternalVirtualMachinesInLibrary)
-                SettingsCaption("Virtual machines opened from outside the library location stay where they are and also show up in the library.")
+                SettingsCaption("VirtualBuddy adds them to the library without moving their files.")
             }
 
             SettingsDivider()
 
-            SettingsRow("When closing a VM:") {
+            SettingsRow("When closing a virtual machine:") {
                 Picker("When closing a running virtual machine", selection: $settings.closeBehavior) {
                     ForEach(VMCloseBehavior.allCases) { behavior in
                         Text(behavior.title)
@@ -42,7 +42,7 @@ struct GeneralSettingsView: View {
                 }
                 .labelsHidden()
                 .fixedSize()
-                SettingsCaption("Save state lets you resume where you left off. This option is available only for macOS guests.")
+                SettingsCaption("Save state lets you resume where you left off (macOS guests only).")
             }
 
             SettingsDivider()

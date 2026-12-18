@@ -110,7 +110,7 @@ struct ManagedDevicePreferencesTests {
             "DisableSharedFolders", "DisableGuestApp", "DisableUSBPassthrough",
             "DisableBridgedNetworking", "DisableMicrophoneInput",
             "DisableProvisioningRemoteLogin", "DisableProvisioningAutomaticLogin",
-            "DisableDeveloperFeatures", "DisableCommandLineAccess",
+            "DisableDeveloperFeatures", "DisableCommandLineAccess", "DisableMCPAccess",
             "DisableServiceTunnels", "DisableServiceTunnelsToHostServices", "DisableServiceTunnelsToGuestServices",
             "DisableServiceTunnelUnixSockets", "DisableServiceTunnelTCPPorts", "DisableServiceTunnelRequests"
         ]
@@ -126,7 +126,7 @@ struct ManagedDevicePreferencesTests {
             .disableSharedFolders, .disableGuestApp, .disableUSBPassthrough,
             .disableBridgedNetworking, .disableMicrophoneInput,
             .disableProvisioningRemoteLogin, .disableProvisioningAutomaticLogin,
-            .disableDeveloperFeatures, .disableCommandLineAccess,
+            .disableDeveloperFeatures, .disableCommandLineAccess, .disableMCPAccess,
             .disableServiceTunnels, .disableServiceTunnelsToHostServices, .disableServiceTunnelsToGuestServices,
             .disableServiceTunnelUnixSockets, .disableServiceTunnelTCPPorts, .disableServiceTunnelRequests
         ]

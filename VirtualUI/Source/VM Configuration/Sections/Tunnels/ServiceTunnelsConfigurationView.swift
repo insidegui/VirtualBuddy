@@ -159,7 +159,7 @@ struct ServiceTunnelsConfigurationView: View {
     }
 
     private var footnote: String {
-        let description = "Service tunnels forward TCP ports and Unix sockets between your Mac and the virtual machine, even when its network is disabled."
+        let description = "Forward TCP ports and Unix sockets between your Mac and the virtual machine, even with networking off."
 
         return if liveState?.isAvailable == true {
             description
@@ -228,7 +228,7 @@ struct ServiceTunnelsConfigurationView: View {
     @ViewBuilder
     private var emptyOverlay: some View {
         if tunnels.isEmpty, requests.isEmpty {
-            Text("This VM has no service tunnels.")
+            Text("No service tunnels.")
 
             Button("Add Service Tunnel") {
                 editor = .add

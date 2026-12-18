@@ -138,7 +138,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
     private func restoreInstallation(with model: VBVirtualMachine) {
         do {
             guard let restoreData = model.installRestoreData else {
-                throw CocoaError(.coderInvalidValue, userInfo: [NSLocalizedDescriptionKey: "VM is missing install restore data"])
+                throw CocoaError(.coderInvalidValue, userInfo: [NSLocalizedDescriptionKey: "The installation is missing restore data."])
             }
 
             var restoredState = try PropertyListDecoder.virtualBuddy.decode(RestorableState.self, from: restoreData)
@@ -232,7 +232,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
                 nameValidationError = error.localizedDescription
                 disableNextButton = true
             } catch {
-                state = .error("Failed to prepare VM model: \(error.localizedDescription)")
+                state = .error("Couldn’t prepare the virtual machine. \(error.localizedDescription)")
             }
         case .configuration:
             step = data.needsDownload ? .download : .install
@@ -291,7 +291,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
                 do {
                     try prepareModel()
                 } catch {
-                    state = .error("Failed to prepare VM model: \(error.localizedDescription)")
+                    state = .error("Couldn’t prepare the virtual machine. \(error.localizedDescription)")
                 }
             case .download:
                 showNextButton = false
@@ -509,7 +509,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
         case .linux:
             await startLinuxInstallation()
         case .none:
-            state = .error("Missing VM model or system type")
+            state = .error("The virtual machine configuration or system type is missing.")
         }
     }
 
@@ -521,7 +521,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
         }
 
         guard let model = machine else {
-            state = .error("Missing VM model")
+            state = .error("The virtual machine configuration is missing.")
             return
         }
 
@@ -609,7 +609,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
         }
 
         guard let model = machine else {
-            state = .error("Missing VM model")
+            state = .error("The virtual machine configuration is missing.")
             return
         }
 

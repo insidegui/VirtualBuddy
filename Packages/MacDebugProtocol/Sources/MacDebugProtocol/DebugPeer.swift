@@ -32,6 +32,16 @@ public struct DebugPeerRequirement: @unchecked Sendable {
 
     private init(_ requirement: SecRequirement) { self.requirement = requirement }
 
+    /// Verify a bundled executable before launching it. The connection is checked
+    /// independently against the kernel's audit token after launch.
+    public func validateExecutable(at url: URL) throws {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+              SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess else {
+            throw POSIXError(.EACCES)
+        }
+    }
+
     fileprivate func validate(_ token: audit_token_t) throws {
         let attributes = [kSecGuestAttributeAudit: withUnsafeBytes(of: token) { Data($0) }] as CFDictionary
         var peer: SecCode?
@@ -44,7 +54,8 @@ public struct DebugPeerRequirement: @unchecked Sendable {
 
 extension DebugSocket {
     /// Rejects a peer that runs as another user or does not satisfy the code requirement.
-    public func requirePeer(_ requirement: DebugPeerRequirement) throws {
+    @discardableResult
+    public func requirePeer(_ requirement: DebugPeerRequirement) throws -> audit_token_t {
         var uid: uid_t = 0, gid: gid_t = 0
         var token = audit_token_t()
         var size = socklen_t(MemoryLayout<audit_token_t>.size)
@@ -52,5 +63,6 @@ extension DebugSocket {
               getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) == 0,
               size == MemoryLayout<audit_token_t>.size else { throw POSIXError(.EACCES) }
         try requirement.validate(token)
+        return token
     }
 }

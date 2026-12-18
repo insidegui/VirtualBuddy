@@ -64,7 +64,7 @@ struct ResolveIdentifierConflictSheet: View {
         } else if affectedFeatures.contains(.xcodeSchemes) {
             existingSetup = "Xcode schemes"
         } else if affectedFeatures.contains(.scripts) {
-            existingSetup = "Scripts"
+            existingSetup = "scripts"
         } else {
             return nil
         }
@@ -74,36 +74,36 @@ struct ResolveIdentifierConflictSheet: View {
             .map { $0.reference(among: machines) }
             .formatted(.list(type: .and))
 
-        return "\(existingSetup) you’ve already set up keep using \(others)."
+        return "Existing \(existingSetup) will keep using \(others)."
     }
 
     private var explanation: String {
         let consequence: String
 
         if affectedFeatures.contains([.xcodeSchemes, .scripts]) {
-            consequence = "Until each has its own, features like Xcode debugging and vbctl can’t tell which one you mean."
+            consequence = "Xcode and vbctl need a unique identifier for each virtual machine."
         } else if affectedFeatures.contains(.xcodeSchemes) {
-            consequence = "Until each has its own, Xcode debugging can’t tell which one you mean."
+            consequence = "Xcode needs a unique identifier for each virtual machine."
         } else if affectedFeatures.contains(.scripts) {
-            consequence = "Until each has its own, vbctl can’t tell which one you mean."
+            consequence = "vbctl needs a unique identifier for each virtual machine."
         } else {
-            consequence = "Until each has its own, VirtualBuddy may mix them up."
+            consequence = "VirtualBuddy needs a unique identifier for each virtual machine."
         }
 
-        return "VirtualBuddy tells virtual machines apart by an internal identifier, and a copy made in Finder keeps the one from its original. \(consequence) Nothing inside the virtual machine changes."
+        return "Finder copies keep the original identifier. \(consequence) Changing it leaves the contents intact."
     }
 
     var body: some View {
         PromptSheetLayout(
             symbol: "exclamationmark.triangle.fill",
-            title: "Can’t Tell These Apart",
+            title: "Duplicate Identifier",
             subtitle: "\(machines.count == 2 ? "Both" : "These") virtual machines have the same identifier.",
-            confirmTitle: "Give New Identifier",
+            confirmTitle: "Assign New Identifier",
             onCancel: { onFinish(nil) },
             onConfirm: { onFinish(machines.first { $0.id == selection }?.vm) }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Choose which one gets a new identifier:")
+                Text("Choose which virtual machine gets a new identifier.")
                     .font(.headline)
 
                 ForEach(machines) { machine in
@@ -154,7 +154,7 @@ struct AddCopyIdentifierConflictSheet: View {
         PromptSheetLayout(
             symbol: "plus.square.on.square",
             title: "Add as a Separate Virtual Machine?",
-            subtitle: "It has the same identifier as one that’s already in your library.",
+            subtitle: "A virtual machine in your library has the same identifier.",
             confirmTitle: "Add and Open",
             onCancel: { onFinish(false) },
             onConfirm: { onFinish(true) }
@@ -167,7 +167,7 @@ struct AddCopyIdentifierConflictSheet: View {
                 }
             }
 
-            Text("VirtualBuddy tells virtual machines apart by an internal identifier, and a copy made in Finder keeps the one from its original. Giving this one a new identifier lets you use both. Nothing inside the virtual machine changes.")
+            Text("VirtualBuddy assigns the copy a new identifier without changing its contents.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

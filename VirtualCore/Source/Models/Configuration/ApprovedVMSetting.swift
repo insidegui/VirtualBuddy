@@ -81,16 +81,8 @@ struct ApprovedVMSetting<Value: Codable> {
         return Data(SHA256.hash(data: bytes))
     }
 
-    /// Names the bundle directory itself, which a copy made by any other means doesn't share.
-    /// Renaming the bundle or moving it within its volume keeps the approval.
     private func approvalAccount(for vm: VBVirtualMachine) throws -> String {
-        var info = stat()
-        guard stat(vm.bundleURL.path, &info) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        guard info.st_mode & S_IFMT == S_IFDIR,
-              let volume = try vm.bundleURL.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString else {
-            throw Failure("Settings that need approval require a virtual machine stored on a volume with a persistent identifier.")
-        }
-        return "\(identifier).\(volume).\(info.st_ino)"
+        "\(identifier).\(try vm.approvalBundleIdentity())"
     }
 
     private func readEnvelope(from vm: VBVirtualMachine) throws -> Envelope? {
@@ -206,4 +198,18 @@ private enum ApprovedSettingFile {
     }
 
     private static func posixError() -> POSIXError { POSIXError(.init(rawValue: errno) ?? .EIO) }
+}
+
+extension VBVirtualMachine {
+    /// Names the bundle directory itself, which a copy made by any other means doesn't share.
+    /// Renaming the bundle or moving it within its volume keeps the approval.
+    func approvalBundleIdentity() throws -> String {
+        var info = stat()
+        guard stat(bundleURL.path, &info) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        guard info.st_mode & S_IFMT == S_IFDIR,
+              let volume = try bundleURL.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString else {
+            throw Failure("Settings that need approval require a virtual machine stored on a volume with a persistent identifier.")
+        }
+        return "\(volume).\(info.st_ino)"
+    }
 }

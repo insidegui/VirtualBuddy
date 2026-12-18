@@ -26,7 +26,7 @@ public enum VMCloseBehavior: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .ask: "Ask every time"
         case .saveState: "Save state"
-        case .shutDown: "Shutdown"
+        case .shutDown: "Shut down"
         }
     }
 }

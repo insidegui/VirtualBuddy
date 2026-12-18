@@ -149,7 +149,7 @@ public final class VMController: ObservableObject {
     public let id: VBVirtualMachine.ID
     private let name: String
 
-    private let library: VMLibraryController
+    public let library: VMLibraryController
 
     private lazy var logger = Logger(for: Self.self)
     
@@ -234,7 +234,7 @@ public final class VMController: ObservableObject {
     private var instance: VMInstance?
     public var debugGuestSession: HostGuestSession? { instance?.guestSession }
     public func connectDebugger(to port: UInt32) async throws -> VZVirtioSocketConnection {
-        guard let instance else { throw Failure("The VM stopped before the debugger connected.") }
+        guard let instance else { throw Failure("The virtual machine stopped before the debugger connected.") }
         return try await instance.connectDebugger(to: port)
     }
 
@@ -887,7 +887,7 @@ public final class VMController: ObservableObject {
     @Published public private(set) var liveTunnelsRevision = 0
 
     public func updateLiveTunnels(_ rules: [ServiceTunnel]) throws {
-        guard canEditLiveConfiguration else { throw Failure("Wait for the VM to finish changing state.") }
+        guard canEditLiveConfiguration else { throw Failure("Wait for the virtual machine to finish changing state.") }
         try virtualMachineModel.approveServiceTunnels(rules)
         instance?.guestSession?.reloadTunnels()
         objectWillChange.send()
@@ -928,7 +928,7 @@ public final class VMController: ObservableObject {
     }
 
     private func requireEditableTunnels() throws {
-        guard !state.isActive || canEditLiveConfiguration else { throw Failure("Wait for the VM to finish changing state.") }
+        guard !state.isActive || canEditLiveConfiguration else { throw Failure("Wait for the virtual machine to finish changing state.") }
     }
 
     private func serviceTunnelsChanged() {

@@ -51,6 +51,7 @@ struct SwiftUIVMView: NSViewControllerRepresentable {
     var isDFUModeVM: Bool
     var vmECID: UInt64?
     @Binding var automaticallyReconfiguresDisplay: Bool
+    var session: VirtualMachineSessionUI?
     /// Called with the progress of the shortcuts that toggle input devices when held down.
     /// The shortcuts are only enabled when a handler is provided.
     var onInputToggleHold: ((VMInputToggleHoldEvent) -> Void)? = nil
@@ -61,6 +62,7 @@ struct SwiftUIVMView: NSViewControllerRepresentable {
         controller.isDFUModeVM = isDFUModeVM
         controller.captureSystemKeysEnabled = captureSystemKeysEnabled
         controller.automaticallyReconfiguresDisplay = automaticallyReconfiguresDisplay
+        session?.machineView = controller.vmView
         return controller
     }
     
@@ -110,6 +112,7 @@ final class VMViewController: NSViewController {
     var virtualMachine: VZVirtualMachine? {
         didSet {
             guard virtualMachine !== oldValue else { return }
+            vmView.interruptAutomation?()
             vmView.virtualMachine = virtualMachine
         }
     }
@@ -137,7 +140,7 @@ final class VMViewController: NSViewController {
         set { vmView.inputToggleHoldHandler = newValue }
     }
 
-    private lazy var vmView: VirtualBuddyVMView = {
+    fileprivate lazy var vmView: VirtualBuddyVMView = {
         VirtualBuddyVMView(frame: .zero)
     }()
     
@@ -265,7 +268,12 @@ extension VMEventDeliveryMask {
 }
 
 final class VirtualBuddyVMView: VZVirtualMachineView {
+    var interruptAutomation: (@MainActor () -> Void)?
+
     var eventDeliveryMask = VMEventDeliveryMask.all {
+        willSet {
+            if !newValue.isSuperset(of: eventDeliveryMask) { interruptAutomation?() }
+        }
         didSet {
             guard eventDeliveryMask != oldValue else { return }
 
@@ -368,6 +376,7 @@ final class VirtualBuddyVMView: VZVirtualMachineView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow !== window { interruptAutomation?() }
         super.viewWillMove(toWindow: newWindow)
 
         stopInputToggleMonitoring()

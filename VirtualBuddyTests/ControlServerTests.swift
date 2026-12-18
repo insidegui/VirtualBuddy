@@ -75,6 +75,26 @@ struct ControlServerTests {
         return error
     }
 
+    @Test func refusesTimeoutsThatCannotBeRepresentedBeforeRunningTheCommand() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder) { _, _ in
+            .message("Done")
+        } _: { _ in
+            // JSON can't carry infinity or NaN, so those never reach the server.
+            for timeout in [Double.infinity, .nan] {
+                #expect(throws: ControlError.self) { try ControlProtocol.validateTimeout(timeout) }
+            }
+            for timeout in [1e21, 0, -1, ControlProtocol.maximumTimeout + 1] {
+                let replies = try await exchange(ControlRequest(command: .library, timeout: timeout))
+                #expect(failure(replies.last)?.code == .failure)
+            }
+            #expect(recorder.requests.isEmpty)
+
+            let replies = try await exchange(ControlRequest(command: .library, timeout: ControlProtocol.maximumTimeout))
+            #expect(message(replies.last) == "Done")
+        }
+    }
+
     @Test func answersWithProgressAndThenTheResult() async throws {
         let recorder = Recorder()
         try await withServer(recorder) { request, report in
@@ -95,6 +115,27 @@ struct ControlServerTests {
             #expect(attributes.st_mode & 0o777 == 0o600)
             #expect(lstat(directory.path, &attributes) == 0)
             #expect(attributes.st_mode & 0o777 == 0o700)
+        }
+    }
+
+    @Test func screenshotLargerThanTheControlMessageLimit() async throws {
+        let data = Data(repeating: 0x89, count: (1 << 20) + 7)
+        try await withServer(Recorder()) { request, _ in
+            guard case .screenshot("Test", false) = request.command else { throw CocoaError(.coderReadCorrupt) }
+            return .screen(ControlScreen(fingerprint: UUID(), timedOut: false, guestAppConnected: false, readiness: .display, png: data))
+        } _: { _ in
+            let socket = try connect()
+            defer { socket.close() }
+            try await socket.send(ControlRequest(command: .screenshot(vm: "Test")))
+            guard case .screen(let screen, let count) = try await receive(from: socket) else {
+                Issue.record("Expected the screenshot length." as Comment)
+                return
+            }
+            #expect(screen.png == nil)
+            #expect(screen.fingerprint != nil)
+            #expect(count == data.count)
+            let received = try await socket.readScreenData(byteCount: count)
+            #expect(received == data)
         }
     }
 
@@ -158,6 +199,50 @@ struct ControlServerTests {
                 try await Task.sleep(for: .milliseconds(20))
             }
             #expect(recorder.cancellations == 1)
+        }
+    }
+
+    @Test(arguments: [
+        ControlCommand.screenshot(vm: "Test"),
+        .capture(vm: "Test", request: .record(duration: 5, fps: 10)),
+        .capture(vm: "Test", request: .observe(duration: 2, fps: 3, recent: false)),
+        .input(vm: "Test", action: .key("return"), observe: .init(until: .changed))
+    ])
+    func revokingAccessCancelsAnInFlightRequest(_ command: ControlCommand) async throws {
+        let recorder = Recorder()
+        let server = ControlServer(socketURL: socketURL, runtimeDirectory: directory, permission: { _ in
+            recorder.isAuthorized
+        }, authorize: {}) { _, report in
+            await report("Waiting")
+            defer { if Task.isCancelled { recorder.cancellations += 1 } }
+            try await Task.sleep(for: .seconds(60))
+            return .message("Unexpected reply")
+        }
+        defer {
+            server.stop()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        try server.start()
+        let socket = try connect()
+        defer { socket.close() }
+        try await socket.send(ControlRequest(command: command))
+        _ = try await receive(from: socket)
+        recorder.isAuthorized = false
+        server.reauthorize()
+        await #expect(throws: (any Error).self) { try await receive(from: socket) }
+        #expect(recorder.cancellations == 1)
+        #expect(server.isListening)
+    }
+
+    @Test func aSecondListenerCannotReplaceALiveEndpoint() async throws {
+        try await withServer(Recorder()) { _, _ in .message("Original") } _: { _ in
+            let duplicate = ControlServer(socketURL: socketURL, runtimeDirectory: directory, authorize: {}) { _, _ in
+                .message("Unexpected")
+            }
+            defer { duplicate.stop() }
+            #expect(throws: POSIXError.self) { try duplicate.start() }
+            let result = try await exchange(.init(command: .library))
+            #expect(message(result.last) == "Original")
         }
     }
 

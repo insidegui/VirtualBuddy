@@ -117,7 +117,7 @@ struct ServiceTunnelEditor: View {
                     Text("Access from \(listenerSideName)")
                 } footer: {
                     if listener.kind == .unix {
-                        Text("Choose an unused socket path. Missing directories are created automatically. If the containing directory exists, you must own it and only your account may have write access.")
+                        Text("Choose an unused socket path. VirtualBuddy creates missing folders. If the parent folder exists, you must own it and have exclusive write access.")
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -167,9 +167,9 @@ struct ServiceTunnelEditor: View {
 
         Group {
             if let listener = listener.endpoint, let destination = destination.endpoint {
-                Text("Apps on the \(listenerSide) connect to \(Text(verbatim: listener.address).bold()) to reach the service running on the \(destinationSide) at \(Text(verbatim: destination.address).bold()).")
+                Text("Apps on the \(listenerSide) use \(Text(verbatim: listener.address).bold()) to reach \(Text(verbatim: destination.address).bold()) on the \(destinationSide).")
             } else {
-                Text("Apps on the \(listenerSide) will connect to the tunnel to reach the service running on the \(destinationSide).")
+                Text("Apps on the \(listenerSide) can reach the service on the \(destinationSide).")
             }
         }
         .foregroundStyle(.secondary)

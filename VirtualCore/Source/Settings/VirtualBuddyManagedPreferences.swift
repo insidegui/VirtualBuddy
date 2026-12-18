@@ -36,6 +36,7 @@ public enum VirtualBuddyManagedPreferences: ManagedPreferencesNamespace {
         }
         Group("Automation") {
             Preference<Bool>.disableCommandLineAccess
+            Preference<Bool>.disableMCPAccess
         }
     }
 
@@ -63,11 +64,21 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
         }
     }
 
+    static let disableMCPAccess = Self("DisableMCPAccess", title: "Disable MCP Access", default: false) {
+        Summary("Prevents the VirtualBuddy MCP server from accessing virtual machines.")
+        DefaultBehavior("When absent or false, the user's MCP setting applies unless command-line access is restricted.")
+        Behavior("Turns off MCP access and closes all MCP connections. Saved permissions and command-line access stay in effect.")
+        Options {
+            Option(true, "Disable MCP access.")
+            Option(false, "Allow users to choose whether to enable MCP access.")
+        }
+    }
+
     static let disableCommandLineAccess = Self("DisableCommandLineAccess", title: "Disable Command-Line Access", default: false) {
         Summary("Prevents the vbctl command-line tool from controlling VirtualBuddy.")
         Discussion("Command-line access lets vbctl, which is part of the VirtualBuddy app, start and stop virtual machines, change the settings of running virtual machines and use guest features. Users turn it on in VirtualBuddy's Security settings.")
-        DefaultBehavior("When absent or false, VirtualBuddy uses the user's Command Line setting, which is off until the user turns it on. Invalid values fall back to false.")
-        Behavior("Locks the Command Line switch off and closes the socket vbctl connects to. Commands that are already running are refused when they next ask for something.")
+        DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the saved command-line setting, which defaults to off.")
+        Behavior("Turns off command-line and MCP access and closes both sockets. VirtualBuddy rejects further requests from running commands.")
         Behavior("Deep links are unaffected. Removing the restriction restores the user's saved setting.")
         Options {
             Option(true, "Disable command-line access.")
@@ -103,8 +114,8 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
         Discussion("Deploy this Boolean in the VirtualBuddy preference domain using an MDM configuration profile. It applies to macOS and Linux guests, including existing virtual machines.")
         DefaultBehavior("Shared folders are available when this preference is absent or false. Invalid values fall back to false.")
         Behavior("Disables shared folder controls and rejects attempts to edit live folder mappings.")
-        Behavior("Ignores saved folder mappings when starting or restoring a VM. Mappings remain saved so they can be used after the restriction is removed.")
-        Behavior("When a policy change is observed, shared folders are disconnected from running VMs. When the restriction is removed, the current session’s folder mappings are shared again.")
+        Behavior("Ignores saved folder mappings at startup and restore without deleting them.")
+        Behavior("Disconnects shared folders from running virtual machines. Removing the restriction restores sharing for the current session.")
         Behavior("Rosetta for Linux is unaffected: its separate share exposes Apple's translation runtime, not user-selected host folders.")
         Options {
             Option(true, "Shared folders are unavailable.")
@@ -115,10 +126,10 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
 
     static let disableGuestApp = Self("DisableGuestApp", title: "Disable Guest App Mounting", default: false) {
         Summary("Prevents VirtualBuddy from mounting its guest app installer disk.")
-        DefaultBehavior("The feature follows the VM configuration when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Applies when starting a macOS VM. The guest app mounting control is disabled and the installer disk is omitted, including when constructing a VM for snapshot restoration.")
-        Behavior("Does not uninstall, stop, or disable an app already installed in the guest. Existing guest communication and clipboard sharing are unaffected.")
-        Behavior("Does not eject an installer disk from an already running VM. Shut down and start the VM to apply this restriction.")
+        DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the virtual machine’s settings.")
+        Behavior("Locks the guest app setting and skips mounting the installer when starting or restoring a macOS virtual machine.")
+        Behavior("Installed copies of VirtualBuddyGuest, guest communication, and Clipboard sharing are unaffected.")
+        Behavior("The installer stays mounted until you shut down the virtual machine and start it again.")
         Options {
             Option(true, "Apply the restriction.")
             Option(false, "Allow the feature.")
@@ -127,8 +138,8 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
     }
 
     static let disableUSBPassthrough = Self("DisableUSBPassthrough", title: "Disable USB Passthrough", default: false) {
-        Summary("Prevents attaching host USB accessories to any VM.")
-        DefaultBehavior("The feature follows the VM configuration when this preference is absent or false. Invalid values fall back to false.")
+        Summary("Prevents virtual machines from using USB accessories connected to your Mac.")
+        DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the virtual machine’s settings.")
         Behavior("Disables USB passthrough controls and blocks automatic and manual attachment. Saved device selections are preserved.")
         Behavior("When a policy change is observed, attached passthrough devices are detached. Detachment failures are logged and shown in the USB menu.")
         Behavior("Emulated USB devices, including virtual keyboards and storage, are unaffected.")
@@ -140,11 +151,11 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
     }
 
     static let disableBridgedNetworking = Self("DisableBridgedNetworking", title: "Disable Bridged Networking", default: false) {
-        Summary("Prevents VMs from bridging onto host network interfaces.")
-        DefaultBehavior("The feature follows the VM configuration when this preference is absent or false. Invalid values fall back to false.")
+        Summary("Prevents virtual machines from bridging to your Mac’s network interfaces.")
+        DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the virtual machine’s settings.")
         Behavior("Saved bridged adapters start disconnected. Their configuration is preserved; users can explicitly select NAT or disable networking.")
         Behavior("When a policy change is observed, active bridged adapters are disconnected. Interface changes and automatic reconnection cannot bypass the restriction.")
-        Behavior("NAT networking is unaffected. Restart the VM after removing the restriction to restore saved bridged connections.")
+        Behavior("NAT is unaffected. After removing the restriction, restart the virtual machine to restore bridged connections.")
         Options {
             Option(true, "Apply the restriction.")
             Option(false, "Allow the feature.")
@@ -153,10 +164,10 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
     }
 
     static let disableMicrophoneInput = Self("DisableMicrophoneInput", title: "Disable Microphone Input", default: false) {
-        Summary("Prevents VM sound devices from receiving host microphone audio.")
-        DefaultBehavior("The feature follows the VM configuration when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Disables sound input controls and replaces host audio input with silence when constructing the VM. Sound output and saved settings are preserved.")
-        Behavior("Shut down and start running VMs to apply this restriction. Resuming an existing VM configured with host microphone input is denied while restricted; start it again instead.")
+        Summary("Blocks microphone input from your Mac.")
+        DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the virtual machine’s settings.")
+        Behavior("Locks input controls and replaces microphone audio with silence at startup. Sound output and saved settings are unaffected.")
+        Behavior("Shut down and start the virtual machine to apply this restriction. You can’t resume a saved session that uses your Mac’s microphone.")
         Options {
             Option(true, "Apply the restriction.")
             Option(false, "Allow the feature.")

@@ -18,11 +18,13 @@ struct VirtualBuddyCLI {
             return
         }
 
-        /// Remove any arguments injected by Xcode (such as `-NSDocumentRevisionsDebugMode`).
-        /// Also remove first argument, which is the name of the command itself.
-        let sanitizedArguments: [String] = CommandLine.arguments
-            .suffix(from: 1)
-            .filter { !$0.hasPrefix("-NS") && $0 != "YES" && $0 != "NO" }
+        var sanitizedArguments = Array(CommandLine.arguments.dropFirst())
+        #if DEBUG
+        // Only Xcode's app launch injects defaults. Preserve literal text such as "YES" passed to vbctl.
+        if ProcessInfo.processInfo.environment["VB_TOOL"] != nil {
+            sanitizedArguments.removeAll { $0.hasPrefix("-NS") || $0 == "YES" || $0 == "NO" }
+        }
+        #endif
 
         if let asyncCommand = command as? AsyncParsableCommand.Type {
             await asyncCommand.main(sanitizedArguments)

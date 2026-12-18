@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "virtualbuddy": {
+      "command": "vbctl",
+      "args": ["mcp"]
+    }
+  }
+}

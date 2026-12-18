@@ -209,7 +209,7 @@ struct SharedFoldersManagementView: View {
     @ViewBuilder
     private var emptyOverlay: some View {
         if configuration.sharedFolders.isEmpty {
-            Text("This VM has no shared folders.")
+            Text("No shared folders.")
             Button("Add Shared Folder") {
                 addFolder()
             }
