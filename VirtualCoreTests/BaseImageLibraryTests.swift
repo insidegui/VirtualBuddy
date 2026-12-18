@@ -17,10 +17,10 @@ struct BaseImageLibraryTests {
         fixture.cleanUp()
     }
 
-    private func makeLibrary() throws -> VMLibraryController {
+    private func makeLibrary(security: SecuritySettingsSession? = nil) throws -> VMLibraryController {
         let container = VBSettingsContainer(with: try #require(UserDefaults(suiteName: suiteName)))
         container.settings.libraryURL = fixture.libraryURL
-        return VMLibraryController(settingsContainer: container)
+        return VMLibraryController(settingsContainer: container, security: security)
     }
 
     private func loaded(_ name: String, in library: VMLibraryController) throws -> VBVirtualMachine {
@@ -106,6 +106,26 @@ struct BaseImageLibraryTests {
         let issue = try #require(library.baseImageCreationIssue(for: try loaded("Runner", in: library)))
         #expect(await error { try await library.createBaseImage(from: runner, named: "Second Generation") } == .notEligible(issue))
         #expect(library.baseImages.map(\.id) == [baseImage.id])
+    }
+
+    @Test @available(macOS 27.0, *)
+    func defaultAutomationAccessAppliesToCreationButNotReset() async throws {
+        defer { cleanUp() }
+        let baseImage = try fixture.makeBaseImage(named: "Clean")
+        let session = SecuritySettingsSession(storage: .inMemory()) { _ in }
+        let library = try makeLibrary(security: session)
+        try await session.unlock()
+        try session.setMCPAccessEnabled(true)
+        try session.changeDefaultAutomationAccess(.control, replacing: .off, review: .confirmed)
+        session.lock()
+        let runner = try await library.createVirtualMachine(from: baseImage, named: "Runner")
+        #expect(session.permission(for: runner) == .control)
+        #expect(try session.permission(for: loaded("Source of Clean", in: library)) == .off)
+
+        try await session.unlock()
+        try session.setAccess(.off, for: AutomationIdentity(runner))
+        try await library.resetToBaseImage(runner)
+        #expect(try session.permission(for: loaded("Runner", in: library)) == .off)
     }
 
     @Test @available(macOS 27.0, *)

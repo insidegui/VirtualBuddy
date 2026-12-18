@@ -92,7 +92,7 @@ public extension VMLibraryController {
             try LinkedVMProvisioner().createVirtualMachine(from: baseImage, at: destinationURL)
         }
 
-        reload()
+        didCreateVirtualMachine(vm)
 
         recentlyDuplicatedMachineIdentifier = vm.id
 

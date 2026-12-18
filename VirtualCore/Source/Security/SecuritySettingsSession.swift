@@ -108,7 +108,7 @@ public final class SecuritySettingsSession {
 
     public var canReadGrants: Bool { grants != nil }
     public var hasGrants: Bool {
-        grants?.machines.isEmpty == false || allowsDebugSetup || allowsAllProjectFolders || !projectFolders.isEmpty
+        grants?.machines.isEmpty == false || defaultAutomationAccess != .off || allowsDebugSetup || allowsAllProjectFolders || !projectFolders.isEmpty
             || allowsAnyMCPAgent || !approvedMCPAgents.isEmpty || !temporaryMCPAgents.isEmpty
     }
 
@@ -270,37 +270,120 @@ public final class SecuritySettingsSession {
             throw Failure("The automation permission changed. Review it again.")
         }
         if access.isIncrease(from: previous) {
-            // Either switch or the managed policy can change while a sheet is open.
-            let preferences = VirtualBuddyManagedPreferences.schema.reader()
-            if !CommandLineAccess.isEnabled(storage: storage, preferences: preferences) {
-                guard #available(macOS 15, *), MCPAccess.isEnabled(storage: storage, preferences: preferences) else {
-                    throw Failure("Turn on MCP or command-line access in Security settings first.")
-                }
-            }
-            guard review != .notShown || current.skipConfirmation == true else {
-                reload()
-                throw Failure("Review this permission change before granting access.")
-            }
-            // Save the checkbox and grant together, only after successful authentication.
-            if review == .dontShowAgain { current.skipConfirmation = true }
+            try validateIncrease(review, in: &current)
         }
-        try saveAccess(access, for: identity, in: current)
+        try saveAccess(access, for: [identity], in: current)
+    }
+
+    private var automationEnabled: Bool {
+        let preferences = VirtualBuddyManagedPreferences.schema.reader()
+        if CommandLineAccess.isEnabled(storage: storage, preferences: preferences) { return true }
+        guard #available(macOS 15, *) else { return false }
+        return MCPAccess.isEnabled(storage: storage, preferences: preferences)
+    }
+
+    private func validateIncrease(_ review: AutomationReview, in current: inout AutomationGrants) throws {
+        // Either switch or the managed policy can change while a sheet is open.
+        guard automationEnabled else {
+            throw Failure("Turn on MCP or command-line access in Security settings first.")
+        }
+        guard review != .notShown || current.skipConfirmation == true else {
+            reload()
+            throw Failure("Review this permission change before granting access.")
+        }
+        if review == .dontShowAgain { current.skipConfirmation = true }
+    }
+
+    /// Capture the exact set shown in Settings, including each of its previous permissions.
+    public struct AutomationBatch: Equatable {
+        fileprivate let permissions: [AutomationIdentity: VMAccess]
+        public let skippedCount: Int
+
+        public func changesAccess(to access: VMAccess) -> Bool {
+            permissions.values.contains { $0 != access }
+        }
+
+        public func increasesAccess(to access: VMAccess) -> Bool {
+            permissions.values.contains { access.isIncrease(from: $0) }
+        }
+
+        public func increasesAccess(to access: VMAccess, for identity: AutomationIdentity) -> Bool {
+            permissions[identity].map { access.isIncrease(from: $0) } ?? false
+        }
+    }
+
+    public func automationBatch(in library: VMLibraryController) -> AutomationBatch {
+        automationBatch(in: library, grants: grants)
+    }
+
+    private func automationBatch(in library: VMLibraryController, grants: AutomationGrants?) -> AutomationBatch {
+        var permissions = [AutomationIdentity: VMAccess]()
+        for vm in library.virtualMachines where !library.hasIdentifierConflict(vm) {
+            guard let identity = try? AutomationIdentity(vm) else { continue }
+            permissions[identity] = grants?.grant(for: identity)?.access ?? .off
+        }
+        return AutomationBatch(permissions: permissions, skippedCount: library.virtualMachines.count - permissions.count)
+    }
+
+    public func changeAutomationAccess(_ access: VMAccess, for batch: AutomationBatch,
+                                       in library: VMLibraryController, review: AutomationReview = .notShown) throws {
+        try requireUnlocked()
+        var current = try storage.automationGrants()
+        guard batch == automationBatch(in: library, grants: current) else {
+            reload()
+            throw Failure("The library or its permissions changed. Review them again.")
+        }
+        if batch.increasesAccess(to: access) { try validateIncrease(review, in: &current) }
+        let changes = batch.permissions.compactMap { $0.value != access ? $0.key : nil }
+        guard !changes.isEmpty else { return }
+        try saveAccess(access, for: changes, in: current)
+    }
+
+    public var defaultAutomationAccess: VMAccess { grants?.defaultAccess ?? .off }
+
+    public func changeDefaultAutomationAccess(_ access: VMAccess, replacing previous: VMAccess,
+                                              review: AutomationReview = .notShown) throws {
+        try requireUnlocked()
+        var current = try storage.automationGrants()
+        guard (current.defaultAccess ?? .off) == previous else {
+            reload()
+            throw Failure("The default permission changed. Review it again.")
+        }
+        if access.isIncrease(from: previous) { try validateIncrease(review, in: &current) }
+        current.defaultAccess = access == .off ? nil : access
+        try storage.store(current)
+        reload()
+    }
+
+    /// Called only by the library's creation paths. Discovering a bundle never grants it access.
+    func applyAutomationDefault(to vm: VBVirtualMachine, in library: VMLibraryController) throws {
+        let current = try storage.automationGrants()
+        guard let access = current.defaultAccess, access != .off, automationEnabled,
+              current.machines[vm.uuid] == nil, !library.hasIdentifierConflict(vm),
+              let listed = library.virtualMachines.first(where: { $0.uuid == vm.uuid }) else { return }
+        let identity = try AutomationIdentity(vm)
+        guard try AutomationIdentity(listed) == identity else { return }
+        try saveAccess(access, for: [identity], in: current)
     }
 
     public func setAccess(_ access: VMAccess, for identity: AutomationIdentity) throws {
         try requireUnlocked()
-        try saveAccess(access, for: identity, in: storage.automationGrants())
+        try saveAccess(access, for: [identity], in: storage.automationGrants())
     }
 
-    private func saveAccess(_ access: VMAccess, for identity: AutomationIdentity, in grants: AutomationGrants) throws {
+    private func saveAccess(_ access: VMAccess, for identities: [AutomationIdentity], in grants: AutomationGrants) throws {
         var current = grants
-        let previous = current.machines[identity.uuid]
-        let legacyPause = current.grant(for: identity)?.suspended ?? false
-        current.machines[identity.uuid] = access == .off ? nil : .init(identity: identity, access: access, suspended: legacyPause)
+        for identity in identities {
+            let legacyPause = grants.grant(for: identity)?.suspended ?? false
+            current.machines[identity.uuid] = access == .off ? nil : .init(identity: identity, access: access, suspended: legacyPause)
+        }
+        // Commit the batch before touching in-memory state or waking the automation servers.
         try storage.store(current)
-        if let previous, access == .off || previous.identity != identity {
-            paused.remove(previous.identity)
-            recentRequests[previous.identity] = nil
+        for identity in identities {
+            if let previous = grants.machines[identity.uuid], access == .off || previous.identity != identity {
+                paused.remove(previous.identity)
+                recentRequests[previous.identity] = nil
+            }
         }
         SecuritySettingsLog.logger.notice("VM automation permission changed to \(access.rawValue, privacy: .public)")
         reload()
