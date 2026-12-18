@@ -67,7 +67,7 @@ The [legacy guest app for macOS 13](./Documentation/GuestAppSupport.md) only mou
 
 ### macOS beta updates in a VM
 
-Open **macOS Beta Updates…** from the VirtualBuddyGuest menu bar icon inside the VM. You can open Apple’s beta settings from there. If the program is missing, the experimental **Beta Profiles** section can offer Developer Beta updates for your current macOS version and an optional upgrade to the next major release. The [catalog](Documentation/BetaEnrollmentPlan.md) covers macOS 14, 15, 26, and 27. You need a recent host and guest app. The available choices depend on the published catalog, and Apple determines whether an update is available.
+Open **macOS Beta Updates…** from the VirtualBuddyGuest menu bar icon inside the VM. You can open Apple’s beta settings from there. If the program is missing, the experimental **Beta Profiles** section can offer Developer Beta updates for your current macOS version and an optional upgrade to the next major release. The [catalog](Documentation/Development/BetaEnrollmentPlan.md) covers macOS 14, 15, 26, and 27. You need a recent host and guest app. The available choices depend on the published catalog, and Apple determines whether an update is available.
 
 1. [Duplicate the VM](#duplicate-a-virtual-machine) before trying a beta. Choose **Review Profile…** for the desired version and confirm.
 2. In the guest’s **System Settings → General → Device Management**, double-click **VirtualBuddy — macOS Beta Updates**. Check that it’s signed by **Developer ID Application: Buddy Software LTDA (8C7439RJLG)** before installing.
