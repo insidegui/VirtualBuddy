@@ -6,8 +6,8 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    // Older versions interpret the booted alias as a literal VM name.
-    static let version = 6
+    // An older app must never silently ignore a request for clipboard isolation.
+    static let version = 7
 
     /// Includes Vision's first recognition pass after launching the app.
     static let shutdownTimeout = 120
@@ -92,6 +92,7 @@ struct ControlStartOptions: Codable, Sendable {
     var dfu = false
     var installDevice = false
     var discardSavedState = false
+    var noClipboard = false
     var waitForGuest = false
     var waitFor: AutomationRequest.StartupWait = .running
     var screenshot = false
@@ -209,6 +210,7 @@ struct ControlMachine: Codable, Sendable {
     var osVersion: String?
     /// The base image that the virtual machine was created from, for the ones that were.
     var baseImage: String?
+    var clipboardSharingEnabled: Bool
 }
 
 struct ControlMachineDetail: Codable, Sendable {

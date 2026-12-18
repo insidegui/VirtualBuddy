@@ -49,9 +49,9 @@ struct SharedFoldersManagementView: View {
     }
 
     /// Whether the guest's system type and OS version can run VirtualBuddyGuest.
-    private var guestAppSupported: Bool {
-        configuration.guestAppSupport(for: resolvedRestoreImage?.version) != .unsupported
-            && resolvedRestoreImage?.feature(id: CatalogFeatureID.guestApp)?.status.isUnsupported != true
+    private var guestAppSupport: GuestAppSupport {
+        guard resolvedRestoreImage?.feature(id: CatalogFeatureID.guestApp)?.status.isUnsupported != true else { return .unsupported }
+        return configuration.guestAppSupport(for: resolvedRestoreImage?.version)
     }
 
     private var rosettaStatus: ResolvedFeatureStatus? {
@@ -120,8 +120,17 @@ struct SharedFoldersManagementView: View {
                     .foregroundColor(.yellow)
             }
 
-            if guestAppSupported, !fileSharingUnsupported, !sharedFoldersDisabled {
+            if guestAppSupport != .unsupported, !fileSharingUnsupported, !sharedFoldersDisabled {
                 guestAppNote
+            }
+
+            if context != .live, guestAppSupport == .full {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Share Clipboard", isOn: $configuration.clipboardSharingEnabled)
+                    Text("Allow VirtualBuddyGuest to share the Clipboard with your Mac and other guests that have sharing turned on.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if context != .live, configuration.systemType == .linux {

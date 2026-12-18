@@ -33,16 +33,45 @@ struct GuestIsolationConfigurationTests {
         #expect(configuration.clipboardSharingEnabled)
     }
 
-    @Test(arguments: [false, true])
-    func clipboardSharingPreferencePersists(enabled: Bool) throws {
+    @Test(arguments: VBGuestType.allCases, [false, true])
+    func clipboardSharingPreferencePersists(system: VBGuestType, enabled: Bool) throws {
         var configuration = VBMacConfiguration()
-        configuration.systemType = .linux
+        configuration.systemType = system
         configuration.clipboardSharingEnabled = enabled
 
         let data = try PropertyListEncoder().encode(configuration)
         let decoded = try PropertyListDecoder().decode(VBMacConfiguration.self, from: data)
 
         #expect(decoded == configuration)
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func isolationSurvivesSaveAndRestoreWithoutChangingThePreference(configured: Bool, saved: Bool) {
+        var configuration = VBMacConfiguration()
+        configuration.clipboardSharingEnabled = configured
+        var captured = VBMacConfiguration()
+        captured.clipboardSharingEnabled = saved
+        captured.automaticallySyncGuestAppearance = true
+
+        let restored = configuration.forRun(restoring: captured, isolateClipboard: false)
+        #expect(restored.clipboardSharingEnabled == (configured && saved))
+        #expect(restored.automaticallySyncGuestAppearance)
+        #expect(!configuration.forRun(restoring: captured, isolateClipboard: true).clipboardSharingEnabled)
+
+        let isolated = configuration.forRun(restoring: nil, isolateClipboard: true)
+        #expect(!isolated.clipboardSharingEnabled)
+        #expect(isolated.guestAdditionsEnabled)
+        #expect(!configuration.forRun(restoring: isolated, isolateClipboard: false).clipboardSharingEnabled)
+        #expect(configuration.forRun(restoring: nil, isolateClipboard: false) == configuration)
+        #expect(configuration.clipboardSharingEnabled == configured)
+    }
+
+    @Test func restorePreservesLinuxClipboardDeviceTopology() {
+        var linux = VBMacConfiguration()
+        linux.systemType = .linux
+        var current = linux
+        current.clipboardSharingEnabled = false
+        #expect(current.forRun(restoring: linux, isolateClipboard: true) == linux)
     }
 
     @Test(arguments: [false, true])

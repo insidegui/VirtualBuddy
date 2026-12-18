@@ -70,6 +70,17 @@ public struct VBMacConfiguration: Hashable, Codable {
     /// `nil` means use the copy of VirtualBuddyGuest that's embedded in the current build of VirtualBuddy.
     public var guestAppVersion: CatalogLegacyGuestAppVersion.ID? = nil
 
+    /// The macOS clipboard service doesn't affect device topology. Keep the
+    /// stricter choice across save and restore, without editing either source.
+    /// Linux must reconstruct the exact SPICE devices from the saved session.
+    func forRun(restoring saved: Self?, isolateClipboard: Bool) -> Self {
+        var result = saved ?? self
+        if result.systemType == .mac, isolateClipboard || !clipboardSharingEnabled {
+            result.clipboardSharingEnabled = false
+        }
+        return result
+    }
+
 }
 
 // MARK: - Hardware Configuration

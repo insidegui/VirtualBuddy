@@ -405,7 +405,7 @@ struct VMConfigurationView: View {
             SummaryHeader(
                 "Sharing",
                 systemImage: "folder",
-                summary: viewModel.config.sharingSummary
+                summary: viewModel.config.sharingSummary(for: viewModel.resolvedRestoreImage?.version)
             )
         }
     }

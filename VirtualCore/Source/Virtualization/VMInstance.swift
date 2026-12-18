@@ -30,6 +30,7 @@ public final class VMRun {
 public final class VMInstance: NSObject, ObservableObject {
 
     private let library: VMLibraryController
+    private let isolateClipboard: Bool
 
     private let logger: Logger
 
@@ -119,8 +120,10 @@ public final class VMInstance: NSObject, ObservableObject {
     let run = VMRun()
     private let onVMStop: (VMRun, Error?) -> Void
     
-    init(with vm: VBVirtualMachine, library: VMLibraryController, onVMStop: @escaping (VMRun, Error?) -> Void) {
+    init(with vm: VBVirtualMachine, library: VMLibraryController, isolateClipboard: Bool = false,
+         onVMStop: @escaping (VMRun, Error?) -> Void) {
         self.virtualMachineModel = vm
+        self.isolateClipboard = isolateClipboard
         self.runtimeModel = vm
         self.library = library
         self.onVMStop = onVMStop
@@ -251,9 +254,8 @@ public final class VMInstance: NSObject, ObservableObject {
         /// A restored virtual machine is constructed from the configuration that was captured when the session was saved,
         /// so that later changes to the settings can't make it differ from the saved memory.
         var model = virtualMachineModel
-        if let restoration {
-            model.configuration = restoration.configuration
-        }
+        model.configuration = virtualMachineModel.configuration.forRun(restoring: restoration?.configuration,
+                                                                       isolateClipboard: isolateClipboard)
 
         let runtime = try await Self.makeRuntimeConfiguration(for: model, installImageURL: installImage, restoration: restoration)
         let config = runtime.configuration
@@ -297,7 +299,8 @@ public final class VMInstance: NSObject, ObservableObject {
         guard let device = vm.socketDevices.first as? VZVirtioSocketDevice else {
             throw Failure("The guest communication socket device is unavailable.")
         }
-        let session = HostGuestSession(connection: .host(socketDevice: device, port: GuestCommunication.port))
+        let session = HostGuestSession(connection: .host(socketDevice: device, port: GuestCommunication.port),
+                                       clipboardSharingEnabled: runtimeModel.configuration.clipboardSharingEnabled)
         if !isRecoveryBoot, runtimeModel.configuration.systemType == .mac {
             session.configureBetaProfiles { request in
                 try await BetaProfileStore.shared.handle(request)

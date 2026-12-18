@@ -102,7 +102,7 @@ struct GuestAppConfigurationView: View {
                     case .sharedFoldersOnly:
                         Text("This version only mounts shared folders. To share the Clipboard, use the latest VirtualBuddyGuest and macOS \(Bundle.embeddedGuestApp.minimumSystemVersion.shortDescription) or later in the virtual machine.")
                     case .full:
-                        Text("VirtualBuddyGuest mounts shared folders automatically and syncs the Clipboard with your Mac.")
+                        Text("VirtualBuddyGuest mounts shared folders automatically. You can turn Clipboard sharing on or off in Sharing.")
                     case .unsupported:
                         EmptyView()
                     }

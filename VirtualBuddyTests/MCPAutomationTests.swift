@@ -18,13 +18,15 @@ struct MCPAutomationTests {
 
     private func withLibrary(
         duplicate: Bool = false, allowAnyAgent: Bool = true, secondName: String? = nil,
+        shareClipboard: Bool = true,
         body: (MCPControlServer, VMInteractionService, VBVirtualMachine, VBVirtualMachine) async throws -> Void
     ) async throws {
         defer {
             try? FileManager.default.removeItem(at: root)
             UserDefaults.standard.removePersistentDomain(forName: suite)
         }
-        let first = try VBVirtualMachine(bundleURL: root.appendingPathComponent("Allowed.vbvm"), isNewInstall: true)
+        var first = try VBVirtualMachine(bundleURL: root.appendingPathComponent("Allowed.vbvm"), isNewInstall: true)
+        first.configuration.clipboardSharingEnabled = shareClipboard
         try first.saveMetadata()
         // A name-first lookup of the UUID would incorrectly resolve this other VM.
         let second = try VBVirtualMachine(bundleURL: root.appendingPathComponent("\(secondName ?? first.uuid.uuidString).vbvm"), isNewInstall: true)
@@ -121,8 +123,9 @@ struct MCPAutomationTests {
         }
     }
 
-    @Test func sameStatusHasDifferentDisclosureAndHistory() async throws {
-        try await withLibrary { server, service, vm, _ in
+    @Test(arguments: [false, true])
+    func sameStatusHasDifferentDisclosureAndHistory(shareClipboard: Bool) async throws {
+        try await withLibrary(shareClipboard: shareClipboard) { server, service, vm, _ in
             let identity = try AutomationIdentity(vm)
             let payload = try await service.cli.handle(.init(command: .status(vm: vm.name))) { _ in }
             let (reply, _) = try await server.handle(.init(vm: vm.uuid, action: .status))
@@ -132,6 +135,9 @@ struct MCPAutomationTests {
             }
             #expect(cli.machine.uuid == mcp.uuid)
             #expect(cli.machine.state == mcp.state)
+            #expect(cli.machine.clipboardSharingEnabled == shareClipboard)
+            #expect(mcp.clipboardSharingEnabled == shareClipboard)
+            #expect(ControlOutput.text(payload).contains(shareClipboard ? "sharing enabled" : "sharing disabled"))
             #expect(cli.machine.state == "not-installed")
             let listed = try #require(service.automation.library.virtualMachines.first { $0.uuid == vm.uuid })
             #expect(cli.machine.path == listed.bundleURL.path)
@@ -143,6 +149,32 @@ struct MCPAutomationTests {
             let history = service.security.recentAutomationRequests(for: identity)
             #expect(history.map(\.operation) == [.status])
             #expect(history.map(\.source) == [.mcp(clientName: nil)])
+        }
+    }
+
+    @Test func macClipboardSharingRequiresGuestCommunication() async throws {
+        try await withLibrary { _, service, vm, _ in
+            var machine = vm
+            machine.configuration.guestAppVersion = "legacy"
+            #expect(!service.automation.status(of: machine, interface: .commandLine).clipboardSharingEnabled)
+            machine.configuration.guestAppVersion = nil
+            machine.configuration.guestAdditionsEnabled = false
+            #expect(!service.automation.status(of: machine, interface: .mcp).clipboardSharingEnabled)
+        }
+    }
+
+    @Test func isolationFlagRejectsLinuxBeforeOpeningASession() async throws {
+        try await withLibrary { _, service, vm, _ in
+            var linux = vm
+            linux.configuration.systemType = .linux
+            let context = VMOperationContext(vm: linux, source: .commandLine) { true }
+            await #expect {
+                try await service.start(context, isolateClipboard: true, waitFor: .running, timeout: nil, includePNG: false)
+            } throws: { error in
+                let failure = error as? VMLifecycleFailure
+                return (failure?.underlying as? ControlError)?.code == .unsupported
+            }
+            #expect(service.automation.controller(for: linux) == nil)
         }
     }
 
@@ -276,6 +308,8 @@ struct MCPAutomationTests {
             #expect(!service.permits(start))
             #expect(service.permits(.init(command: .start(vm: vm.name, options: .init()))))
             #expect(service.permits(.init(command: .start(vm: vm.name, options: .init(waitForGuest: true)))))
+            #expect(service.permits(.init(command: .start(vm: vm.name, options: .init(noClipboard: true)))))
+            #expect(!service.permits(.init(command: .start(vm: vm.name, options: .init(noClipboard: true, waitFor: .interactive)))))
             await #expect(throws: ControlError.self) {
                 try await service.cli.handle(.init(command: .waitForScreen(vm: vm.name, condition: .stable, screenshot: false), timeout: 3)) { _ in }
             }

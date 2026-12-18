@@ -194,6 +194,9 @@ extension VBCtl {
         @Flag(name: .long, help: "Delete the saved state instead of continuing from it.")
         var discardSavedState = false
 
+        @Flag(name: .long, help: "Keep the macOS guest’s clipboard separate for this run, including restores. Requires a new start if the VM is already sharing.")
+        var noClipboard = false
+
         @Flag(name: .long, help: "Wait until the VirtualBuddyGuest app in the virtual machine has connected.")
         var waitForGuest = false
 
@@ -213,18 +216,21 @@ extension VBCtl {
             }
         }
 
-        func run() async throws {
+        var command: ControlCommand {
             let start = ControlStartOptions(
                 recovery: recovery,
                 dfu: dfu,
                 installDevice: installDevice,
                 discardSavedState: discardSavedState,
+                noClipboard: noClipboard,
                 waitForGuest: waitForGuest,
                 waitFor: waitFor,
                 screenshot: screen.screenshot
             )
-            try await options.run(.start(vm: machine.reference, options: start))
+            return .start(vm: machine.reference, options: start)
         }
+
+        func run() async throws { try await options.run(command) }
     }
 
     struct Stop: AsyncParsableCommand {

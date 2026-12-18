@@ -63,6 +63,8 @@ VirtualBuddy automatically mounts the **Guest** disk when you start a supported 
 
 On macOS 14 or later, the current guest app mounts shared folders automatically and supports clipboard sharing. Keep it running to use Service Tunnels, appearance controls, and Xcode debugging in the 2.3 beta.
 
+To keep a guest’s clipboard separate from your Mac and other VMs, shut down the VM and turn off **Sharing → Share Clipboard** in its settings. For a single run, use [`vbctl start Sequoia --no-clipboard`](Documentation/CommandLine.md#keep-the-clipboard-separate). Other guest features stay available.
+
 The [legacy guest app for macOS 13](./Documentation/GuestAppSupport.md) only mounts shared folders automatically. macOS 12 guests run without VirtualBuddyGuest.
 
 ![VirtualBuddyGuest on the Guest disk in Finder and its menu bar panel](./assets/GuestApp.webp)

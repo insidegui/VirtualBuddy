@@ -105,6 +105,7 @@ struct AutomationMachine: Codable, Sendable {
     }
     var system: System?
     var supportsDebugging: Bool?
+    var clipboardSharingEnabled: Bool?
 }
 
 struct AutomationImage: Codable, Sendable {

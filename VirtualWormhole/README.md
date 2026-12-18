@@ -8,11 +8,18 @@ teardown. Cancel the returned task if its VM owner is being released.
 
 Each connection initializes a fresh application session token. Clipboard updates,
 notifications, pictures, system information, and defaults operations are checked against this token.
-The host sends its current clipboard after initialization; guest clipboard
+When sharing is enabled, the host sends its current clipboard after initialization. Guest clipboard
 observation starts after that snapshot is applied. Later clipboard transfers are
 superseded by newer remote revisions or local edits. A shared host coordinator
 relays guest edits to the other connected guests unless
 `WHDisablePayloadPropagation` is enabled.
+
+For a macOS session with **Share Clipboard** off or started with `--no-clipboard`,
+the host omits `ClipboardGuestService`. It never registers with the coordinator,
+sends a snapshot or subscribes to clipboard updates. The file dispatcher rejects
+clipboard offers. This also works with existing guests because they wait for the
+initial snapshot before observing their clipboard. The other services reconnect
+normally. Disabling peer relay alone still lets guest changes reach the Mac.
 
 Clipboard snapshots and defaults replies fitting VMBridge's encoded-message limit
 travel inline. Larger payloads use verified file transfers with a purpose,
@@ -105,9 +112,12 @@ Use a macOS VM with the rebuilt guest app for runtime verification:
    existing restart confirmation. Interrupt an import by quitting the guest app.
 5. Pause/resume, save/restore, request guest shutdown, and force-stop a VM. Verify
    subsequent boots connect and interrupted operations do not affect them.
-6. Repeat clipboard and VM-specific events with two guests; disable clipboard
-   relay and verify isolation. Disconnect the VM's IP network and verify clipboard
-   communication still works over Virtio sockets.
+6. Start one guest with sharing enabled and another with `--no-clipboard`. Check
+   that the isolated guest keeps its own clipboard on connect and reconnect.
+   Copy and clear in each guest and on the host. Only the sharing pair should
+   sync. Verify system reports and tunnels still work on the isolated guest.
+   Disconnect the VM's IP network and verify the sharing pair still syncs over
+   Virtio sockets.
 
 Also launch the guest app outside Xcode: a successful local build can resolve
 dynamic package frameworks from DerivedData and conceal missing embedded libraries.

@@ -100,6 +100,7 @@ public struct VirtualMachineSessionView: View {
                     ToolbarItem(placement: .primaryAction) {
                         GuestAppStatusControl(
                             status: guestAppStatus,
+                            clipboardSharingEnabled: controller.clipboardSharingEnabled,
                             appearance: controller.guestAppearance,
                             automaticallySyncAppearance: $controller.automaticallySyncGuestAppearance,
                             setDarkModeEnabled: controller.setGuestDarkModeEnabled

@@ -43,17 +43,15 @@ public extension VBMacConfiguration {
         return sound.enableInput ? "Input / Output" : "Output Only"
     }
 
-    var sharingSummary: String {
-        let foldersSum: String
-        if sharedFolders.count > 1 {
-            foldersSum = "\(sharedFolders.count) Folders"
-        } else if sharedFolders.isEmpty {
-            foldersSum = ""
-        } else {
-            foldersSum = "One Folder"
+    @MainActor func sharingSummary(for guestVersion: SoftwareVersion?) -> String {
+        var items = [String]()
+        if !sharedFolders.isEmpty {
+            items.append(sharedFolders.count == 1 ? "One Folder" : "\(sharedFolders.count) Folders")
         }
-
-        return foldersSum.isEmpty ? "None" : foldersSum
+        if allowsClipboardSharing(for: guestVersion) {
+            items.append("Clipboard")
+        }
+        return items.isEmpty ? "None" : items.joined(separator: ", ")
     }
 
     var networkSummary: String {

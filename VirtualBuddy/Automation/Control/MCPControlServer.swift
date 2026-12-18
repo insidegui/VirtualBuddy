@@ -109,7 +109,8 @@ final class MCPControlServer {
         return AutomationMachine(uuid: vm.uuid, name: vm.name, state: status.state, access: access.rawValue,
                                  displayReady: display.ready, guestAppConnected: display.guestAppConnected,
                                  readiness: display.readiness, readinessSource: display.source,
-                                 system: system, supportsDebugging: status.supportsDebugging)
+                                 system: system, supportsDebugging: status.supportsDebugging,
+                                 clipboardSharingEnabled: status.clipboardSharingEnabled)
     }
 
     func handle(_ request: AutomationRequest, from connection: MCPAgentConnection? = nil, id: UUID? = nil) async throws -> (AutomationReply, Data?) {

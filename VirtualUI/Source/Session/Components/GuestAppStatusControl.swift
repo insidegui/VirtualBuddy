@@ -6,6 +6,7 @@ import ManagedPreferencesUI
 /// Toolbar indicator for the status of the VirtualBuddyGuest app in a running virtual machine.
 struct GuestAppStatusControl: View {
     var status: GuestAppConnectionStatus
+    var clipboardSharingEnabled = true
     var appearance: GuestAppearanceState? = nil
     var automaticallySyncAppearance: Binding<Bool> = .constant(false)
     var setDarkModeEnabled: (Bool) -> Void = { _ in }
@@ -37,6 +38,7 @@ struct GuestAppStatusControl: View {
         .popover(isPresented: $isShowingDetail, arrowEdge: .bottom) {
             GuestAppStatusDetail(
                 status: status,
+                clipboardSharingEnabled: clipboardSharingEnabled,
                 isDarkModeEnabled: appearance?.isDarkModeEnabled,
                 isUpdatingAppearance: appearance?.isUpdating ?? false,
                 appearanceError: appearance?.errorMessage,
@@ -49,6 +51,7 @@ struct GuestAppStatusControl: View {
 
 private struct GuestAppStatusDetail: View {
     var status: GuestAppConnectionStatus
+    var clipboardSharingEnabled = true
     var isDarkModeEnabled: Bool? = nil
     var isUpdatingAppearance = false
     var appearanceError: String? = nil
@@ -73,6 +76,10 @@ private struct GuestAppStatusDetail: View {
 
             Text(status.explanation)
                 .foregroundStyle(.secondary)
+
+            if status == .connected || status == .disconnected {
+                LabeledContent("Clipboard Sharing", value: clipboardSharingEnabled ? "On" : "Off")
+            }
 
             if status == .connected {
                 Divider()
@@ -190,9 +197,9 @@ private extension GuestAppConnectionStatus {
         case .unknown:
             "This virtual machine uses a legacy version of VirtualBuddyGuest. It mounts shared folders automatically, but can’t report its status to VirtualBuddy."
         case .disconnected:
-            "With VirtualBuddyGuest running in the virtual machine, shared folders are mounted automatically and the clipboard can be shared with your Mac."
+            "VirtualBuddyGuest mounts shared folders automatically when it’s running in the virtual machine."
         case .connected:
-            "Shared folders are mounted automatically and the clipboard can be shared between your Mac and the virtual machine."
+            "Shared folders are mounted automatically."
         }
     }
 
@@ -208,6 +215,10 @@ private extension GuestAppConnectionStatus {
 #if DEBUG
 #Preview("Connected") {
     GuestAppStatusDetail(status: .connected, isDarkModeEnabled: true)
+}
+
+#Preview("Clipboard Sharing Off") {
+    GuestAppStatusDetail(status: .connected, clipboardSharingEnabled: false, isDarkModeEnabled: false)
 }
 
 #Preview("Syncing Appearance") {
