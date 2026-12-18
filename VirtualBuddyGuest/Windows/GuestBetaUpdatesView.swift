@@ -105,7 +105,7 @@ struct GuestBetaUpdatesView: View {
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                 } header: {
                     HStack {
-                        Text("Beta Profiles · Experimental")
+                        Text("Beta Profiles")
                         Spacer()
                         if working { ProgressView().controlSize(.small) }
                         Button("Refresh Profiles", systemImage: "arrow.clockwise") { load(refresh: true) }
@@ -114,7 +114,7 @@ struct GuestBetaUpdatesView: View {
                             .disabled(working || !guest.isVirtual || session.betaProfileSession == nil)
                     }
                 } footer: {
-                    Text("A profile changes update checks for everyone using this VM. Duplicate the VM before trying a beta. Availability depends on Apple and the macOS build.")
+                    Text("Availability depends on Apple and the macOS build.")
                 }
 
                 Section {
