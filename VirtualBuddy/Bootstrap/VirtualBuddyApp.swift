@@ -78,6 +78,15 @@ struct VirtualBuddyApp: App {
                     }
                 }
             }
+
+            CommandGroup(replacing: .help) {
+                Button {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/insidegui/VirtualBuddy/blob/main/README.md")!)
+                } label: {
+                    Label("VirtualBuddy Help", systemImage: "lightbulb")
+                }
+                .keyboardShortcut("?", modifiers: .command)
+            }
         }
         .handlesExternalEvents(matching: ["*"])
 
