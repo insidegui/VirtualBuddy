@@ -7,8 +7,7 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    // Older apps must never silently ignore ownership.
-    static let version = 8
+    static let version = 9
 
     /// Includes Vision's first recognition pass after launching the app.
     static let shutdownTimeout = 120
@@ -66,6 +65,7 @@ enum ControlCommand: Codable, Sendable {
     case tunnelDecline(vm: String, request: String)
 
     case display(vm: String, change: ControlDisplayChange)
+    case window(vm: String, resize: WindowResize?)
     case input(vm: String, action: VMInput, observe: InputObservation? = nil, screenshot: Bool = false)
     case capture(vm: String, request: ScreenCaptureRequest)
     case screenshot(vm: String, fingerprintOnly: Bool = false)
@@ -98,7 +98,7 @@ enum ControlCommand: Codable, Sendable {
         case .open(let vm), .start(let vm, _), .stop(let vm, _, _, _), .pause(let vm), .resume(let vm), .save(let vm),
              .guestStatus(let vm, _), .guestInfo(let vm), .guestAppearance(let vm, _),
              .tunnelList(let vm), .tunnelAdd(let vm, _, _, _), .tunnelSetEnabled(let vm, _, _),
-             .tunnelRemove(let vm, _), .tunnelDecline(let vm, _), .display(let vm, _),
+             .tunnelRemove(let vm, _), .tunnelDecline(let vm, _), .display(let vm, _), .window(let vm, _),
              .input(let vm, _, _, _), .capture(let vm, _), .screenshot(let vm, _), .waitForScreen(let vm, _, _),
              .shareList(let vm), .shareAdd(let vm, _, _), .shareRemove(let vm, _), .networkStatus(let vm),
              .networkSnapshot(let vm, _), .networkReconnect(let vm), .networkBridge(let vm, _),
@@ -125,15 +125,6 @@ enum ControlAppearanceChange: String, Codable, Sendable, CaseIterable {
     case dark, light, toggle
     /// Follows the host's appearance.
     case auto
-}
-
-struct ControlDisplayChange: Codable, Sendable {
-    var width: Int?
-    var height: Int?
-    var pixelsPerInch: Int?
-    var automaticallyResizes: Bool?
-
-    var isEmpty: Bool { width == nil && height == nil && pixelsPerInch == nil && automaticallyResizes == nil }
 }
 
 enum ControlReply: Codable, Sendable {
@@ -202,6 +193,7 @@ enum ControlPayload: Codable, Sendable {
     case tunnels(ControlTunnels)
     case tunnelChange(ControlTunnelChange)
     case display(ControlDisplay)
+    case window(WindowDimensions)
     case shares([ControlShare])
     case network(ControlNetwork)
     case networkSnapshot(ControlNetworkSnapshot)
@@ -309,13 +301,6 @@ struct ControlTunnelChange: Codable, Sendable {
     /// `added`, `awaiting-review`, `enabled`, `disabled`, `removed` or `declined`.
     var outcome: String
     var tunnel: ControlTunnel
-}
-
-struct ControlDisplay: Codable, Sendable {
-    var width: Int
-    var height: Int
-    var pixelsPerInch: Int
-    var automaticallyResizes: Bool
 }
 
 struct ControlShare: Codable, Sendable {

@@ -39,12 +39,14 @@ If a macOS restore image requires newer device support on the host, the catalog 
 - When both the host and guest run macOS 27 or later, you can pass USB devices through to the VM and skip Setup Assistant by configuring the first user account before startup.
 - Use [managed preferences](./Documentation/ManagedPreferences.md) to restrict folder sharing, USB passthrough, and other features on managed Macs.
 
-### New in VirtualBuddy 2.3 beta
+### Features Currently in Development
 
 - [Run and debug Mac apps in a VM from Xcode](#run-a-macos-app-from-xcode).
 - [Create VMs from a shared base image](#create-vms-from-a-shared-base-image) and reset them between tests on a Mac running macOS 27 or later.
 - Forward loopback TCP ports and Unix sockets between your Mac and a macOS guest with [Service Tunnels](./Documentation/ServiceTunnels.md), even when the VM’s network adapter is off.
 - Control virtual machines from Terminal and scripts with [`vbctl`](./Documentation/CommandLine.md). When exactly one VM is booted, use [`booted`](./Documentation/CommandLine.md#use-it) in place of its name, as in `vbctl status booted`. [Wait for the screen](./Documentation/VMInput.md#wait-for-the-screen-in-scripts) to become interactive, change, or settle. Set [automation permissions](./Documentation/VMInput.md#choose-who-can-do-what) in **Configure… → Automation**.
+- [Read and change display settings through MCP](./Documentation/VMInput.md#change-display-settings) with `get_display` and `set_display`, including resolution, pixel density, and automatic resizing.
+- [Resize a VM window](./Documentation/CommandLine.md#resize-the-vm-window) with `vbctl window booted --size 1280x720` or match its configured resolution with `--match-display`. The [MCP tool `resize_window`](./Documentation/VMInput.md#resize-the-vm-window) supports the same options. Both keep automatic resizing as configured.
 - [Reserve a VM for a script](./Documentation/CommandLine.md#reserve-a-virtual-machine) with `vbctl reserve`. Borrow a stopped guest or create a fresh linked VM with `--base … --create`.
 - [Find a NAT guest’s IPv4 address or wait for SSH](./Documentation/CommandLine.md#guest-ip-and-ssh) with `vbctl`, even without VirtualBuddyGuest.
 - [Confirm the macOS shutdown dialog](./Documentation/CommandLine.md#shut-down-a-macos-guest) on a trusted English-language VM with `vbctl stop <vm> --yes`. Requires Control permission.

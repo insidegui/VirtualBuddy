@@ -23,7 +23,7 @@ struct VBCtl: AsyncParsableCommand {
         subcommands: [
             MCP.self, List.self, Status.self, Library.self,
             Open.self, Start.self, Stop.self, Pause.self, Resume.self, Save.self,
-            Guest.self, Tunnel.self, Display.self, Input.self, Screenshot.self, WaitForScreen.self, ObserveScreen.self, RecordScreen.self, Share.self, Network.self, USB.self,
+            Guest.self, Tunnel.self, Display.self, Window.self, Input.self, Screenshot.self, WaitForScreen.self, ObserveScreen.self, RecordScreen.self, Share.self, Network.self, USB.self,
             Base.self, Create.self, Reset.self, Reserve.self, Renew.self, Release.self,
         ]
     )
@@ -122,6 +122,16 @@ extension TunnelSide: ExpressibleByArgument {
 }
 
 extension ControlAppearanceChange: ExpressibleByArgument { }
+
+extension WindowResize.Preset: EnumerableFlag {
+    static func help(for value: Self) -> ArgumentHelp? {
+        switch value {
+        case .matchDisplay: "Match the configured display resolution in backing pixels (Pixel Accurate)."
+        case .pointAccurate: "Use one host point per configured display pixel."
+        case .fitScreen: "Fit the configured display's proportions to the available screen."
+        }
+    }
+}
 
 enum OnOff: String, ExpressibleByArgument, CaseIterable {
     case on, off
@@ -504,6 +514,39 @@ extension VBCtl {
                 automaticallyResizes: autoResize.map { $0 == .on }
             )
             try await options.run(.display(vm: machine.reference, change: change))
+        }
+    }
+
+    struct Window: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show or resize an open virtual machine window.",
+            discussion: """
+            Sizes are in host points, excluding the toolbar. The result reflects window and screen limits.
+            Resizing leaves display settings unchanged. If automatic resizing is on, the guest follows the window.
+            """
+        )
+
+        @OptionGroup var machine: MachineArgument
+
+        @Option(help: ArgumentHelp("The content size in points, such as 1280x720.", valueName: "widthxheight"))
+        var size: DisplaySize?
+
+        @Flag var preset: WindowResize.Preset?
+        @OptionGroup var options: ControlOptions
+
+        func validate() throws {
+            if size != nil && preset != nil {
+                throw ValidationError("Choose either --size or a window sizing preset.")
+            }
+        }
+
+        var resize: WindowResize? {
+            if let size { return .size(width: size.width, height: size.height) }
+            return preset.map(WindowResize.preset)
+        }
+
+        func run() async throws {
+            try await options.run(.window(vm: machine.reference, resize: resize))
         }
     }
 

@@ -103,6 +103,8 @@ struct HostConnection: Sendable {
             case .failure(let message): throw AutomationFailure(message)
             case .machines(let machines): output = ["machines": try Value(encoding: machines)]
             case .status(let machine): output = try Value(encoding: machine)
+            case .display(let display): output = try Value(encoding: display)
+            case .window(let dimensions): output = try Value(encoding: dimensions)
             case .screen(let machine, let metadata, let timedOut, let descriptor):
                 guard case .object(var fields) = try Value(encoding: machine) else {
                     throw AutomationFailure("Invalid virtual machine status.")

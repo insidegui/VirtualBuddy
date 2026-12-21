@@ -28,6 +28,7 @@ enum ControlOutput {
         case .tunnels(let value): try encoder.encode(value)
         case .tunnelChange(let value): try encoder.encode(value)
         case .display(let value): try encoder.encode(value)
+        case .window(let value): try encoder.encode(value)
         case .shares(let value): try encoder.encode(value)
         case .network(let value): try encoder.encode(value)
         case .networkSnapshot(let value): try encoder.encode(value)
@@ -103,6 +104,8 @@ enum ControlOutput {
             }
         case .display(let display):
             return text(display)
+        case .window(let window):
+            return "\(window.width.formatted()) × \(window.height.formatted()) points (\(window.backingScaleFactor.formatted())×)"
         case .shares(let shares):
             guard !shares.isEmpty else { return "No shared folders." }
             return table(["PATH", "NAME IN GUEST", "ACCESS", "STATE"], shares.map {

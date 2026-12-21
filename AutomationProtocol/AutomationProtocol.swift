@@ -13,6 +13,9 @@ struct AutomationRequest: Codable, Sendable {
         case start(waitFor: StartupWait, timeout: Int)
         case waitForScreen(ScreenCondition, timeout: Int)
         case shutdown, pause, resume
+        case getDisplay
+        case setDisplay(ControlDisplayChange)
+        case resizeWindow(WindowResize)
         case screenshot
         case input(VMInput, geometry: UUID?, observe: InputObservation? = nil)
         case capture(ScreenCaptureRequest)
@@ -27,7 +30,7 @@ struct AutomationRequest: Codable, Sendable {
         case interactive, stable, changed(since: UUID?)
     }
 
-    static let version = 5
+    static let version = 7
     static let defaultTimeout = 60
     static let timeoutRange = 1...90
 
@@ -41,6 +44,54 @@ struct AutomationRequest: Codable, Sendable {
     var action: Action
     /// Set only by the signed helper, outside the stdio protocol. Verified against the live socket peer.
     var parentAuditToken: Data?
+}
+
+struct ControlDisplay: Codable, Equatable, Sendable {
+    var width: Int
+    var height: Int
+    var pixelsPerInch: Int
+    var automaticallyResizes: Bool
+}
+
+struct ControlDisplayChange: Codable, Sendable {
+    var width: Int?
+    var height: Int?
+    var pixelsPerInch: Int?
+    var automaticallyResizes: Bool?
+
+    var isEmpty: Bool { width == nil && height == nil && pixelsPerInch == nil && automaticallyResizes == nil }
+
+    // The standalone MCP helper doesn't link VirtualCore. MCPStdioTests checks
+    // these schema limits against VBDisplayDevice's live configuration ranges.
+    static let widthRange = 800...6016
+    static let heightRange = 600...3384
+    static let ppiRange = 72...218
+
+    var isValidUpdate: Bool {
+        guard !isEmpty, (width == nil) == (height == nil) else { return false }
+        if let width, !Self.widthRange.contains(width) { return false }
+        if let height, !Self.heightRange.contains(height) { return false }
+        if let pixelsPerInch, !Self.ppiRange.contains(pixelsPerInch) { return false }
+        return true
+    }
+}
+
+enum WindowResize: Codable, Equatable, Sendable {
+    enum Preset: String, CaseIterable, Codable, Sendable {
+        case matchDisplay = "match-display"
+        case pointAccurate = "point-accurate"
+        case fitScreen = "fit-screen"
+    }
+
+    case preset(Preset)
+    case size(width: Int, height: Int)
+}
+
+/// Actual content dimensions in host points, excluding window chrome.
+struct WindowDimensions: Codable, Equatable, Sendable {
+    let width: Double
+    let height: Double
+    let backingScaleFactor: Double
 }
 
 struct DebugProject: Codable, Sendable {
@@ -123,6 +174,8 @@ enum AutomationReply: Codable, Sendable {
     case run(DebugRunStatus)
     case machines([AutomationMachine])
     case status(AutomationMachine)
+    case display(ControlDisplay)
+    case window(WindowDimensions)
     /// The optional PNG comes first, then any frames and video, all as raw bytes.
     case screen(AutomationMachine, AutomationImage?, timedOut: Bool, media: ScreenMedia? = nil)
     case failure(String)

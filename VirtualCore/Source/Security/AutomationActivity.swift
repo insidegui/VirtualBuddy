@@ -4,14 +4,14 @@ import Foundation
 public struct AutomationActivity: Identifiable, Equatable, Sendable {
     public enum Operation: Sendable {
         case debugStatus, setupDebugging, waitForDebugRun
-        case list, status, start, shutdown, pause, resume
+        case list, status, start, shutdown, pause, resume, getDisplay, setDisplay, resizeWindow
         case screenshot, waitForScreen, observeScreen, recordScreen, key, type, move, click, drag, scroll
 
         /// Whether the request can change the virtual machine, as opposed to observing it.
         public var changesMachine: Bool {
             switch self {
-            case .debugStatus, .waitForDebugRun, .list, .status, .screenshot, .waitForScreen, .observeScreen, .recordScreen: false
-            case .setupDebugging, .start, .shutdown, .pause, .resume, .key, .type, .move, .click, .drag, .scroll: true
+            case .debugStatus, .waitForDebugRun, .list, .status, .getDisplay, .screenshot, .waitForScreen, .observeScreen, .recordScreen: false
+            case .setupDebugging, .start, .shutdown, .pause, .resume, .setDisplay, .resizeWindow, .key, .type, .move, .click, .drag, .scroll: true
             }
         }
     }

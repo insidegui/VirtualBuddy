@@ -244,6 +244,30 @@ struct ControlProtocolTests {
         #expect(throws: Error.self) { try VBCtl.Start.parse(["Sequoia", "--screenshot", "--json"]) }
     }
 
+    @Test func windowSizesAreExclusiveAndUseHostPoints() throws {
+        let query = try VBCtl.Window.parse(["booted"])
+        #expect(query.resize == nil)
+        let custom = try VBCtl.Window.parse(["Sequoia", "--size", "1280x720"])
+        #expect(custom.resize == .size(width: 1280, height: 720))
+        for preset in WindowResize.Preset.allCases {
+            let window = try VBCtl.Window.parse(["booted", "--" + preset.rawValue])
+            let request = ControlRequest(command: .window(vm: window.machine.reference, resize: window.resize))
+            let decoded = try JSONDecoder().decode(ControlRequest.self, from: JSONEncoder().encode(request))
+            #expect(decoded.command.target == "booted")
+            guard case .window(_, let resize) = decoded.command else { Issue.record("Expected window command" as Comment); return }
+            #expect(resize == .preset(preset))
+        }
+        for args in [["--size", "0x480"], ["--size", "1280"], ["--size", "640x480", "--match-display"],
+                     ["--fit-screen", "--point-accurate"]] {
+            #expect(throws: Error.self) { try VBCtl.Window.parse(["booted"] + args) }
+        }
+
+        let dimensions = WindowDimensions(width: 960, height: 540, backingScaleFactor: 2)
+        let output = try ControlOutput.json(.window(dimensions))
+        #expect(try JSONDecoder().decode(WindowDimensions.self, from: Data(output.utf8)) == dimensions)
+        #expect(ControlOutput.text(.window(dimensions)).contains("960 × 540 points"))
+    }
+
     @Test func screenWaitArgumentsReachTheApp() throws {
         let token = UUID()
         func condition(_ arguments: [String]) throws -> AutomationRequest.ScreenCondition? {
