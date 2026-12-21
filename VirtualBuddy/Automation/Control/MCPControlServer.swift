@@ -192,9 +192,10 @@ final class MCPControlServer {
             case .waitForScreen(let condition, let timeout):
                 guard AutomationRequest.timeoutRange.contains(timeout) else { throw AutomationFailure("Invalid timeout.") }
                 screen = try await interaction.screen(context, condition: condition, timeout: Double(timeout), includePNG: true)
-            case .start(let mode, let timeout):
+            case .start(let mode, let timeout, let minimized):
                 guard AutomationRequest.timeoutRange.contains(timeout) else { throw AutomationFailure("Invalid timeout.") }
-                if case .screen(let result) = try await interaction.start(context, waitFor: mode, timeout: Double(timeout), includePNG: true) {
+                if case .screen(let result) = try await interaction.start(context, minimized: minimized, waitFor: mode,
+                                                                           timeout: Double(timeout), includePNG: true) {
                     screen = result
                 }
             case .shutdown: try await interaction.shutdown(context)

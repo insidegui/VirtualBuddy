@@ -94,11 +94,9 @@ extension VMInteractionService {
             guard ContinuousClock.now < deadline else { throw expiry() }
         }
 
-        let allowMinimized: Bool
-        if #available(macOS 27, *) { allowMinimized = true } else { allowMinimized = false }
         do {
             try await withDialogSession(in: context, languages: ["en-US"], control: true,
-                                        regions: PowerDialog.regions, allowMinimized: allowMinimized) {
+                                        regions: PowerDialog.regions) {
                 try validateRun()
                 if controller.state.isPaused { try await controller.resume() }
                 try validateRun()

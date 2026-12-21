@@ -63,7 +63,25 @@ final class ControlServer {
                         try? await socket.send(ControlReply.event(message))
                     }, { [self] payload in
                         try Task.checkCancellation()
-                        if case .screen(var screen) = payload {
+                        if case .recording(let movie) = payload {
+                            guard let file = movie.contents, (1...ControlRecording.byteLimit).contains(movie.byteCount) else {
+                                throw ControlError(.failure, "Invalid screen recording.")
+                            }
+                            try authorize()
+                            guard check() else { throw ControlError(.accessDisabled, "Screen access was revoked.") }
+                            try await socket.send(ControlReply.success(payload))
+                            do {
+                                try await withTaskCancellationHandler {
+                                    try await Self.sendRecording(file, count: movie.byteCount, to: socket, authorized: check)
+                                } onCancel: {
+                                    socket.stop()
+                                }
+                            } catch {
+                                // After the header, a JSON error would be mistaken for movie bytes.
+                                socket.stop()
+                                throw error
+                            }
+                        } else if case .screen(var screen) = payload {
                             try authorize()
                             guard check() else { throw ControlError(.accessDisabled, "Screen access was revoked.") }
                             let png = screen.png
@@ -82,6 +100,18 @@ final class ControlServer {
             }
         } catch {
             await sendFailure(error, to: socket)
+        }
+    }
+
+    @concurrent private static func sendRecording(_ file: FileHandle, count: Int, to socket: DebugSocket,
+                                                  authorized: PermissionCheck) async throws {
+        var remaining = count
+        while remaining > 0 {
+            try Task.checkCancellation()
+            guard let bytes = try file.read(upToCount: min(remaining, ControlRecording.chunkSize)), !bytes.isEmpty,
+                  await authorized() else { throw CancellationError() }
+            try await socket.write(bytes)
+            remaining -= bytes.count
         }
     }
 

@@ -80,49 +80,86 @@ struct InputFeedbackTracker {
 @available(macOS 14.4, *)
 @MainActor
 final class ScreenStream {
-    private let stream: SCStream
+    private enum Source {
+        case live(SCStream)
+        case minimized(SCContentFilter, SCStreamConfiguration)
+    }
+    private let source: Source
     private let output: StreamOutput
     private var reader: Task<Void, Never>?
     private var failure: ControlError?
+    private let recordsToFile: Bool
+    private var latestVideoImage: CIImage?
+    var usesSnapshots: Bool {
+        if case .minimized = source { return true }
+        return false
+    }
     private(set) var timeline: ScreenTimeline
     private var tracker: InputFeedbackTracker?
     private let validate: @MainActor () throws -> Void
 
-    init(session: VirtualMachineSessionUI, display: DisplayGeometry, validate: @escaping @MainActor () throws -> Void) async throws {
-        let scaled = DisplayGeometry.scaledSize(display.size, limit: 1280)
-        // H.264 with 4:2:0 chroma requires even dimensions.
-        let size = CGSize(width: max(2, Int(scaled.width) & ~1), height: max(2, Int(scaled.height) & ~1))
+    init(session: VirtualMachineSessionUI, display: DisplayGeometry, fileFPS: Int? = nil,
+         validate: @escaping @MainActor () throws -> Void) async throws {
+        recordsToFile = fileFPS != nil
+        let size = ScreenRecording.outputSize(for: display.size, toFile: recordsToFile)
         timeline = ScreenTimeline(size: size)
         self.validate = validate
         let (filter, config) = try await VMDisplayCapture.configuration(for: session, geometry: display, output: size)
         try validate()
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 10)
-        config.queueDepth = 3
+        config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fileFPS ?? ScreenCaptureRequest.frameRate.upperBound))
+        // Allow for surfaces in flight to the video encoder.
+        config.queueDepth = recordsToFile ? 5 : 3
         config.capturesAudio = false
         config.pixelFormat = kCVPixelFormatType_32BGRA
         output = StreamOutput(size: size)
-        stream = SCStream(filter: filter, configuration: config, delegate: output)
-        try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: DispatchQueue(label: "VirtualBuddy.ScreenStream", qos: .userInitiated))
+        if display.minimized {
+            // SCStream suspends when the window is in the Dock. Independent window
+            // screenshots still update, and use the same crop, scale and identity checks.
+            source = .minimized(filter, config)
+        } else {
+            let stream = SCStream(filter: filter, configuration: config, delegate: output)
+            try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: DispatchQueue(label: "VirtualBuddy.ScreenStream", qos: .userInitiated))
+            source = .live(stream)
+        }
     }
 
     func start() async throws {
         try check()
-        reader = Task { [weak self, output] in
-            for await frame in output.samples.stream {
-                guard let self, !Task.isCancelled else { return }
-                do { try self.validate() } catch {
-                    self.failure = error as? ControlError ?? ControlError(.invalidState, "Screen capture was interrupted.")
-                    self.stop()
-                    return
+        // The writer schedules minimized snapshots on the movie's own clock.
+        if recordsToFile && usesSnapshots { return }
+        reader = Task { [weak self, source, output] in
+            do {
+                switch source {
+                case .live:
+                    for await sample in output.samples.stream {
+                        guard let self else { return }
+                        if self.recordsToFile {
+                            try self.check()
+                            self.latestVideoImage = sample.image
+                        } else {
+                            try await self.accept(output.frame(from: sample.image, at: sample.time))
+                        }
+                    }
+                    throw ControlError(.invalidState, "Screen capture was interrupted.")
+                case .minimized(let filter, let configuration):
+                    while let self {
+                        try self.check()
+                        let time = ContinuousClock.now
+                        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                        try self.check()
+                        try await self.accept(output.frame(from: CIImage(cgImage: image), at: time))
+                        try await Task.sleep(until: time + .milliseconds(100), clock: .continuous)
+                    }
                 }
-                self.timeline.append(frame)
-                self.tracker?.update(frame.observation)
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.failure = error as? ControlError ?? ControlError(.invalidState, "Screen capture was interrupted.")
+                self.stop()
             }
-            self?.failure = ControlError(.invalidState, "Screen capture was interrupted.")
         }
-        try await stream.startCapture()
+        if case .live(let stream) = source { try await stream.startCapture() }
         let deadline = ContinuousClock.now + .seconds(3)
-        while timeline.frames.isEmpty {
+        while timeline.frames.isEmpty && latestVideoImage == nil {
             try check()
             guard ContinuousClock.now < deadline else { throw ControlError(.invalidState, "The display isn’t ready for capture.") }
             try await Task.sleep(for: .milliseconds(20))
@@ -130,12 +167,34 @@ final class ScreenStream {
         try check()
     }
 
+    func videoImage() async throws -> CIImage {
+        try check()
+        guard case .minimized(let filter, let configuration) = source else {
+            // Live streams only send changed frames. Reuse the last image on a static display.
+            guard let latestVideoImage else { throw ControlError(.invalidState, "The display isn’t ready.") }
+            return latestVideoImage
+        }
+        let sample = try await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: configuration)
+        // The owner revalidates when consuming the snapshot in presentation order.
+        try Task.checkCancellation()
+        guard sample.isValid, let buffer = sample.imageBuffer else {
+            throw ControlError(.invalidState, "Couldn’t capture the minimized display.")
+        }
+        return CIImage(cvPixelBuffer: buffer)
+    }
+
     func stop() {
         guard let reader else { return }
         self.reader = nil
         reader.cancel()
         output.samples.continuation.finish()
-        stream.stopCapture(completionHandler: nil)
+        if case .live(let stream) = source { stream.stopCapture(completionHandler: nil) }
+    }
+
+    private func accept(_ frame: StreamFrame) throws {
+        try check()
+        timeline.append(frame)
+        tracker?.update(frame.observation)
     }
 
     func check() throws {
@@ -176,7 +235,7 @@ final class ScreenStream {
 
 @available(macOS 14.4, *)
 private final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
-    let samples = AsyncStream.makeStream(of: StreamFrame.self, bufferingPolicy: .bufferingNewest(2))
+    let samples = AsyncStream.makeStream(of: (image: CIImage, time: ContinuousClock.Instant).self, bufferingPolicy: .bufferingNewest(1))
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let size: CGSize
 
@@ -195,17 +254,18 @@ private final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, Se
             return
         }
         guard status == .complete, let buffer = sampleBuffer.imageBuffer else { return }
-        let time = ContinuousClock.now
-        let image = CIImage(cvPixelBuffer: buffer)
+        samples.continuation.yield((CIImage(cvPixelBuffer: buffer), .now))
+    }
+
+    @concurrent func frame(from image: CIImage, at time: ContinuousClock.Instant) async throws -> StreamFrame {
         let color = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         guard image.extent.size == size,
               let pixels = context.createCGImage(image, from: image.extent, format: .BGRA8, colorSpace: color),
               let observation = try? ScreenObservation(pixels),
               let data = context.jpegRepresentation(of: image, colorSpace: color, options: [quality: 0.86]) else {
-            samples.continuation.finish()
-            return
+            throw ControlError(.invalidState, "Couldn’t capture the display.")
         }
-        samples.continuation.yield(StreamFrame(time: time, observation: observation, jpeg: data))
+        return StreamFrame(time: time, observation: observation, jpeg: data)
     }
 }

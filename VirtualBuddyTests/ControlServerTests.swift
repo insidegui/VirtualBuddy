@@ -139,6 +139,61 @@ struct ControlServerTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func fileRecordingTransferIsCompleteAndNeverOverwritesAnExistingFile(existing: Bool) async throws {
+        let bytes = Data(repeating: 42, count: ControlRecording.chunkSize * 2 + 19)
+        let output = directory.appendingPathComponent("movie.mp4")
+        let original = Data("original".utf8)
+        try await withServer(Recorder()) { _, _ in
+            let scratch = directory.appendingPathComponent("scratch")
+            try bytes.write(to: scratch)
+            let handle = try FileHandle(forReadingFrom: scratch)
+            try FileManager.default.removeItem(at: scratch)
+            return .recording(.init(width: 800, height: 600, startedAt: Date(), duration: 20, fps: 5,
+                                    byteCount: bytes.count, contents: handle))
+        } _: { _ in
+            let socket = try connect()
+            defer { socket.close() }
+            try await socket.send(ControlRequest(command: .recordToFile(vm: "Test", duration: 20, fps: 5)))
+            guard case .success(.recording(let movie)) = try await receive(from: socket) else {
+                Issue.record("Expected a movie header" as Comment)
+                return
+            }
+            #expect(movie.byteCount == bytes.count)
+            #expect(movie.contents == nil)
+            if existing {
+                try original.write(to: output)
+                await #expect(throws: ControlError.self) { try await socket.saveRecording(movie, to: output) }
+                #expect(try Data(contentsOf: output) == original)
+            } else {
+                try await socket.saveRecording(movie, to: output)
+                #expect(try Data(contentsOf: output) == bytes)
+            }
+            let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            #expect(!files.contains { $0.hasPrefix(".vbctl-") })
+        }
+    }
+
+    @Test func truncatedRecordingIsNeverPublished() async throws {
+        try await withServer(Recorder()) { _, _ in
+            let scratch = directory.appendingPathComponent("scratch")
+            try Data("partial".utf8).write(to: scratch)
+            return .recording(.init(width: 800, height: 600, startedAt: Date(), duration: 20, fps: 5,
+                                    byteCount: 100, contents: try FileHandle(forReadingFrom: scratch)))
+        } _: { _ in
+            let socket = try connect()
+            defer { socket.close() }
+            try await socket.send(ControlRequest(command: .recordToFile(vm: "Test", duration: 20, fps: 5)))
+            guard case .success(.recording(let movie)) = try await receive(from: socket) else {
+                Issue.record("Expected a movie header" as Comment)
+                return
+            }
+            let output = directory.appendingPathComponent("movie.mp4")
+            await #expect(throws: ControlError.self) { try await socket.saveRecording(movie, to: output) }
+            #expect(!FileManager.default.fileExists(atPath: output.path))
+        }
+    }
+
     @Test func reportsFailuresWithTheirCode() async throws {
         try await withServer(Recorder()) { request, _ in
             if case .open = request.command { throw ControlError(.notFound, "No such virtual machine.") }

@@ -93,9 +93,11 @@ struct MCPAutomationTests {
             #expect(try await self.denied(server, .init(vm: vm.uuid, action: .status)))
             let status = try await cli.handle(.init(command: .status(vm: vm.name)), report: { _ in })
             #expect(!(try ControlOutput.json(status)).contains(id.uuidString))
+            #expect(!(try ControlOutput.json(status)).contains("recordingToFile"))
             let owned = try await cli.handle(.init(command: .status(vm: vm.uuid.uuidString), reservationID: id), report: { _ in })
             guard case .machine(let detail) = owned else { Issue.record("Expected machine" as Comment); return }
             #expect(detail.machine.uuid == vm.uuid && detail.machine.reserved)
+            #expect(detail.recordingToFile == false)
             for reference in [vm.name, vm.bundleURL.path] {
                 do {
                     _ = try await cli.handle(.init(command: .guestInfo(vm: reference)), report: { _ in })
@@ -347,6 +349,20 @@ struct MCPAutomationTests {
             let scale = window.backingScaleFactor
             #expect(matched == WindowDimensions(width: min(1280 / scale, available.width),
                                                  height: min(960 / scale, available.height), backingScaleFactor: scale))
+            for minimized in [true, true, false] {
+                let change = ControlRequest(command: .setWindowMinimized(vm: vm.name, minimized: minimized))
+                guard case .window(let result) = try await service.cli.handle(change, report: { _ in }) else {
+                    Issue.record("Expected the resulting window state" as Comment)
+                    return
+                }
+                #expect(result.minimized == minimized)
+                #expect(window.isMiniaturized == minimized)
+                if minimized {
+                    await #expect {
+                        try await service.cli.handle(request, report: { _ in })
+                    } throws: { ($0 as? ControlError)?.code == .invalidState }
+                }
+            }
             #expect(session.controller.liveConfiguration.hardware.displayDevices == [display])
             try await service.automation.sessionManager.closeStoppedSession(for: listed)
         }
@@ -490,6 +506,10 @@ struct MCPAutomationTests {
             let screenshot = ControlRequest(command: .screenshot(vm: vm.name))
             let input = ControlRequest(command: .input(vm: vm.name, action: key))
             let wait = ControlRequest(command: .waitForScreen(vm: vm.name, condition: .stable, screenshot: false))
+            let file = ControlRequest(command: .recordToFile(vm: vm.name, duration: 60, fps: 5))
+            let finish = ControlRequest(command: .finishRecording(vm: vm.name))
+            #expect(service.permits(file))
+            #expect(service.permits(finish))
             let start = ControlRequest(command: .start(vm: vm.name, options: .init(waitFor: .interactive)))
             #expect(service.permits(wait))
             #expect(service.permits(start))
@@ -507,6 +527,8 @@ struct MCPAutomationTests {
             #expect(!service.permits(screenshot))
             #expect(!service.permits(input))
             #expect(!service.permits(wait))
+            #expect(!service.permits(file))
+            #expect(!service.permits(finish))
             #expect(!service.permits(start))
             #expect(service.permits(.init(command: .start(vm: vm.name, options: .init()))))
             #expect(service.permits(.init(command: .start(vm: vm.name, options: .init(waitForGuest: true)))))

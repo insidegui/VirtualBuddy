@@ -17,7 +17,7 @@ enum VMDisplayCapture {
               let target = content.windows.first(where: { $0.windowID == window.windowNumber }),
               let display = view.virtualMachine?.graphicsDevices.first?.displays.first,
               display.sizeInPixels.width > 0, display.sizeInPixels.height > 0, !view.bounds.isEmpty else {
-            throw ControlError(.invalidState, "The virtual machine’s display must be visible and ready.")
+            throw ControlError(.invalidState, "The virtual machine’s window must be open and ready for capture.")
         }
 
         let filter = SCContentFilter(desktopIndependentWindow: target)
@@ -27,6 +27,8 @@ enum VMDisplayCapture {
         config.ignoreShadowsSingleWindow = true
         config.showsCursor = false
         config.includeChildWindows = false
+        // Fill the requested raster even when the window is smaller than the guest display.
+        config.scalesToFit = true
         config.sourceRect = CGRect(x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height)
         config.width = Int(output.width)
         config.height = Int(output.height)
@@ -34,10 +36,8 @@ enum VMDisplayCapture {
     }
 
     @MainActor
-    static func frame(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize,
-                      scalesToFit: Bool = false) async throws -> CGImage {
+    static func frame(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize) async throws -> CGImage {
         let (filter, config) = try await configuration(for: session, geometry: geometry, output: output)
-        if scalesToFit { config.scalesToFit = true }
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         try Task.checkCancellation()
         guard image.width == config.width, image.height == config.height, geometry.matches(session) else {

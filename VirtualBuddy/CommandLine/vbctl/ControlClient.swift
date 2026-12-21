@@ -18,10 +18,11 @@ enum ControlClient {
     static func perform(
         _ request: ControlRequest,
         launchingApp: Bool,
+        recordingURL: URL? = nil,
         onEvent: (String) -> Void
     ) async throws -> ControlPayload {
         do {
-            return try await send(request, launchingApp: launchingApp, onEvent: onEvent)
+            return try await send(request, launchingApp: launchingApp, recordingURL: recordingURL, onEvent: onEvent)
         } catch let error as ControlError where error.code == .unreachable {
             // Only acquisition has a request ID that survives a lost reply.
             guard case .reserve = request.command else { throw error }
@@ -30,7 +31,8 @@ enum ControlClient {
     }
 
     @MainActor
-    private static func send(_ request: ControlRequest, launchingApp: Bool, onEvent: (String) -> Void) async throws -> ControlPayload {
+    private static func send(_ request: ControlRequest, launchingApp: Bool, recordingURL: URL? = nil,
+                             onEvent: (String) -> Void) async throws -> ControlPayload {
         let connection = try await connect(launchingApp: launchingApp)
         defer { connection.close() }
 
@@ -46,6 +48,12 @@ enum ControlClient {
                         try screen.media?.attachBytes(bytes)
                     }
                     return .screen(screen)
+                case .success(.recording(let movie)):
+                    guard case .recordToFile = request.command, let recordingURL else {
+                        throw ControlError(.failure, "Unexpected screen recording.")
+                    }
+                    try await connection.saveRecording(movie, to: recordingURL)
+                    return .recording(movie)
                 case .success(let payload): return payload
                 case .failure(let error): throw error
                 }
@@ -133,6 +141,38 @@ final class ControlConnection: Sendable {
     func readScreenData(byteCount: Int) async throws -> Data {
         guard (1...ControlProtocol.screenshotByteLimit).contains(byteCount) else { throw POSIXError(.EMSGSIZE) }
         return try await socket.readScreenData(count: byteCount)
+    }
+
+    /// Keep partial transfers private. Publish the file only after the complete
+    /// movie arrives, without replacing a file created while capture was running.
+    @concurrent func saveRecording(_ movie: ControlRecording, to destination: URL) async throws {
+        guard (1...ControlRecording.byteLimit).contains(movie.byteCount) else {
+            throw ControlError(.failure, "Invalid recording size.")
+        }
+        let temporary = destination.deletingLastPathComponent().appendingPathComponent(".vbctl-\(UUID().uuidString).mp4")
+        let descriptor = Darwin.open(temporary.path, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw ControlError(.failure, "Couldn’t create the recording in the destination folder.") }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        do {
+            var remaining = movie.byteCount
+            while remaining > 0 {
+                try Task.checkCancellation()
+                let chunk = try await socket.read(upTo: min(remaining, ControlRecording.chunkSize))
+                guard !chunk.isEmpty else { throw ControlError(.unreachable, "The recording transfer was interrupted.") }
+                try file.write(contentsOf: chunk)
+                remaining -= chunk.count
+            }
+            try file.close()
+            try Task.checkCancellation()
+            guard renamex_np(temporary.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+                throw POSIXError(.init(rawValue: errno) ?? .EIO)
+            }
+        } catch let error as ControlError {
+            throw error
+        } catch {
+            throw ControlError(.failure, "Couldn’t save the recording to “\(destination.path)”. \(error.localizedDescription)")
+        }
     }
 
     func close() { socket.stop() }

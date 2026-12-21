@@ -7,7 +7,7 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    static let version = 9
+    static let version = 10
 
     /// Includes Vision's first recognition pass after launching the app.
     static let shutdownTimeout = 120
@@ -66,8 +66,11 @@ enum ControlCommand: Codable, Sendable {
 
     case display(vm: String, change: ControlDisplayChange)
     case window(vm: String, resize: WindowResize?)
+    case setWindowMinimized(vm: String, minimized: Bool)
     case input(vm: String, action: VMInput, observe: InputObservation? = nil, screenshot: Bool = false)
     case capture(vm: String, request: ScreenCaptureRequest)
+    case recordToFile(vm: String, duration: Int, fps: Int)
+    case finishRecording(vm: String)
     case screenshot(vm: String, fingerprintOnly: Bool = false)
     case waitForScreen(vm: String, condition: AutomationRequest.ScreenCondition, screenshot: Bool)
 
@@ -98,8 +101,9 @@ enum ControlCommand: Codable, Sendable {
         case .open(let vm), .start(let vm, _), .stop(let vm, _, _, _), .pause(let vm), .resume(let vm), .save(let vm),
              .guestStatus(let vm, _), .guestInfo(let vm), .guestAppearance(let vm, _),
              .tunnelList(let vm), .tunnelAdd(let vm, _, _, _), .tunnelSetEnabled(let vm, _, _),
-             .tunnelRemove(let vm, _), .tunnelDecline(let vm, _), .display(let vm, _), .window(let vm, _),
+             .tunnelRemove(let vm, _), .tunnelDecline(let vm, _), .display(let vm, _), .window(let vm, _), .setWindowMinimized(let vm, _),
              .input(let vm, _, _, _), .capture(let vm, _), .screenshot(let vm, _), .waitForScreen(let vm, _, _),
+             .recordToFile(let vm, _, _), .finishRecording(let vm),
              .shareList(let vm), .shareAdd(let vm, _, _), .shareRemove(let vm, _), .networkStatus(let vm),
              .networkSnapshot(let vm, _), .networkReconnect(let vm), .networkBridge(let vm, _),
              .usbList(let vm), .usbSetAttached(let vm, _, _), .baseCreate(let vm, _), .reset(let vm): vm
@@ -114,6 +118,7 @@ struct ControlStartOptions: Codable, Sendable {
     var installDevice = false
     var discardSavedState = false
     var noClipboard = false
+    var minimized = false
     var waitForGuest = false
     var waitFor: AutomationRequest.StartupWait = .running
     var screenshot = false
@@ -182,6 +187,7 @@ struct ControlError: LocalizedError, Codable, Sendable, Equatable {
 
 enum ControlPayload: Codable, Sendable {
     case screen(ControlScreen)
+    case recording(ControlRecording)
     case message(String)
     case reservation(VMReservation)
     case machines([ControlMachine])
@@ -200,6 +206,28 @@ enum ControlPayload: Codable, Sendable {
     case usb([ControlUSBDevice])
     case baseImages([ControlBaseImage])
     case baseImage(ControlBaseImage)
+}
+
+/// Only the CLI receives a file transfer. Neither the app's scratch path nor
+/// the caller's destination is part of the protocol.
+struct ControlRecording: Codable, Sendable {
+    static let durationRange = 1...1800
+    static let frameRate = 1...60
+    static let defaultFPS = 30
+    static let byteLimit = 1024 * 1024 * 1024
+    static let chunkSize = 256 * 1024
+
+    let width: Int
+    let height: Int
+    let startedAt: Date
+    let duration: Double
+    let fps: Int
+    let byteCount: Int
+    var contents: FileHandle?
+
+    enum CodingKeys: CodingKey {
+        case width, height, startedAt, duration, fps, byteCount
+    }
 }
 
 struct ControlScreen: Codable, Sendable {
@@ -236,6 +264,7 @@ struct ControlMachine: Codable, Sendable {
 
 struct ControlMachineDetail: Codable, Sendable {
     var machine: ControlMachine
+    var recordingToFile: Bool?
     var guestInfo: ControlGuestInfo?
     var appearance: ControlAppearance?
     var display: ControlDisplay?

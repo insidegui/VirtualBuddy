@@ -49,7 +49,7 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `release [--keep]`, `release --trash <vm-uuid>` | End a reservation. By default VirtualBuddy keeps borrowed VMs and moves disposable VMs to the Trash. |
 | `library` | Opens the library window. |
 | `open <vm>` | Opens a virtual machine's window without starting it. |
-| `start` (`boot`) `<vm>` | Starts a virtual machine, continuing from its saved state if it has one and resuming it if it's paused. `--recovery`, `--dfu` and `--install-device` choose how it starts. `--discard-saved-state` deletes the saved state first. [`--no-clipboard`](#keep-the-clipboard-separate) isolates a macOS guest’s clipboard. `--wait-for-guest` waits for VirtualBuddyGuest. Use [`--wait-for interactive`](VMInput.md#wait-for-the-screen-in-scripts) to wait for a usable screen or `--wait-for display` for the first frame. |
+| `start` (`boot`) `<vm>` | Starts a virtual machine, continuing from its saved state if it has one and resuming it if it's paused. Use [`--minimized`](#work-with-a-minimized-vm) to keep the window in the Dock. `--recovery`, `--dfu` and `--install-device` choose how it starts. `--discard-saved-state` deletes the saved state first. [`--no-clipboard`](#keep-the-clipboard-separate) isolates a macOS guest’s clipboard. `--wait-for-guest` waits for VirtualBuddyGuest. Use [`--wait-for interactive`](VMInput.md#wait-for-the-screen-in-scripts) to wait for a usable screen or `--wait-for display` for the first frame. |
 | `stop <vm> [--wait] [--yes]` | Asks the guest to shut down. `--wait` waits for guest shutdown. [`--yes`](#shut-down-a-macos-guest) confirms the macOS power dialog and implies `--wait`. |
 | `stop <vm> --force` | Stops the VM immediately, which can lose data. Incompatible with `--yes`. |
 | `pause <vm>`, `resume <vm>` | Pauses or resumes a virtual machine. |
@@ -62,11 +62,12 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `tunnel enable\|disable\|remove <vm> <tunnel>` | Changes a tunnel, named by the end it listens on (`host:8080`) or the start of its ID. |
 | `tunnel decline <vm> <tunnel>` | Declines a tunnel that's waiting for review. |
 | `display <vm> [--size <w>x<h>] [--ppi <n>] [--auto-resize on\|off]` | Shows or changes the display. |
-| `window <vm> [--size <w>x<h>\|--match-display\|--point-accurate\|--fit-screen]` | [Shows or resizes the open VM window](#resize-the-vm-window) in host points. |
+| `window <vm> [--size <w>x<h>\|--match-display\|--point-accurate\|--fit-screen\|--minimize\|--restore]` | [Shows or resizes the open VM window](#resize-the-vm-window) in host points, or [minimizes and restores it](#work-with-a-minimized-vm). |
 | `screenshot <vm> [--fingerprint]` | Writes a PNG to standard output. Use `--fingerprint` to get just a reference for `--since`. Requires macOS 14.4 or later and [View or Control](VMInput.md). |
 | `wait-for-screen <vm> [--condition interactive\|changed\|stable] [--since <fingerprint>] [--screenshot]` | [Waits for an interactive screen, a change, or a stable image](VMInput.md#wait-for-the-screen-in-scripts). Requires macOS 14.4 or later and [View or Control](VMInput.md). |
 | `observe-screen <vm> [--duration <seconds>] [--fps <rate>] [--recent]` | Returns up to 12 timestamped JPEGs in JSON. Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
-| `record-screen <vm> [--duration <seconds>] [--fps <rate>]` | Writes a silent MP4 to standard output. Add `--json` for the movie and up to six images of key screen changes. Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
+| `record-screen <vm> [--duration <seconds>] [--fps <rate>] [--output <path>]` | Writes a silent MP4 to standard output or [records a longer video to a file](#record-a-longer-video). Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
+| `record-screen <vm> --stop` | Asks the active file recording to finish early. Wait for the original command to finish saving. |
 | `input key\|type\|move\|click\|drag\|scroll <vm> …` | Sends keyboard or pointer input. Add [`--observe stable_after_change`](VMInput.md#check-input-and-capture-motion-in-scripts) to wait for the result. Requires Control. |
 | `mcp [--vm <uuid>] [--no-launch]` | Runs the [local MCP server](VMInput.md#connect-an-mcp-client) over stdio on macOS 15 or later. Has its own access switch. |
 | `share list\|add\|remove <vm> [<path>] [--read-only]` | Manages shared folders. |
@@ -80,6 +81,53 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `reset <vm>` | Resets a virtual machine to the base image it was created from, deleting everything it changed. |
 
 Changing the display, shared folders, network and USB devices applies to a running virtual machine. `vbctl help <command>` describes each command in full.
+
+### Work with a minimized VM
+
+```sh
+vbctl start Sequoia --minimized --wait-for interactive
+vbctl window Sequoia --json
+vbctl screenshot Sequoia > desktop.png
+vbctl window Sequoia --restore
+vbctl window Sequoia --minimize
+```
+
+Use `--minimized` to start in the Dock or minimize an existing session. Read `minimized` in the JSON result of `vbctl window`. A minimized VM still needs an open window and a graphical session. Keep your Mac awake.
+
+On macOS 27 or later, screen waits, screenshots, observations and recordings work while the VM stays minimized. On older hosts, restore the window for capture. Finish recording before changing the window state or size, then take a fresh screenshot for input.
+
+### Record a longer video
+
+With `--output` (or `-o`), choose a new file and a duration of 1–1800 seconds. The default is 3 seconds at 30 fps. Use `--fps` to choose 1–60 frames per second. With `--json`, the result contains `startedAt`, `duration`, `fps`, `width`, `height` and `byteCount`. The video stays out of the JSON.
+
+```sh
+vbctl record-screen Sequoia --duration 120 --output run.mp4 --json
+vbctl record-screen Sequoia --duration 15 --fps 60 -o animation.mp4
+```
+
+The silent H.264 MP4 uses the guest display size, scaled down if needed to fit 3840 × 2160 pixels (2160 × 3840 in portrait). Dimensions are rounded to even pixels. Capture uses the VM window, so a small window can limit detail. For sharper text, [match the window to the display](#resize-the-vm-window) before recording.
+
+VirtualBuddy adjusts the target bitrate for the resolution, frame rate and requested duration. Longer runs can have less detail to stay within 1 GiB. If the encoder exceeds that limit, the command fails.
+
+The frame rate describes the movie timeline. The recorder repeats frames when the guest is idle or capture falls behind. This can happen more often when the window is minimized. File recordings don't populate `observe-screen --recent`.
+
+For a run of variable length, start the command in the background. Once recording begins, you can finish early from another command. Pass the same reservation to both commands when the VM is reserved.
+
+```sh
+vbctl record-screen Sequoia --duration 1800 -o proof.mp4 &
+recorder=$!
+while [ "$(vbctl status Sequoia --json | plutil -extract recordingToFile raw -o - -)" != true ]; do
+    kill -0 "$recorder" 2>/dev/null || { wait "$recorder"; exit 1; }
+    sleep 0.2
+done
+# Run your workload here.
+vbctl record-screen Sequoia --stop
+wait "$recorder"
+```
+
+Wait for the recording command to exit successfully before using the file or releasing the VM. The app encodes to private temporary storage. The tool saves the completed movie without replacing an existing file. Allow room for both copies during transfer. Losing access, releasing the reservation, disconnecting or changing the display can interrupt the recording. An interrupted transfer leaves the destination untouched.
+
+Without `--output`, clips are limited to 10 seconds at 1–10 fps (default 10) and fit within 1280 × 1280 pixels. Redirect standard output for an MP4 or add `--json` to include the movie and up to six JPEG previews. MCP’s `record_screen` uses the same limits.
 
 ### Resize the VM window
 
