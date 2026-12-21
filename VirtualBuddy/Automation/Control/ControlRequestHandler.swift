@@ -269,7 +269,8 @@ final class ControlRequestHandler {
     }
 
     private func summary(for vm: VBVirtualMachine, status: VMAutomationService.Status) -> ControlMachine {
-        let visible = status.reservationExpiry == nil || (try? library.reservations.requireAccess(to: vm)) != nil
+        // A missing expiry can also mean the journal is unreadable or the VM is changing hands.
+        let visible = (try? library.reservations.requireAccess(to: vm)) != nil
         return ControlMachine(
             name: vm.name,
             uuid: vm.uuid,
@@ -281,7 +282,7 @@ final class ControlRequestHandler {
             osVersion: visible ? status.cachedSystem?.osVersion : nil,
             baseImage: baseImageName(of: vm),
             baseUUID: status.baseUUID,
-            reserved: status.reservationExpiry != nil,
+            reserved: !visible || status.reservationExpiry != nil,
             reservationExpiresAt: status.reservationExpiry,
             clipboardSharingEnabled: status.clipboardSharingEnabled
         )

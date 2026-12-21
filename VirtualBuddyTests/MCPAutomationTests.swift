@@ -109,6 +109,38 @@ struct MCPAutomationTests {
         }
     }
 
+    @Test func unreadableReservationJournalHidesGuestDetailsAcrossInterfaces() async throws {
+        try await withLibrary { server, service, first, _ in
+            var vm = first
+            try vm.recordGuestSystemInformation(.init(osVersion: "27.3"))
+            service.automation.library.reload(animated: false)
+            let cli = service.cli
+            let list = ControlRequest(command: .list(runningOnly: false))
+            func summary() async throws -> ControlMachine {
+                guard case .machines(let machines) = try await cli.handle(list, report: { _ in }) else {
+                    throw Failure("Expected a list of machines")
+                }
+                return try #require(machines.first { $0.uuid == vm.uuid })
+            }
+            #expect(try await summary().osVersion == "27.3")
+            let store = VMReservationStore(libraryURL: service.automation.library.libraryURL, root: root)
+            try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+            let file = store.directory.appendingPathComponent("Claims.plist")
+            try Data("damaged".utf8).write(to: file, options: .atomic)
+
+            let hidden = try await summary()
+            #expect(hidden.reserved && hidden.reservationExpiresAt == nil && hidden.osVersion == nil)
+            #expect(try await self.denied(server, .init(vm: vm.uuid, action: .status)))
+            await #expect {
+                try await cli.handle(.init(command: .guestInfo(vm: vm.name)), report: { _ in })
+            } throws: { ($0 as? ControlError)?.code == .invalidState }
+
+            try PropertyListEncoder().encode(VMReservationStore.Journal()).write(to: file, options: .atomic)
+            #expect(try await summary().osVersion == "27.3")
+            #expect(try await !self.denied(server, .init(vm: vm.uuid, action: .status)))
+        }
+    }
+
     @Test func bootedRequiresExactlyOneRegisteredVMAndReservesTheName() async throws {
         try await withLibrary(secondName: "Booted") { _, service, first, second in
             let automation = service.automation

@@ -206,6 +206,8 @@ unset VBCTL_RESERVATION
 
 **While reserved** other scripts can see the state, `reserved`, `reservationExpiresAt` and `baseUUID` in `list` and `status`, without the reservation ID or guest details. MCP cannot see or control the VM. To interrupt a job and keep its VM, choose **Take Over** from the VM’s library context menu or window toolbar. The previous owner’s commands will fail. Reservations coordinate VirtualBuddy clients. They grant no new permissions and cannot prevent direct SSH connections or file access.
 
+**If the reservation journal is unreadable**, VirtualBuddy can’t verify which VMs are available. The JSON output of `list` and `status` marks them as reserved without an expiry and hides guest details. A reservation attempt reports the affected file. Use a compatible version of VirtualBuddy if another build wrote the file. If the file is damaged, stop any jobs using the library before restoring a known good backup. Deleting the journal would discard active reservations.
+
 ### Scripts
 
 Add `--json` to any command for output that's meant to be parsed, `--quiet` to leave out progress and confirmations, and `--timeout <seconds>` to limit how long a command waits, up to 86,400 seconds (one day). Without a timeout, commands wait indefinitely unless they specify a default. Errors go to standard error, as JSON with a `code` and a `message` when `--json` is used.

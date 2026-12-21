@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import OSLog
 
 /// The only part of a claim returned to its owner.
 public struct VMReservation: Codable, Equatable, Sendable {
@@ -72,7 +73,8 @@ final class ReservationLock {
     deinit { close(fd) }
 }
 
-struct VMReservationStore {
+@MainActor
+final class VMReservationStore {
     struct Journal: Codable {
         var claims = [UUID: VMClaim]()
         // Remember completed acquisition requests without retaining credentials or VM paths.
@@ -88,12 +90,43 @@ struct VMReservationStore {
         directory = root.appending(path: "VirtualBuddy Reservations/\(key)", directoryHint: .isDirectory)
     }
 
+    /// Identifies one version of the journal file, including versions written by another build.
+    private struct Stamp: Equatable {
+        let inode: ino_t
+        let size: off_t
+        let seconds: Int
+        let nanoseconds: Int
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            inode = info.st_ino
+            size = info.st_size
+            seconds = info.st_mtimespec.tv_sec
+            nanoseconds = info.st_mtimespec.tv_nsec
+        }
+    }
+
+    /// Views ask on every update. Cache either outcome only for the file that produced it.
+    private var cached: (stamp: Stamp, result: Result<Journal, VMReservationError>)?
+    private static let logger = Logger(subsystem: VirtualCoreConstants.subsystemName, category: "Reservations")
+
     func read() throws -> Journal {
+        let stamp = Stamp(file)
+        if let stamp, let cached, stamp == cached.stamp { return try cached.result.get() }
+        cached = nil
+        let result: Result<Journal, VMReservationError>
         do {
-            return try PropertyListDecoder().decode(Journal.self, from: Data(contentsOf: file))
+            result = .success(try PropertyListDecoder().decode(Journal.self, from: Data(contentsOf: file)))
         } catch CocoaError.fileReadNoSuchFile {
             return Journal()
+        } catch let error as DecodingError {
+            // Another build may still own these claims. Leave the journal and any backups intact.
+            Self.logger.error("Couldn’t decode the reservation journal: \(String(describing: error), privacy: .private)")
+            result = .failure(.invalid("VirtualBuddy can’t read the reservation journal at “\(file.path)”. Use a compatible version of VirtualBuddy or restore the journal from a backup."))
         }
+        if let stamp { cached = (stamp, result) }
+        return try result.get()
     }
 
     func update<T>(_ change: (inout Journal) throws -> T) throws -> T {

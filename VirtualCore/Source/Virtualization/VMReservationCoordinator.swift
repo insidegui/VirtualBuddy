@@ -14,7 +14,9 @@ public final class VMReservationCoordinator {
     private var preparing = Set<UUID>()
     private var operations = [UUID: [UUID: () -> Void]]()
     private var drained = [UUID: CheckedContinuation<Void, Never>]()
-    @TaskLocal private static var operationID: UUID?
+    /// Retry delays belong to one claim generation, even if another build reuses the same VM.
+    private var backoff = [UUID: (delay: Duration, until: ContinuousClock.Instant)]()
+    @TaskLocal private static var operation: (token: UUID, owned: Bool)?
 
     public var invalidateHistory: ((UUID) -> Void)?
     public var closeSession: ((VBVirtualMachine) async throws -> Void)?
@@ -39,13 +41,24 @@ public final class VMReservationCoordinator {
         return interval
     }
 
+    /// Both the timer and incoming reservation requests can trigger cleanup.
+    private func cleanupDelay(for claim: VMClaim) -> Duration {
+        let interval = claim.removing ? Duration.zero : remaining(claim)
+        guard let retry = backoff[claim.generation] else { return interval }
+        return max(interval, now().duration(to: retry.until))
+    }
+
     private func schedule() {
         timer?.cancel()
-        guard let claims = try? store.read().claims, !claims.isEmpty else { return }
+        guard let claims = try? store.read().claims else { return }
+        if !backoff.isEmpty {
+            let generations = Set(claims.values.map(\.generation))
+            backoff = backoff.filter { generations.contains($0.key) }
+        }
         let intervals = claims.values.compactMap { claim -> Duration? in
             let id = claim.identity.uuid
             guard operations[id] == nil, !draining.contains(id) else { return nil }
-            return claim.removing ? .zero : remaining(claim)
+            return cleanupDelay(for: claim)
         }
         guard let earliest = intervals.min() else { return }
         timer = Task { [weak self] in
@@ -70,14 +83,18 @@ public final class VMReservationCoordinator {
     }
 
     public func isReserved(_ vm: VBVirtualMachine) -> Bool {
-        draining.contains(vm.uuid) || expiration(of: vm) != nil
+        // Discovery and local controls must also protect VMs whose ownership is unknown.
+        guard let journal = try? store.read() else { return true }
+        return draining.contains(vm.uuid) || journal.claims[vm.uuid] != nil
     }
 
     public func requireAccess(to vm: VBVirtualMachine) throws {
         try Task.checkCancellation()
-        if let token = Self.operationID {
-            guard operations[vm.uuid]?[token] != nil else { throw VMReservationError.lost }
-            return
+        if let operation = Self.operation {
+            if operations[vm.uuid]?[operation.token] != nil { return }
+            // Tasks started by a command inherit its token and can outlive it. One that belonged to
+            // an owner has lost its claim. Any other is checked like a caller without a command.
+            guard !operation.owned else { throw VMReservationError.lost }
         }
         guard !draining.contains(vm.uuid), try store.read().claims[vm.uuid] == nil else {
             throw VMReservationError.busy
@@ -264,7 +281,7 @@ public final class VMReservationCoordinator {
         if reset { invalidateHistory?(key) }
         let token = UUID()
         let task = Task { @MainActor in
-            try await Self.$operationID.withValue(token) {
+            try await Self.$operation.withValue((token, owner != nil)) {
                 try Task.checkCancellation()
                 return try await work()
             }
@@ -285,9 +302,15 @@ public final class VMReservationCoordinator {
             }
         }
         return try await withTaskCancellationHandler {
-            let value = try await task.value
-            guard !task.isCancelled else { throw VMReservationError.lost }
-            return value
+            do {
+                let value = try await task.value
+                // Work can finish without observing cancellation. Classify both paths alike.
+                if task.isCancelled { throw CancellationError() }
+                return value
+            } catch is CancellationError where task.isCancelled && !Task.isCancelled {
+                // A reset, release or takeover ended the command, rather than its caller going away.
+                throw owner != nil ? VMReservationError.lost : VMReservationError.busy
+            }
         } onCancel: { task.cancel() }
     }
 
@@ -364,10 +387,13 @@ public final class VMReservationCoordinator {
         defer { schedule() }
         guard let claims = try? store.read().claims else { return }
         for (key, claim) in claims where operations[key] == nil && !draining.contains(key) {
-            guard claim.removing || remaining(claim) <= .zero else { continue }
+            guard cleanupDelay(for: claim) <= .zero else { continue }
             do {
                 try await relinquish(claim, trash: claim.receipt.created || claim.removing, expired: true)
+                backoff[claim.generation] = nil
             } catch {
+                let delay = min((backoff[claim.generation]?.delay ?? .milliseconds(500)) * 2, .seconds(60))
+                backoff[claim.generation] = (delay, now() + delay)
                 logger.error("Couldn’t finish reservation for \(claim.receipt.name): \(error.localizedDescription)")
             }
         }

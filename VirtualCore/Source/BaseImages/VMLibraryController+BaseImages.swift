@@ -104,18 +104,24 @@ public extension VMLibraryController {
 
     /// Discards everything a virtual machine has changed since it was created from its base image, including its saved session.
     func resetToBaseImage(_ vm: VBVirtualMachine) async throws {
-        let expected = try reservations.activeClaim(for: vm)
-        guard vm.baseImageReference != nil else { throw BaseImageError.notLinked(vm.name) }
-
-        guard !isBeingDuplicated(vm) else {
-            throw Failure("“\(vm.name)” is being duplicated. Wait for that to finish before resetting it.")
+        func checkForDuplication() throws {
+            guard !isBeingDuplicated(vm) else {
+                throw Failure("“\(vm.name)” is being duplicated. Wait for that to finish before resetting it.")
+            }
         }
 
-        duplicatingMachineIdentifiers.insert(vm.id)
-        defer { duplicatingMachineIdentifiers.remove(vm.id) }
+        try reservations.requireAccess(to: vm)
+        guard vm.baseImageReference != nil else { throw BaseImageError.notLinked(vm.name) }
         let store = baseImageStore
 
         func reset() async throws {
+            // A copy can claim the bundle while reset is queued and then wait for this same lease.
+            // Recheck without suspending before marking the bundle as busy.
+            let expected = try reservations.activeClaim(for: vm)
+            try checkForDuplication()
+            duplicatingMachineIdentifiers.insert(vm.id)
+            defer { duplicatingMachineIdentifiers.remove(vm.id) }
+
             guard !isExecuting(vm) else {
                 throw Failure("Shut down “\(vm.name)” before resetting it to its base image.")
             }
@@ -126,6 +132,7 @@ public extension VMLibraryController {
         }
 
         if let controller = activeController(for: vm.id) {
+            try checkForDuplication()
             try await controller.performExclusively { try await reset() }
             controller.reloadSavedSession()
         } else {

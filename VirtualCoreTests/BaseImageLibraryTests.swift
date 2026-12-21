@@ -75,6 +75,50 @@ struct BaseImageLibraryTests {
         #expect(try fixture.visibleEntries() == ["First.vbvm", "Second.vbvm"])
     }
 
+    @Test func unreadableJournalProtectsClaimsUntilRepaired() throws {
+        defer { cleanUp() }
+        let vm = try fixture.makeVirtualMachine()
+        let library = try makeLibrary()
+        let store = VMReservationStore(libraryURL: library.libraryURL, root: fixture.rootURL)
+        let file = store.directory.appendingPathComponent("Claims.plist")
+        let first = try library.reservations.reserve([vm], allowSaved: true, ttl: 60, request: UUID())
+        let original = try Data(contentsOf: file)
+        let damaged = Data("damaged".utf8)
+        let incompatible = try PropertyListEncoder().encode(["futureVersion": 1])
+
+        for data in [damaged, incompatible] {
+            try data.write(to: file, options: .atomic)
+            #expect(library.reservations.isReserved(vm))
+            #expect(throws: VMReservationError.self) { try library.reservations.requireAccess(to: vm) }
+            #expect(throws: VMReservationError.self) {
+                try library.reservations.reserve([vm], allowSaved: true, ttl: 60, request: UUID())
+            }
+            #expect(try Data(contentsOf: file) == data)
+        }
+
+        try original.write(to: file, options: .atomic)
+        #expect(try library.reservations.renew(first.reservationID).vmUUID == vm.uuid)
+    }
+
+    @Test func missingJournalAfterInterruptedRecoveryPreservesBackup() throws {
+        defer { cleanUp() }
+        let store = VMReservationStore(libraryURL: fixture.libraryURL, root: fixture.rootURL)
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        let file = store.directory.appendingPathComponent("Claims.plist")
+        let backup = store.directory.appendingPathComponent("Claims.unreadable.plist")
+        let damaged = Data("damaged".utf8)
+        try damaged.write(to: file)
+        #expect(throws: VMReservationError.self) { try store.read() }
+
+        // An older build moved the journal aside but never wrote its replacement.
+        try FileManager.default.moveItem(at: file, to: backup)
+        let request = UUID()
+        try store.update { $0.finished[request] = Date() }
+        try store.update { $0.finished[UUID()] = Date() }
+        #expect(try store.read().finished[request] != nil)
+        #expect(try Data(contentsOf: backup) == damaged)
+    }
+
     @Test func monotonicExpiryAndHandoffDrainOutstandingWork() async throws {
         defer { cleanUp() }
         let vm = try fixture.makeVirtualMachine()
@@ -110,6 +154,99 @@ struct BaseImageLibraryTests {
         try await coordinator.takeOver(vm)
         if case .success = await wait.result { Issue.record("Wait continued past takeover") }
         #expect(!coordinator.isReserved(vm))
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func resetCancelsCommandsAccordingToOwnership(owned: Bool, ignoresCancellation: Bool) async throws {
+        defer { cleanUp() }
+        let vm = try fixture.makeVirtualMachine()
+        let library = try makeLibrary()
+        let coordinator = library.reservations
+        let id = owned ? try coordinator.reserve([vm], allowSaved: true, ttl: 60, request: UUID()).reservationID : nil
+        let (entered, signal) = AsyncStream.makeStream(of: Void.self)
+        let wait = Task {
+            defer { signal.finish() }
+            try await coordinator.withOperation(on: vm, reservation: id) {
+                signal.yield()
+                do { try await Task.sleep(for: .seconds(30)) }
+                catch is CancellationError where ignoresCancellation { }
+            }
+        }
+        var iterator = entered.makeAsyncIterator()
+        try #require(await iterator.next() != nil)
+        try await coordinator.withOperation(on: vm, reservation: id, reset: true) { }
+        do {
+            try await wait.value
+            Issue.record("The cancelled command returned a result")
+        } catch VMReservationError.lost {
+            #expect(owned)
+        } catch VMReservationError.busy {
+            #expect(!owned)
+        }
+    }
+
+    @Test @available(macOS 27.0, *)
+    func explicitExpiryChecksRespectCleanupBackoff() async throws {
+        defer { cleanUp() }
+        let base = try fixture.makeBaseImage()
+        let library = try makeLibrary()
+        let claim = try await library.reservations.create(from: base, ttl: 60, request: UUID())
+        let vm = try library.reservations.target(of: claim.reservationID)
+        var instant = ContinuousClock.now
+        let coordinator = VMReservationCoordinator(library: library, root: fixture.rootURL, now: { instant })
+        var attempts = 0
+        coordinator.closeSession = { _ in
+            attempts += 1
+            throw VMReservationError.busy
+        }
+
+        instant += .seconds(61)
+        await coordinator.expire()
+        await coordinator.expire()
+        #expect(attempts == 1)
+        instant += .seconds(1)
+        await coordinator.expire()
+        #expect(attempts == 2)
+        instant += .seconds(1)
+        await coordinator.expire()
+        #expect(attempts == 2)
+        instant += .seconds(1)
+        await coordinator.expire()
+        #expect(attempts == 3)
+        try await coordinator.takeOver(vm)
+    }
+
+    @Test @available(macOS 27.0, *)
+    func queuedResetYieldsToDuplicationWaitingForTheSameController() async throws {
+        defer { cleanUp() }
+        let base = try fixture.makeBaseImage()
+        let library = try makeLibrary()
+        let vm = try await library.createVirtualMachine(from: base, named: "Runner")
+        let controller = VMController(with: vm, library: library)
+        let overlay = vm.bundleURL.appendingPathComponent("Disk.asif")
+        let contents = Data("changes".utf8)
+        try contents.write(to: overlay)
+
+        // Run each task up to its first suspension so both queue behind the same lease in order.
+        let (reset, duplicate) = await controller.performExclusively {
+            let reset = Task.immediate { try await library.resetToBaseImage(vm) }
+            #expect(!library.isBeingDuplicated(vm))
+            let duplicate = Task.immediate { try await library.duplicate(vm) }
+            #expect(library.isBeingDuplicated(vm))
+            return (reset, duplicate)
+        }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            Issue.record("Reset and duplication are waiting on each other")
+            reset.cancel()
+        }
+        defer { timeout.cancel() }
+        await #expect(throws: Failure.self) { try await reset.value }
+        let copy = try await duplicate.value
+        #expect(try Data(contentsOf: overlay) == contents)
+        #expect(try Data(contentsOf: copy.bundleURL.appendingPathComponent("Disk.asif")) == contents)
+        #expect(!library.isBeingDuplicated(vm))
+        #expect(!controller.hasPendingOperation)
     }
 
     @Test @available(macOS 27.0, *)

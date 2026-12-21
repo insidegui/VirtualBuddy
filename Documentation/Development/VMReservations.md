@@ -101,6 +101,8 @@ Ordinary commands on unreserved VMs continue to work unchanged. During a claim, 
 - **Check identity automatically.** Bind the claim to [`AutomationIdentity`](../../VirtualCore/Source/Security/AutomationAccess.swift) and the resolved base ID when linked. Use the [directory identity](../../VirtualCore/Source/Models/Configuration/ApprovedVMSetting.swift) to distinguish copies and replacements. Resolve the owner’s returned UUID exactly, even if another VM has that UUID as its name. Check competing requests after resolving aliases, including `booted`. For reset, verify the expected base again in [the reset worker](../../VirtualCore/Source/BaseImages/LinkedVMResetter.swift) before modifying files.
 - **Finish old work before handoff.** Recheck ownership and authorization after waits, inside the controller lease and before sending results. Bind live work to the current [`VMRun`](../../VirtualCore/Source/Virtualization/VMInstance.swift). On reset, release, expiry or takeover, stop admitting old operations, cancel waits and drain pending input, media replies and file work. Clear that VM’s [screen history and geometry](../../VirtualBuddy/Automation/Control/VMInteractionService.swift) for both interfaces. Advance an internal generation at reset so queued work cannot reach the next boot.
 
+When a reset acquires the controller lease, check the duplication marker again before touching the bundle. A copy can set that marker while waiting for the same lease. If it did, fail the reset and release the lease so the copy can finish.
+
 ## Expiry and interrupted runs
 
 Use a finite, renewable lease. Start with a one-hour idle timeout, adjustable with `reserve --ttl` in seconds. Refresh on owner activity and keep accepted operations alive while in progress. Support `vbctl renew` for long builds or SSH-only phases. A single CLI connection closing is expected and leaves the reservation in place. Use a monotonic clock while running and persist the expiry for restart recovery.
@@ -109,7 +111,8 @@ Keep a small host-side record outside the VM with the claim, target, generation,
 
 - **Borrowed VM.** On expiry, drop ownership after outstanding work finishes. Leave the VM and its data alone. A running VM still fails automatic selection.
 - **Disposable VM.** If stopped, unsaved and still verified as created by this claim, finish normal disposal automatically. If running, paused, saved or no longer identifiable, preserve it, cancel automatic removal and report the retained VM. Never schedule a surprise deletion when a retained VM later stops.
-- **Interrupted filesystem operation.** Reconcile the recorded operation against the actual bundle. Retry only cleanup that is still attributable to this reservation. Surface a specific error for ambiguous results. Healthy VMs remain available and normal expiry needs no manual review.
+- **Interrupted filesystem operation.** Reconcile the recorded operation against the actual bundle. Retry only cleanup that is still attributable to this reservation. Surface a specific error for ambiguous results. Healthy VMs remain available and normal expiry needs no manual review. The timer and incoming reservation requests both honor the same retry delay per generation, doubling from one second up to one minute.
+- **Unreadable journal.** Only a missing file counts as an empty journal. Cache decoding failures for the current file version, deny access and leave the file and any backups intact. Recheck ownership when the file changes.
 
 ## DuckDuckGo integration
 
