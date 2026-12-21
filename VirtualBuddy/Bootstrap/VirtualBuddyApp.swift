@@ -47,6 +47,12 @@ struct VirtualBuddyApp: App {
         }
         .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About VirtualBuddy") {
+                    AboutWindowController.show()
+                }
+            }
+
             #if ENABLE_SPARKLE
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") {
