@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import VirtualBuddy
 @testable import VirtualCore
+@testable import VirtualUI
 
 private extension VMInteractionService {
     var cli: ControlRequestHandler { ControlRequestHandler(interaction: self) }
@@ -271,6 +272,111 @@ struct MCPAutomationTests {
                 return (failure?.underlying as? ControlError)?.code == .unsupported
             }
             #expect(service.automation.controller(for: linux) == nil)
+        }
+    }
+
+    @Test func displayReadsMatchCLIAndUpdatesRequireControlAndALiveVM() async throws {
+        try await withLibrary { server, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            let read = AutomationRequest(vm: vm.uuid, action: .getDisplay)
+            let write = AutomationRequest(vm: vm.uuid, action: .setDisplay(.init(automaticallyResizes: false)))
+            #expect(read.action.permission == .view)
+            #expect(write.action.permission == .control)
+            let (reply, _) = try await server.handle(read)
+            let cli = try await service.cli.handle(.init(command: .display(vm: vm.name, change: .init()))) { _ in }
+            guard case .display(let settings) = reply, case .display(let expected) = cli else {
+                Issue.record("Expected display settings" as Comment)
+                return
+            }
+            #expect(settings == expected)
+            #expect(try await self.denied(server, write))
+            #expect(service.security.recentAutomationRequests(for: identity).map(\.operation) == [.getDisplay])
+
+            try service.security.setAccess(.control, for: identity)
+            for invalid in [ControlDisplayChange(), .init(width: 1920), .init(pixelsPerInch: 0), .init(width: 800, height: .max)] {
+                await #expect {
+                    try await server.handle(.init(vm: vm.uuid, action: .setDisplay(invalid)))
+                } throws: { ($0 as? AutomationFailure)?.message == "Invalid display settings." }
+            }
+            await #expect {
+                try await server.handle(write)
+            } throws: { ($0 as? AutomationFailure)?.message == "The virtual machine isn’t running." }
+            #expect(service.automation.sessionManager.session(for: vm) == nil)
+            let history = service.security.recentAutomationRequests(for: identity)
+            #expect(history.map(\.operation) == [.setDisplay, .getDisplay])
+            #expect(history.map(\.operation.changesMachine) == [true, false])
+            service.security.pauseAutomation(for: identity)
+            #expect(try await self.denied(server, read))
+            #expect(try await self.denied(server, write))
+        }
+    }
+
+    @Test func windowCommandsShareTheOpenSessionAndPreserveDisplaySettings() async throws {
+        try await withLibrary { server, service, first, _ in
+            var vm = first
+            vm.configuration.systemType = .linux
+            let display = VBDisplayDevice(width: 1280, height: 960, automaticallyReconfiguresDisplay: true)
+            vm.configuration.hardware.displayDevices = [display]
+            try vm.saveConfiguration()
+            service.automation.library.reload(animated: false)
+            try service.security.setAccess(.control, for: AutomationIdentity(vm))
+            let listed = try #require(service.automation.library.virtualMachines.first { $0.uuid == vm.uuid })
+            let session = try service.automation.session(for: listed)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while session.hostWindow?.styleMask.contains(.fullSizeContentView) != false && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let window = try #require(session.hostWindow)
+            window.identifier = nil // Don't save a frame for the temporary VM.
+            defer { if window.isVisible { window.close() } }
+
+            let request = ControlRequest(command: .window(vm: vm.name, resize: .size(width: 800, height: 500)))
+            guard case .window(let custom) = try await service.cli.handle(request, report: { _ in }) else {
+                Issue.record("Expected window dimensions" as Comment)
+                return
+            }
+            #expect(custom.width == 800 && custom.height == 500)
+            let (reply, _) = try await server.handle(.init(vm: vm.uuid, action: .resizeWindow(.preset(.matchDisplay))))
+            guard case .window(let matched) = reply,
+                  case .window(let current) = try await service.cli.handle(.init(command: .window(vm: vm.name, resize: nil)), report: { _ in }) else {
+                Issue.record("Expected window dimensions" as Comment)
+                return
+            }
+            #expect(current == matched)
+            let available = window.contentRect(forFrameRect: try #require(window.screen).visibleFrame)
+            let scale = window.backingScaleFactor
+            #expect(matched == WindowDimensions(width: min(1280 / scale, available.width),
+                                                 height: min(960 / scale, available.height), backingScaleFactor: scale))
+            #expect(session.controller.liveConfiguration.hardware.displayDevices == [display])
+            try await service.automation.sessionManager.closeStoppedSession(for: listed)
+        }
+    }
+
+    @Test func windowResizingRequiresMCPControlAndNeverOpensAWindow() async throws {
+        try await withLibrary { server, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            let resize = WindowResize.preset(.matchDisplay)
+            let request = AutomationRequest(vm: vm.uuid, action: .resizeWindow(resize))
+            #expect(request.action.permission == .control)
+            #expect(try await self.denied(server, request))
+            #expect(service.security.recentAutomationRequests(for: identity).isEmpty)
+
+            let cli = ControlRequest(command: .window(vm: vm.name, resize: resize))
+            #expect(service.permits(cli))
+            await #expect {
+                try await service.cli.handle(cli) { _ in }
+            } throws: { ($0 as? ControlError)?.code == .invalidState }
+            try service.security.setAccess(.control, for: identity)
+            await #expect {
+                try await server.handle(request)
+            } throws: { ($0 as? AutomationFailure)?.message.contains("Open the virtual machine window") == true }
+            #expect(service.automation.sessionManager.session(for: vm) == nil)
+            let history = service.security.recentAutomationRequests(for: identity)
+            #expect(history.map(\.operation) == [.resizeWindow])
+            #expect(history.first?.operation.changesMachine == true)
+            await #expect {
+                try await server.handle(.init(vm: vm.uuid, action: .resizeWindow(.size(width: -1, height: 720))))
+            } throws: { ($0 as? AutomationFailure)?.message.contains("positive") == true }
         }
     }
 

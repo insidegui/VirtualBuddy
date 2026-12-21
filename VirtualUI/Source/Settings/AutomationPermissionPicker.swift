@@ -6,7 +6,7 @@ struct AutomationPermissionDescription: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("**View** allows screenshots, recordings, and screen waits. **Control** adds keyboard and pointer input.", bundle: #bundle)
-            Text("When MCP is on, it can list approved virtual machines and check their status. With **Control**, it can also start, pause, resume, or shut them down.", bundle: #bundle)
+            Text("MCP can list approved virtual machines and check their status and display settings. With **Control**, it can also change display settings, resize windows, and start, pause, resume, or shut down virtual machines.", bundle: #bundle)
         }
         .fixedSize(horizontal: false, vertical: true)
     }

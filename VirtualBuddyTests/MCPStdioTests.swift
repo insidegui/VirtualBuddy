@@ -46,6 +46,7 @@ struct MCPStdioTests {
         let tools = try #require(list["tools"] as? [[String: Any]])
         let names = Set(tools.compactMap { $0["name"] as? String })
         #expect(names == ["list_vms", "vm_status", "start_vm", "shutdown_vm", "pause_vm", "resume_vm",
+                          "get_display", "set_display", "resize_window",
                           "xcode_debug_status", "ensure_xcode_debug_scheme", "wait_for_debug_run", "get_workflow",
                           "screenshot", "wait_for_screen", "observe_screen", "record_screen", "key", "type_text", "move", "click", "drag", "scroll"])
         for tool in tools {
@@ -55,6 +56,25 @@ struct MCPStdioTests {
             #expect(required.contains("vm") == (!pinned && !["list_vms", "get_workflow"].contains(name)))
             #expect(required.contains("geometry") == ["move", "click", "drag"].contains(name))
             let properties = try #require(schema["properties"] as? [String: [String: Any]])
+            if name == "get_display" {
+                #expect(properties.keys.allSatisfy { $0 == "vm" })
+                let annotations = try #require(tool["annotations"] as? [String: Any])
+                #expect(annotations["readOnlyHint"] as? Bool == true)
+            }
+            if name == "set_display" {
+                #expect(required.allSatisfy { $0 == "vm" })
+                for (field, range) in [("width", VBDisplayDevice.displayWidthRange), ("height", VBDisplayDevice.displayHeightRange),
+                                       ("ppi", VBDisplayDevice.displayPPIRange)] {
+                    #expect(properties[field]?["minimum"] as? Int == range.lowerBound)
+                    #expect(properties[field]?["maximum"] as? Int == range.upperBound)
+                }
+                #expect(properties["auto_resize"]?["type"] as? String == "boolean")
+            }
+            if name == "resize_window" {
+                #expect(properties["width"]?["minimum"] as? Int == 1)
+                #expect(properties["height"]?["minimum"] as? Int == 1)
+                #expect(properties["preset"]?["enum"] as? [String] == ["match-display", "point-accurate", "fit-screen"])
+            }
             if name == "xcode_debug_status" || name == "ensure_xcode_debug_scheme" {
                 #expect(required.contains("workspace") && required.contains("scheme"))
             }
@@ -114,6 +134,16 @@ struct MCPStdioTests {
             ("observe_screen", #""duration":0"#),
             ("record_screen", #""duration":11"#),
             ("record_screen", #""fps":0"#),
+            ("set_display", #""width":1920"#),
+            ("set_display", #""height":1080"#),
+            ("set_display", #""width":799,"height":600"#),
+            ("set_display", #""width":1920,"height":3385"#),
+            ("set_display", #""ppi":219"#),
+            ("set_display", #""auto_resize":"off""#),
+            ("resize_window", #""width":640"#),
+            ("resize_window", #""width":0,"height":480"#),
+            ("resize_window", #""preset":"invalid""#),
+            ("resize_window", #""preset":"match-display","width":640,"height":480"#),
             ("key", #""chord":"return","observe":{"until":"stable_after_change","frames":9}"#),
             ("key", #""chord":"return","observe":{"until":"changed","extra":true}"#),
             ("key", #""chord":"return","observe":{"until":"changed","timeout":0}"#),

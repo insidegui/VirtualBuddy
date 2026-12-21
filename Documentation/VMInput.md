@@ -21,8 +21,8 @@ Select **Don’t show again** to skip future View and Control reviews for all vi
 | Permission | MCP | Ordinary command-line access |
 | --- | --- | --- |
 | Off | Hidden from discovery and unavailable to tools | No screen capture, screen waits, or input |
-| View | Discovery, status, screen capture, and screen waits | Screen capture and screen waits |
-| Control | View plus keyboard, pointer, start, pause, resume, graceful shutdown and separately authorized Xcode debugging | Screen capture, screen waits, input and [`stop --yes`](CommandLine.md#shut-down-a-macos-guest) |
+| View | Discovery, status, display settings, screen capture, and screen waits | Screen capture and screen waits |
+| Control | View plus keyboard, pointer, display changes, window resizing, start, pause, resume, graceful shutdown and separately authorized Xcode debugging | Screen capture, screen waits, input and [`stop --yes`](CommandLine.md#shut-down-a-macos-guest) |
 
 Approved agents share the same virtual machine permissions. **Command-line access is separate.** When it’s on, any process running under your account can use `vbctl`, including [management commands](CommandLine.md) such as configuration and reset. Virtual machine permissions apply to screen capture, screen waits and input through `vbctl`. This includes `stop --yes`, which observes the screen and sends a click. Plain `stop` and `stop --wait` need only command-line access. Screen capture includes screenshots, frame sequences, and silent video recordings.
 
@@ -36,7 +36,7 @@ VirtualBuddy saves permissions in your Mac’s keychain. Renaming a virtual mach
 
 Click the Automation button in the virtual machine’s toolbar to see recent requests and controls. A green dot indicates recent activity. An eye indicates active observation, and a red recording symbol appears during video capture.
 
-For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized requests that can change it (input, start, pause, resume, shutdown, and Xcode setup) and the last 50 that only observe it (listing, status, screen capture, screen waits, and debugging checks). Observing requests never push the others out of the history. Each entry shows the time, action, and source. VirtualBuddy shows the verified agent and signing team when available. It marks other agents as unverified and ignores names supplied by MCP clients. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
+For each virtual machine, VirtualBuddy keeps in memory the last 50 authorized requests that can change it (input, display changes, window resizing, start, pause, resume, shutdown, and Xcode setup) and the last 50 that only observe it (listing, status, display settings, screen capture, screen waits, and debugging checks). Observing requests never push the others out of the history. Each entry shows the time, action, and source. VirtualBuddy shows the verified agent and signing team when available. It marks other agents as unverified and ignores names supplied by MCP clients. The history excludes arguments, typed text, and images. A request can appear even if the guest couldn't complete it.
 
 The same metadata is written to the system log, which outlasts the app. To review it, run `log show --last 1h --info --predicate 'eventMessage BEGINSWITH "Automation request"'` in Terminal.
 
@@ -87,6 +87,9 @@ The client starts `vbctl mcp` over stdio. There is no network listener. The firs
 | `wait_for_debug_run` | Wait for a specific launch to reach the debugger, end, or fail. |
 | `start_vm` | Start or restore a saved session and wait for an interactive screen. Resolve startup decisions in VirtualBuddy. |
 | `pause_vm`, `resume_vm`, `shutdown_vm` | Pause, resume, or request a graceful shutdown. Shutdown can resume a paused guest and the guest may decline. |
+| `get_display` | Read the configured resolution, pixel density and automatic resizing setting. Requires View or Control. |
+| `set_display` | [Change and save display settings](#change-display-settings) for a running or paused VM. Requires Control. |
+| `resize_window` | [Resize the open VM window](#resize-the-vm-window) to a size in host points or a preset. Requires Control. |
 | `screenshot` | Capture a PNG with pixel dimensions, geometry, and a fingerprint. |
 | `observe_screen` | Inspect a sequence of timestamped JPEGs. |
 | `record_screen` | Capture a short silent MP4 and images of key screen changes. |
@@ -95,6 +98,26 @@ The client starts `vbctl mcp` over stdio. There is no network listener. The firs
 | `move`, `click`, `drag`, `scroll` | Move, click, drag or scroll the guest pointer. |
 
 Pass the UUID from `list_vms` in the `vm` argument of each tool that targets a virtual machine. To limit the server to one virtual machine, use `"args": ["mcp", "--vm", "<uuid>"]`. Its tools omit the `vm` argument. This filter only narrows discovery and targeting for that invocation. It cannot grant access.
+
+### Change display settings
+
+Use `get_display` with `{"vm":"<uuid>"}` to read the same settings as `vbctl display <vm> --json`, even when the VM is stopped. Both display tools return `width` and `height` in pixels, `pixelsPerInch`, and `automaticallyResizes`. These are configured values. The live resolution can differ when the guest follows the window.
+
+For a fixed resolution, call `set_display` with the following arguments.
+
+```json
+{"vm":"<uuid>","width":1920,"height":1080,"ppi":144,"auto_resize":false}
+```
+
+Supply width and height together (800–6016 × 600–3384 pixels). Pixel density (`ppi`, 72–218) is available for macOS guests only. You can change just one setting, for example `{"vm":"<uuid>","auto_resize":true}`. Changes persist across restarts. Omitted settings keep their values.
+
+With automatic resizing on, use [`resize_window`](#resize-the-vm-window) with `"preset":"match-display"` to fit the window to the configured resolution. After a change, wait for a stable screen and use the new screenshot for pointer input.
+
+### Resize the VM window
+
+Call `resize_window` with `{"vm":"<uuid>","width":1280,"height":720}` to set the content area in host points, excluding the toolbar. To match the configured display resolution even with automatic resizing on, use `{"vm":"<uuid>","preset":"match-display"}`. The other [window presets](CommandLine.md#resize-the-vm-window) are `point-accurate` and `fit-screen`.
+
+The tool returns the actual `width`, `height` and `backingScaleFactor` after window and screen limits. The guest may still be adjusting. Use `wait_for_screen` with `"condition":"stable"` to get fresh coordinates and geometry before clicking.
 
 ### Debug an Xcode project
 

@@ -62,6 +62,7 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `tunnel enable\|disable\|remove <vm> <tunnel>` | Changes a tunnel, named by the end it listens on (`host:8080`) or the start of its ID. |
 | `tunnel decline <vm> <tunnel>` | Declines a tunnel that's waiting for review. |
 | `display <vm> [--size <w>x<h>] [--ppi <n>] [--auto-resize on\|off]` | Shows or changes the display. |
+| `window <vm> [--size <w>x<h>\|--match-display\|--point-accurate\|--fit-screen]` | [Shows or resizes the open VM window](#resize-the-vm-window) in host points. |
 | `screenshot <vm> [--fingerprint]` | Writes a PNG to standard output. Use `--fingerprint` to get just a reference for `--since`. Requires macOS 14.4 or later and [View or Control](VMInput.md). |
 | `wait-for-screen <vm> [--condition interactive\|changed\|stable] [--since <fingerprint>] [--screenshot]` | [Waits for an interactive screen, a change, or a stable image](VMInput.md#wait-for-the-screen-in-scripts). Requires macOS 14.4 or later and [View or Control](VMInput.md). |
 | `observe-screen <vm> [--duration <seconds>] [--fps <rate>] [--recent]` | Returns up to 12 timestamped JPEGs in JSON. Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
@@ -79,6 +80,20 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `reset <vm>` | Resets a virtual machine to the base image it was created from, deleting everything it changed. |
 
 Changing the display, shared folders, network and USB devices applies to a running virtual machine. `vbctl help <command>` describes each command in full.
+
+### Resize the VM window
+
+`vbctl window` measures the content area in points on your Mac, excluding the title bar and toolbar. It leaves the VM’s display settings alone. With automatic resizing on, the guest can adjust its resolution as the window changes.
+
+```sh
+vbctl window Sequoia --size 1280x720
+vbctl window Sequoia --match-display
+vbctl window Sequoia --json
+```
+
+`--match-display` works like **Window → Pixel Accurate**. For example, a configured resolution of 1920 × 1080 pixels calls for 960 × 540 points on a 2× display, even if the guest currently follows a larger window. Use `--point-accurate` for one host point per configured pixel or `--fit-screen` to fit the configured proportions to the available screen.
+
+Open the VM window first with `vbctl open Sequoia` if needed. To resize it, restore it from the Dock, exit full screen, and dismiss any sheets. The window is centered on its current screen. The result gives the actual size after window and screen limits. With `--json`, read `width`, `height`, and `backingScaleFactor`. Wait for the guest to adjust and take a fresh screenshot before sending pointer input.
 
 ### Keep the clipboard separate
 

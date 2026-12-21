@@ -9,8 +9,8 @@ import VirtualUI
 extension AutomationRequest.Action {
     var permission: VMAccess {
         switch self {
-        case .list, .status, .screenshot, .waitForScreen, .capture: .view
-        case .debug, .waitForDebugRun, .start, .shutdown, .pause, .resume, .input: .control
+        case .list, .status, .getDisplay, .screenshot, .waitForScreen, .capture: .view
+        case .debug, .waitForDebugRun, .start, .shutdown, .pause, .resume, .setDisplay, .resizeWindow, .input: .control
         }
     }
 }
@@ -176,6 +176,13 @@ final class MCPControlServer {
                 interaction.record(.waitForDebugRun, from: source, for: vm)
                 return (.run(try await waitForRun(binding: binding, run: run, timeout: timeout, request: request)), nil)
             case .status: interaction.record(.status, from: source, for: vm)
+            case .getDisplay:
+                return (.display(try interaction.display(.init(), in: context)), nil)
+            case .setDisplay(let change):
+                guard change.isValidUpdate else { throw AutomationFailure("Invalid display settings.") }
+                return (.display(try interaction.display(change, in: context)), nil)
+            case .resizeWindow(let resize):
+                return (.window(try interaction.window(resizingTo: resize, in: context)), nil)
             case .capture(let capture):
                 screen = try await interaction.capture(capture, in: context)
             case .input(let action, let geometry, let observe):
@@ -202,10 +209,10 @@ final class MCPControlServer {
             case .failed: throw AutomationFailure("Check vm_status and resolve any startup or saved session issues in VirtualBuddy.")
             }
         } catch let error as ControlError {
-            // Only screen and input operations produce user-facing, path-free
+            // Only screen, window and input operations produce user-facing, path-free
             // errors. Lifecycle failures are translated separately above.
             switch request.action {
-            case .capture, .input, .screenshot, .waitForScreen, .start:
+            case .capture, .input, .screenshot, .waitForScreen, .start, .getDisplay, .setDisplay, .resizeWindow:
                 throw AutomationFailure(error.message)
             default: throw error
             }

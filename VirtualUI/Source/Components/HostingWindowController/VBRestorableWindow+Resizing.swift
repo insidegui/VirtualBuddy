@@ -22,6 +22,9 @@ extension VBRestorableWindow {
         let availableHeight: CGFloat = screen.visibleFrame.height - toolbarHeight
 
         switch size {
+        case .custom(let points):
+            targetWidth = points.width
+            targetHeight = points.height
         case .pointAccurate:
             targetWidth = CGFloat(display.width)
             targetHeight = CGFloat(display.height)
@@ -44,8 +47,8 @@ extension VBRestorableWindow {
 
         // clamped targetSize to the available screen's real estate
         let targetSize = CGSize(
-            width: min(targetWidth, screen.visibleFrame.width),
-            height: min(targetHeight, availableHeight)
+            width: min(max(targetWidth, contentMinSize.width), screen.visibleFrame.width),
+            height: min(max(targetHeight, contentMinSize.height), availableHeight)
         )
 
         let targetRect = NSRect(

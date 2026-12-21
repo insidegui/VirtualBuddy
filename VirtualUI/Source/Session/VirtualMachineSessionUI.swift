@@ -7,10 +7,11 @@ import Virtualization
 
 public final class VirtualMachineSessionUI: ObservableObject {
 
-    public enum WindowSize: Int {
+    public enum WindowSize: Equatable, Sendable {
         case pointAccurate
         case pixelAccurate
         case fitScreen
+        case custom(CGSize)
     }
 
     @Published public var lockProportions = false
@@ -35,6 +36,20 @@ public final class VirtualMachineSessionUI: ObservableObject {
 
     /// The session can outlive its display, for example when the VM stops.
     @MainActor weak var machineView: VirtualBuddyVMView?
+
+    /// Use the session's configured resolution even when the guest is following the window.
+    @MainActor
+    public func windowDimensions(resizingTo size: WindowSize?) -> (size: CGSize, backingScaleFactor: CGFloat)? {
+        guard let window = hostWindow as? VBRestorableWindow else { return nil }
+        if let size {
+            guard window.isVisible, !window.isMiniaturized, !window.styleMask.contains(.fullScreen),
+                  window.attachedSheet == nil, window.screen != nil,
+                  let display = controller.liveConfiguration.hardware.displayDevices.first else { return nil }
+            window.resize(to: size, for: display)
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+        return (window.contentRect(forFrameRect: window.frame).size, window.backingScaleFactor)
+    }
 
     /// Release synthetic buttons and modifiers before the view starts filtering events.
     @MainActor

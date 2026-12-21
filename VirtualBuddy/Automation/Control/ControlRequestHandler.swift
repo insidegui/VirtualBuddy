@@ -177,7 +177,9 @@ final class ControlRequestHandler {
             return .tunnelChange(try declineTunnel(request, in: try machine(vm)))
 
         case .display(let vm, let change):
-            return .display(try display(of: try machine(vm), change: change))
+            return .display(try interaction.display(change, in: context(for: machine(vm))))
+        case .window(let vm, let resize):
+            return .window(try interaction.window(resizingTo: resize, in: context(for: machine(vm))))
         case .capture(let reference, let request):
             let target = try machine(reference)
             let result = try await interaction.capture(request, in: context(for: target))
@@ -296,7 +298,7 @@ final class ControlRequestHandler {
             machine: summary(for: vm, status: status),
             guestInfo: guestInfo(from: status),
             appearance: controller.flatMap { $0.guestAppearance == nil ? nil : appearance(of: $0) },
-            display: currentDisplay(of: vm),
+            display: interaction.currentDisplay(of: vm),
             tunnelCount: tunnels.tunnels.count,
             pendingTunnelCount: tunnels.pending.count
         )
@@ -623,36 +625,6 @@ final class ControlRequestHandler {
         return ControlTunnelChange(outcome: "declined", tunnel: ControlTunnel(request, status: nil))
     }
 
-    // MARK: - Display
-
-    private func currentDisplay(of vm: VBVirtualMachine) -> ControlDisplay? {
-        let configuration = automation.controller(for: vm)?.liveConfiguration ?? vm.configuration
-        return configuration.hardware.displayDevices.first.map(ControlDisplay.init)
-    }
-
-    private func display(of vm: VBVirtualMachine, change: ControlDisplayChange) throws -> ControlDisplay {
-        let name = vm.name.wrappedInSmartQuotes
-
-        guard !change.isEmpty else {
-            guard let display = currentDisplay(of: vm) else { throw ControlError(.unsupported, "\(name) doesn't have a display.") }
-            return display
-        }
-
-        let controller = try liveController(for: vm)
-        guard controller.canEditLiveDisplay, var device = controller.liveConfiguration.hardware.displayDevices.first else {
-            throw ControlError(.unsupported, "The display of \(name) can't be changed while it's running. That takes macOS 14 or later on this Mac, and the virtual machine not being in the middle of something else.")
-        }
-
-        if let width = change.width { device.width = width }
-        if let height = change.height { device.height = height }
-        if let pixelsPerInch = change.pixelsPerInch { device.pixelsPerInch = pixelsPerInch }
-        if let automaticallyResizes = change.automaticallyResizes { device.automaticallyReconfiguresDisplay = automaticallyResizes }
-
-        try controller.updateLiveDisplay(device)
-
-        return controller.liveConfiguration.hardware.displayDevices.first.map(ControlDisplay.init) ?? ControlDisplay(device)
-    }
-
     // MARK: - Shared Folders
 
     private func shares(of vm: VBVirtualMachine) -> [ControlShare] {
@@ -938,17 +910,6 @@ private extension ControlTunnel {
             destination: tunnel.destinationSide.description,
             enabled: tunnel.isEnabled,
             status: status
-        )
-    }
-}
-
-private extension ControlDisplay {
-    init(_ device: VBDisplayDevice) {
-        self.init(
-            width: device.width,
-            height: device.height,
-            pixelsPerInch: device.pixelsPerInch,
-            automaticallyResizes: device.automaticallyReconfiguresDisplay
         )
     }
 }

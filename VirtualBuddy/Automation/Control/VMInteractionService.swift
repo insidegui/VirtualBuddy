@@ -85,6 +85,17 @@ extension VMInput {
     }
 }
 
+private extension ControlDisplay {
+    init(_ device: VBDisplayDevice) {
+        self.init(
+            width: device.width,
+            height: device.height,
+            pixelsPerInch: device.pixelsPerInch,
+            automaticallyResizes: device.automaticallyReconfiguresDisplay
+        )
+    }
+}
+
 /// The single owner of display and input work for both automation interfaces.
 @MainActor
 final class VMInteractionService {
@@ -113,10 +124,7 @@ final class VMInteractionService {
     init(automation: VMAutomationService, security: SecuritySettingsSession) {
         self.automation = automation
         self.security = security
-        automation.library.reservations.invalidateHistory = { [weak self] id in
-            self?.recent = self?.recent.filter { $0.key.uuid != id } ?? [:]
-            self?.geometry = self?.geometry.filter { $0.key.uuid != id } ?? [:]
-        }
+        automation.library.reservations.invalidateHistory = { [weak self] id in self?.clearScreenHistory(for: id) }
         automation.library.reservations.closeSession = { [weak manager = automation.sessionManager] vm in
             try await manager?.closeStoppedSession(for: vm)
         }
@@ -132,6 +140,83 @@ final class VMInteractionService {
     func record(_ operation: AutomationActivity.Operation, from source: AutomationActivity.Source, for vm: VBVirtualMachine) {
         guard let identity = try? AutomationIdentity(vm) else { return }
         security.recordAutomationRequest(operation, from: source, for: identity)
+    }
+
+    func currentDisplay(of vm: VBVirtualMachine) -> ControlDisplay? {
+        let configuration = automation.controller(for: vm)?.liveConfiguration ?? vm.configuration
+        return configuration.hardware.displayDevices.first.map(ControlDisplay.init)
+    }
+
+    private func requireIdleDisplay(_ id: UUID) throws {
+        if activeInput.contains(id) || capturingDisplay.contains(id) || waiting.contains(id) {
+            throw ControlError(.busy, "Wait for input or screen capture to finish before changing the display or window.")
+        }
+    }
+
+    func display(_ change: ControlDisplayChange, in context: VMOperationContext) throws -> ControlDisplay {
+        try context.checkAuthorization()
+        let vm = context.vm
+        if context.interface == .mcp {
+            record(change.isEmpty ? .getDisplay : .setDisplay, from: context.source, for: vm)
+        }
+        if change.isEmpty {
+            guard let display = currentDisplay(of: vm) else { throw ControlError(.unsupported, "The virtual machine has no display.") }
+            return display
+        }
+
+        let controller = try automation.sessionController(for: vm)
+        guard controller.state.isRunning || controller.state.isPaused else {
+            throw ControlError(.invalidState, "Start the virtual machine before changing its display.")
+        }
+        guard controller.canEditLiveDisplay, var device = controller.liveConfiguration.hardware.displayDevices.first else {
+            throw ControlError(.unsupported, "The display can't be changed right now. This requires macOS 14 or later and an available display.")
+        }
+        if context.interface == .mcp, change.pixelsPerInch != nil, !controller.liveConfiguration.systemType.supportsDisplayPPI {
+            throw ControlError(.unsupported, "Only macOS guests support changing pixel density.")
+        }
+        if let width = change.width { device.width = width }
+        if let height = change.height { device.height = height }
+        if let pixelsPerInch = change.pixelsPerInch { device.pixelsPerInch = pixelsPerInch }
+        if let automaticallyResizes = change.automaticallyResizes { device.automaticallyReconfiguresDisplay = automaticallyResizes }
+
+        try requireIdleDisplay(vm.uuid)
+        // The display may have changed even if saving the configuration fails.
+        defer { clearScreenHistory(for: vm.uuid) }
+        do {
+            try controller.updateLiveDisplay(device)
+        } catch where context.interface == .mcp {
+            // Framework and persistence errors may contain host paths.
+            throw ControlError(.failure, "Couldn’t apply or save the display settings. Check get_display before retrying.")
+        }
+        return controller.liveConfiguration.hardware.displayDevices.first.map(ControlDisplay.init) ?? ControlDisplay(device)
+    }
+
+    func window(resizingTo resize: WindowResize?, in context: VMOperationContext) throws -> WindowDimensions {
+        try context.checkAuthorization()
+        let vm = context.vm
+        let size: VirtualMachineSessionUI.WindowSize?
+        switch resize {
+        case nil: size = nil
+        case .preset(.matchDisplay): size = .pixelAccurate
+        case .preset(.pointAccurate): size = .pointAccurate
+        case .preset(.fitScreen): size = .fitScreen
+        case .size(let width, let height):
+            guard width > 0, height > 0 else { throw ControlError(.failure, "Window dimensions must be positive.") }
+            size = .custom(CGSize(width: width, height: height))
+        }
+
+        // Like display settings, window sizing is a management command for vbctl.
+        if context.interface == .mcp { record(.resizeWindow, from: context.source, for: vm) }
+        if size != nil { try requireIdleDisplay(vm.uuid) }
+        guard let session = automation.sessionManager.session(for: vm) else {
+            throw ControlError(.invalidState, "Open the virtual machine window first.")
+        }
+        guard let dimensions = session.windowDimensions(resizingTo: size) else {
+            throw ControlError(.invalidState, "Wait for the window to open, restore it from the Dock, exit full screen, and dismiss any sheets.")
+        }
+        if size != nil { clearScreenHistory(for: vm.uuid) }
+        return WindowDimensions(width: dimensions.size.width, height: dimensions.size.height,
+                                backingScaleFactor: dimensions.backingScaleFactor)
     }
 
     private func session(_ context: VMOperationContext, requiring required: VMAccess,
@@ -213,6 +298,11 @@ final class VMInteractionService {
                   let session = automation.sessionManager.session(for: vm) else { return false }
             return display.matches(session) && access(vm).allows(.view)
         }
+    }
+
+    private func clearScreenHistory(for id: UUID) {
+        recent = recent.filter { $0.key.uuid != id }
+        geometry = geometry.filter { $0.key.uuid != id }
     }
 
     func clearScreenHistory(for interface: AutomationInterface) {
