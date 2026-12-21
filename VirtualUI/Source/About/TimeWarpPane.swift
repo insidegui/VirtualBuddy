@@ -53,14 +53,12 @@ final class TimeWarpPane: NSView {
     let closeButton: TimeWarpButton
     private let repositoryButton: TimeWarpButton
     private let version: NSTextField
+    private var game: DesktopDashView?
 
     var isCurrent = false {
         didSet {
             guard oldValue != isCurrent else { return }
-            for button in [portal, repositoryButton, closeButton] {
-                button.isEnabled = isCurrent
-            }
-            version.isSelectable = isCurrent
+            updateControls()
         }
     }
 
@@ -140,9 +138,32 @@ final class TimeWarpPane: NSView {
             repositoryButton.frame = NSRect(x: bounds.midX - 54, y: bounds.maxY - 72, width: 108, height: 34)
             closeButton.frame = NSRect(x: era == .aqua ? 5 : 2, y: 0, width: 22, height: era.artworkFrame.minY)
         }
+        updateControls()
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private func updateControls() {
+        closeButton.isEnabled = isCurrent
+        portal.isEnabled = isCurrent && game == nil
+        repositoryButton.isEnabled = isCurrent && game == nil
+        version.isSelectable = isCurrent && game == nil
+    }
+
+    func setGame(_ game: DesktopDashView?) {
+        self.game?.removeFromSuperview()
+        self.game = game
+        for view in subviews where view !== closeButton {
+            view.isHidden = game != nil
+        }
+        if let game {
+            let top = era.artworkFrame.minY
+            game.frame = NSRect(x: 1, y: top, width: bounds.width - 2, height: bounds.height - top - 1)
+            addSubview(game)
+        }
+        updateControls()
+        needsDisplay = true
+    }
 
     private func addBetaBadge() {
         let size = NSSize(width: 40, height: 15)
@@ -182,7 +203,7 @@ final class TimeWarpPane: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        era.drawBackground(in: bounds)
+        era.drawBackground(in: bounds, title: game == nil ? "About VirtualBuddy" : DesktopDash.title)
     }
 
     @objc private func openRepository() {
@@ -208,7 +229,23 @@ final class TimeWarpButton: NSButton {
     private let kind: Kind
     private var tracking: NSTrackingArea?
     private var hovered = false {
-        didSet { if hovered != oldValue { needsDisplay = true } }
+        didSet {
+            guard hovered != oldValue else { return }
+            needsDisplay = true
+            if kind == .portal { window?.invalidateCursorRects(for: self) }
+        }
+    }
+    override var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            if isEnabled, kind == .portal, let window, window.isKeyWindow {
+                // A new era can appear under a stationary pointer.
+                hovered = containsIcon(at: convert(window.mouseLocationOutsideOfEventStream, from: nil))
+            } else {
+                hovered = false
+            }
+            window?.invalidateCursorRects(for: self)
+        }
     }
     var cursorPressed = false {
         didSet { if cursorPressed != oldValue { needsDisplay = true } }
@@ -247,9 +284,8 @@ final class TimeWarpButton: NSButton {
         var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInKeyWindow]
         var rect = bounds
         if kind == .portal {
-            guard let iconRect = era.iconRect(in: bounds) else { return }
             options.insert(.mouseMoved)
-            rect = iconRect
+            rect = era.iconRect(in: bounds)
         }
         let area = NSTrackingArea(rect: rect, options: options, owner: self, userInfo: nil)
         addTrackingArea(area)
@@ -257,20 +293,32 @@ final class TimeWarpButton: NSButton {
     }
 
     func containsIcon(at point: NSPoint) -> Bool {
-        guard let image, let rect = era.iconRect(in: bounds), rect.contains(point) else { return false }
+        let rect = era.iconRect(in: bounds)
+        guard let image, rect.contains(point) else { return false }
+        if era == .platinum || era == .monochrome {
+            let radius = rect.width * 0.2
+            return NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).contains(point)
+        }
         // Ignore the transparent padding and rounded corners. Keep the resting footprint
         // even while enlarged, so the hover effect never widens its own trigger.
         let sample = NSRect(x: point.x, y: point.y, width: 1, height: 1)
         return image.hitTest(sample, withDestinationRect: rect, context: nil, hints: nil, flipped: isFlipped)
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if kind == .portal {
+            guard isEnabled, containsIcon(at: convert(point, from: superview)) else { return nil }
+        }
+        return super.hitTest(point)
+    }
+
     override func mouseEntered(with event: NSEvent) {
-        hovered = kind != .portal || containsIcon(at: convert(event.locationInWindow, from: nil))
+        hovered = isEnabled && (kind != .portal || containsIcon(at: convert(event.locationInWindow, from: nil)))
     }
 
     override func mouseMoved(with event: NSEvent) {
         guard kind == .portal else { return super.mouseMoved(with: event) }
-        hovered = containsIcon(at: convert(event.locationInWindow, from: nil))
+        hovered = isEnabled && containsIcon(at: convert(event.locationInWindow, from: nil))
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -278,7 +326,14 @@ final class TimeWarpButton: NSButton {
     }
 
     override func resetCursorRects() {
-        if kind != .close { addCursorRect(bounds, cursor: .pointingHand) }
+        guard isEnabled else { return }
+        switch kind {
+        case .portal:
+            // The rectangular cursor region is only active while over the icon silhouette.
+            if hovered { addCursorRect(era.iconRect(in: bounds), cursor: .pointingHand) }
+        case .repository: addCursorRect(bounds, cursor: .pointingHand)
+        case .close: break
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {

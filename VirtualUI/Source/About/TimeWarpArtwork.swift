@@ -33,7 +33,7 @@ private func drawText(_ text: String, in rect: NSRect, font: NSFont, color: NSCo
 
 @MainActor
 extension TimeWarp.Era {
-    func drawBackground(in bounds: NSRect) {
+    func drawBackground(in bounds: NSRect, title: String) {
         let bar = NSRect(x: 0, y: 0, width: bounds.width, height: artworkFrame.minY)
         switch self {
         case .present:
@@ -92,7 +92,7 @@ extension TimeWarp.Era {
             NSRect(x: bar.midX - 72, y: 2, width: 144, height: bar.height - 4).fill()
         }
 
-        drawText("About VirtualBuddy", in: bar, font: .boldSystemFont(ofSize: 13))
+        drawText(title, in: bar, font: .boldSystemFont(ofSize: 13))
     }
 
     func drawCloseButton(in bounds: NSRect, pressed: Bool, hovered: Bool) {
@@ -141,8 +141,14 @@ extension TimeWarp.Era {
         drawText("GitHub", in: bounds, font: font(size: 13, bold: self != .aqua), color: pressed ? .white : .black)
     }
 
-    /// Only the modern and Aqua portals have an independently scalable icon.
-    func iconRect(in bounds: NSRect, hover: Bool = false) -> NSRect? {
+    /// The pixel-art portals include the surrounding rings in the same 232 × 146 image.
+    private func pixelArtworkRect(in bounds: NSRect) -> NSRect {
+        let width: CGFloat = self == .platinum ? 288 : 268
+        let height = round(width * 146 / 232)
+        return NSRect(x: round(bounds.midX - width / 2), y: round(bounds.midY - height / 2), width: width, height: height)
+    }
+
+    func iconRect(in bounds: NSRect, hover: Bool = false) -> NSRect {
         let side: CGFloat
         let centerY: CGFloat
         switch self {
@@ -153,7 +159,9 @@ extension TimeWarp.Era {
             side = hover ? 108 : 103
             centerY = bounds.midY + 4
         case .platinum, .monochrome:
-            return nil
+            let art = pixelArtworkRect(in: bounds)
+            let scale = art.width / 232
+            return NSRect(x: art.midX - 32 * scale, y: art.midY - 32 * scale, width: 64 * scale, height: 64 * scale)
         }
         return NSRect(x: round(bounds.midX - side / 2), y: round(centerY - side / 2), width: side, height: side)
     }
@@ -162,8 +170,8 @@ extension TimeWarp.Era {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         let rect: NSRect
-        if let icon = iconRect(in: bounds, hover: hover) {
-            rect = icon
+        if self == .present || self == .aqua {
+            rect = iconRect(in: bounds, hover: hover)
             let shadow = NSShadow()
             if self == .aqua {
                 drawLoops(center: NSPoint(x: bounds.midX, y: bounds.midY + 4), aqua: true)
@@ -176,9 +184,7 @@ extension TimeWarp.Era {
             }
             shadow.set()
         } else {
-            let width: CGFloat = self == .platinum ? 288 : 268
-            let height = round(width * image.size.height / image.size.width)
-            rect = NSRect(x: round(bounds.midX - width / 2), y: round(bounds.midY - height / 2), width: width, height: height)
+            rect = pixelArtworkRect(in: bounds)
             NSGraphicsContext.current?.imageInterpolation = .none
         }
         image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
