@@ -33,6 +33,12 @@ namespace TimeWarp {
         return float2(c * p.x - s * p.y, s * p.x + c * p.y);
     }
 
+    // Match both velocity and acceleration at the ends of each sweep.
+    float sweep(float start, float end, float time) {
+        float x = saturate((time - start) / (end - start));
+        return x * x * x * (10.0f + x * (6.0f * x - 15.0f));
+    }
+
     float randomSample(uint i) {
         // Integer noise keeps each point fixed across frames and display scales.
         i ^= i >> 16;
@@ -78,10 +84,13 @@ vertex Vertex timeWarpVertex(uint vertexID [[vertex_id]], uint i [[instance_id]]
                              constant Frame &frame [[buffer(0)]]) {
     float2 corner = float2(vertexID & 1, vertexID >> 1) * 2 - 1;
     float t = frame.time;
-    float reveal = smoothstep(0.65f, 1.0f, frame.homecoming);
+    float progress = frame.homecoming;
+    float gather = sweep(0.0f, 0.38f, progress);
+    float release = sweep(0.60f, 1.0f, progress);
+    float reveal = 1 - gather + release;
     float dive = frame.dive;
     float zoom = 1.0f - 0.18f * sin(dive * M_PI_F) + 1.9f * dive * dive;
-    float spin = dive * 2.7f - (1 - reveal) * 0.75f;
+    float spin = dive * 2.7f;
 
     Vertex out = {};
     out.index = i;
@@ -110,6 +119,10 @@ vertex Vertex timeWarpVertex(uint vertexID [[vertex_id]], uint i [[instance_id]]
             angle = -0.62f + 0.065f * sin(t * 0.33f);
             out.color.a = n == 0 ? 0.65f : 0.34f;
         }
+        // Wind in and unwind in the same direction, resetting the angle only
+        // while the rings are invisible behind the assembled face.
+        spin += 0.62f * (gather - 2 * sweep(0.38f, 0.60f, progress) + release);
+        zoom *= mix(0.81f, 1.0f, reveal);
         out.radii *= zoom;
         out.local = corner * (out.radii + 2);
         p = rotate(origin * zoom, spin) + rotate(out.local, angle + spin);
@@ -125,14 +138,31 @@ vertex Vertex timeWarpVertex(uint vertexID [[vertex_id]], uint i [[instance_id]]
         } else {
             float index = float(i - firstParticle);
             float u = index * tau / frame.particleCount;
-            float arrival = smoothstep(0.0f, 0.33f, frame.homecoming);
-            float blink = sin(M_PI_F * smoothstep(0.42f, 0.57f, frame.homecoming));
             float2 home = rotate(float2(86 + 35 * noise, 0), u + t * 0.033f + spin) * zoom;
-            float2 start = rotate(float2(135 + 90 * noise, 0), u + arrival * 1.65f);
-            float2 face = buddy(index, frame.particleCount, blink, seed - 0.5f);
-            p = mix(mix(start, face, arrival), home, reveal);
-            radius = (1.1f + 1.35f * noise) * mix(0.8f, 0.34f, reveal);
-            out.color = float4(spectrum(seed.x), mix(0.85f, 0.43f, reveal));
+            p = home;
+            float weight = 0;
+            if (progress > 0 && progress < 1) {
+                // A wave travels around the portal. Neighboring stars set off
+                // together, with a small, stable variation in their timing.
+                float lead = 0.045f * (1 + sin(u * 2)) + 0.035f * seed.x;
+                float trail = 0.045f * (1 + cos(u + 0.7f)) + 0.035f * seed.y;
+                float inward = sweep(lead, 0.285f + lead, progress);
+                float outward = sweep(0.59f + trail, 0.875f + trail, progress);
+                weight = inward - outward;
+
+                float blink = smoothstep(0.42f, 0.49f, progress) * (1 - smoothstep(0.49f, 0.59f, progress));
+                float2 face = buddy(index, frame.particleCount, blink, seed - 0.5f);
+                face += 1.6f * float2(sin(t * 2 + face.y * 0.03f), cos(t * 2.5f + face.x * 0.025f));
+
+                // Bend the inbound and outbound paths to opposite sides of
+                // the chord so the current continues through the wink.
+                float2 chord = face - home;
+                float2 tangent = float2(chord.y, -chord.x);
+                float bend = inward * (1 - inward) - outward * (1 - outward);
+                p += weight * chord + tangent * bend * (0.8f + 0.65f * noise);
+            }
+            radius = (1.1f + 1.35f * noise) * mix(0.34f, 0.8f, weight);
+            out.color = float4(spectrum(seed.x), mix(0.43f, 0.85f, weight));
         }
         out.radii = float2(radius);
         out.local = corner * (radius * 2 + 1);

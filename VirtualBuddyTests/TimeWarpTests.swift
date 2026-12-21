@@ -1,3 +1,4 @@
+import AppKit
 import Metal
 import Testing
 @testable import VirtualUI
@@ -63,7 +64,20 @@ struct TimeWarpTests {
         #expect(trip.phase == .idle)
     }
 
-    @Test func metalLibraryRendersDifferentIdleFrames() async throws {
+    @MainActor
+    @Test func hoverExcludesTransparentIconMarginsAndSurroundingArtwork() throws {
+        for era in [TimeWarp.Era.present, .aqua] {
+            let portal = TimeWarpButton(era: era, kind: .portal)
+            portal.frame = era.artworkFrame
+            let icon = try #require(era.iconRect(in: portal.bounds))
+            #expect(portal.containsIcon(at: NSPoint(x: icon.midX, y: icon.midY)))
+            #expect(!portal.containsIcon(at: NSPoint(x: icon.minX + 1, y: icon.minY + 1)))
+            #expect(!portal.containsIcon(at: NSPoint(x: icon.midX, y: icon.minY + 1)))
+            #expect(!portal.containsIcon(at: NSPoint(x: icon.maxX + 10, y: icon.midY)))
+        }
+    }
+
+    @Test func metalWormholeAnimatesAndMorphsSeamlessly() async throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
         let renderer = try await WormholeRenderer(device: device)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 410, height: 406, mipmapped: false)
@@ -71,9 +85,9 @@ struct TimeWarpTests {
         descriptor.usage = .renderTarget
         let texture = try #require(device.makeTexture(descriptor: descriptor))
 
-        func frame(at time: Float) async throws -> [UInt32] {
+        func frame(at time: Float, homecoming: Float = 1) async throws -> [UInt32] {
             let buffer = try #require(renderer.commandQueue.makeCommandBuffer())
-            renderer.encode(frame: SIMD4(time, 0, 1, 454), into: texture, using: buffer)
+            renderer.encode(frame: SIMD4(time, 0, homecoming, 454), into: texture, using: buffer)
             buffer.commit()
             await buffer.completed()
             #expect(buffer.status == .completed)
@@ -85,7 +99,11 @@ struct TimeWarpTests {
 
         let initial = try await frame(at: 0)
         let later = try await frame(at: 3)
-        let different = zip(initial, later).lazy.filter { $0 != $1 }.count
-        #expect(different > 1_000)
+        let start = try await frame(at: 0, homecoming: 0)
+        let face = try await frame(at: 0, homecoming: 0.42)
+        // With the idle clock held still, both ends of the morph must match exactly.
+        #expect(initial.elementsEqual(start))
+        #expect(zip(initial, face).lazy.filter { $0 != $1 }.count > 1_000)
+        #expect(zip(initial, later).lazy.filter { $0 != $1 }.count > 1_000)
     }
 }

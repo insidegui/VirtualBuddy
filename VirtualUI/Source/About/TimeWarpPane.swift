@@ -53,7 +53,6 @@ final class TimeWarpPane: NSView {
     let closeButton: TimeWarpButton
     private let repositoryButton: TimeWarpButton
     private let version: NSTextField
-    private let beta: NSTextField?
 
     var isCurrent = false {
         didSet {
@@ -73,12 +72,6 @@ final class TimeWarpPane: NSView {
         closeButton = TimeWarpButton(era: era, kind: .close)
         repositoryButton = TimeWarpButton(era: era, kind: .repository)
         version = NSTextField(labelWithString: "Version \(bundle.vbShortVersionString)  (\(bundle.vbBuild))")
-        switch bundle.vbBuildType {
-        case .betaDebug, .betaRelease:
-            beta = NSTextField(labelWithString: "BETA")
-        default:
-            beta = nil
-        }
 
         super.init(frame: era.frame)
 
@@ -124,16 +117,8 @@ final class TimeWarpPane: NSView {
         case .monochrome: 233
         }
         addCentered(version, at: versionY)
-        if let beta {
-            beta.wantsLayer = true
-            beta.alignment = .center
-            beta.font = .systemFont(ofSize: 10, weight: .semibold)
-            beta.textColor = isHost ? .warp(0xffd990) : era == .monochrome ? .white : .black
-            beta.layer?.backgroundColor = (isHost ? NSColor.warp(0x622514) : era == .monochrome ? .black : .warp(0xffd55e)).cgColor
-            beta.layer?.cornerRadius = isHost || era == .aqua ? 5 : 0
-            version.frame.origin.x -= 23
-            beta.frame = NSRect(x: version.frame.maxX + 6, y: versionY - 7, width: 40, height: 15)
-            addSubview(beta)
+        if bundle.vbBuildType == .betaDebug || bundle.vbBuildType == .betaRelease {
+            addBetaBadge()
         }
 
         let copyright = NSTextField(labelWithString: bundle.object(forInfoDictionaryKey: "NSHumanReadableCopyright") as? String ?? "")
@@ -158,6 +143,33 @@ final class TimeWarpPane: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private func addBetaBadge() {
+        let size = NSSize(width: 40, height: 15)
+        let gap: CGFloat = 6
+        version.frame.origin.x -= (size.width + gap) / 2
+        let origin = NSPoint(x: version.frame.maxX + gap, y: round(version.frame.midY - size.height / 2))
+        let badge = NSView(frame: NSRect(origin: origin, size: size))
+        badge.wantsLayer = true
+        badge.layer?.cornerRadius = era == .present || era == .aqua ? 5 : 0
+        let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        let label = NSTextField(labelWithString: "BETA")
+        label.font = font
+        label.alignment = .center
+        let colors: (background: NSColor, text: NSColor) = switch era {
+        case .present: (.warp(0x622514), .warp(0xffd990))
+        case .aqua, .platinum: (.warp(0xffd55e), .black)
+        case .monochrome: (.black, .white)
+        }
+        badge.layer?.backgroundColor = colors.background.cgColor
+        label.textColor = colors.text
+        label.sizeToFit()
+        // The badge is unflipped. Center the capital letters, excluding the font's descenders.
+        let baseline = round((size.height - font.capHeight) / 2)
+        label.frame = NSRect(x: 0, y: baseline - label.lastBaselineOffsetFromBottom, width: size.width, height: label.frame.height)
+        badge.addSubview(label)
+        addSubview(badge)
+    }
 
     private func addCentered(_ label: NSTextField, at y: CGFloat) {
         label.sizeToFit()
@@ -195,7 +207,9 @@ final class TimeWarpButton: NSButton {
     let era: TimeWarp.Era
     private let kind: Kind
     private var tracking: NSTrackingArea?
-    private var hovered = false
+    private var hovered = false {
+        didSet { if hovered != oldValue { needsDisplay = true } }
+    }
     var cursorPressed = false {
         didSet { if cursorPressed != oldValue { needsDisplay = true } }
     }
@@ -230,20 +244,37 @@ final class TimeWarpButton: NSButton {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                  owner: self, userInfo: nil)
+        var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInKeyWindow]
+        var rect = bounds
+        if kind == .portal {
+            guard let iconRect = era.iconRect(in: bounds) else { return }
+            options.insert(.mouseMoved)
+            rect = iconRect
+        }
+        let area = NSTrackingArea(rect: rect, options: options, owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
     }
 
+    func containsIcon(at point: NSPoint) -> Bool {
+        guard let image, let rect = era.iconRect(in: bounds), rect.contains(point) else { return false }
+        // Ignore the transparent padding and rounded corners. Keep the resting footprint
+        // even while enlarged, so the hover effect never widens its own trigger.
+        let sample = NSRect(x: point.x, y: point.y, width: 1, height: 1)
+        return image.hitTest(sample, withDestinationRect: rect, context: nil, hints: nil, flipped: isFlipped)
+    }
+
     override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        needsDisplay = true
+        hovered = kind != .portal || containsIcon(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard kind == .portal else { return super.mouseMoved(with: event) }
+        hovered = containsIcon(at: convert(event.locationInWindow, from: nil))
     }
 
     override func mouseExited(with event: NSEvent) {
         hovered = false
-        needsDisplay = true
     }
 
     override func resetCursorRects() {

@@ -23,6 +23,7 @@ public final class AboutWindowController: NSWindowController, NSWindowDelegate {
         window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = true
         window.isRestorable = false
+        window.animationBehavior = .none
         window.contentView = content
         window.center()
         super.init(window: window)

@@ -34,7 +34,7 @@ struct TimeWarp {
         case .lingering: 2.4
         case .pointing: era == .monochrome ? 1.314 : 0.324
         case .closing: guidedReturn ? 0.326 : 0.24
-        case .homecoming: 2.24
+        case .homecoming: 2.75
         }
     }
 

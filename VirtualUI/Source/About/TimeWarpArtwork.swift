@@ -141,35 +141,46 @@ extension TimeWarp.Era {
         drawText("GitHub", in: bounds, font: font(size: 13, bold: self != .aqua), color: pressed ? .white : .black)
     }
 
-    func drawPortal(_ image: NSImage, in bounds: NSRect, hover: Bool) {
-        let size: NSSize
-        var center = NSPoint(x: bounds.midX, y: bounds.midY)
-        let shadow = NSShadow()
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
+    /// Only the modern and Aqua portals have an independently scalable icon.
+    func iconRect(in bounds: NSRect, hover: Bool = false) -> NSRect? {
+        let side: CGFloat
+        let centerY: CGFloat
         switch self {
         case .present:
-            let side: CGFloat = hover ? 125 : 118
-            size = NSSize(width: side, height: side)
-            center.y = 146
-            shadow.shadowBlurRadius = 20
-            shadow.shadowColor = NSColor.warp(0xff7150).withAlphaComponent(hover ? 0.55 : 0.28)
-            shadow.set()
+            side = hover ? 125 : 118
+            centerY = 146
         case .aqua:
-            center.y += 4
-            drawLoops(center: center, aqua: true)
-            let side: CGFloat = hover ? 108 : 103
-            size = NSSize(width: side, height: side)
-            shadow.shadowBlurRadius = 6
-            shadow.shadowOffset = NSSize(width: 0, height: -5)
-            shadow.shadowColor = NSColor.warp(0x0e3b71).withAlphaComponent(0.35)
-            shadow.set()
+            side = hover ? 108 : 103
+            centerY = bounds.midY + 4
         case .platinum, .monochrome:
+            return nil
+        }
+        return NSRect(x: round(bounds.midX - side / 2), y: round(centerY - side / 2), width: side, height: side)
+    }
+
+    func drawPortal(_ image: NSImage, in bounds: NSRect, hover: Bool) {
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        let rect: NSRect
+        if let icon = iconRect(in: bounds, hover: hover) {
+            rect = icon
+            let shadow = NSShadow()
+            if self == .aqua {
+                drawLoops(center: NSPoint(x: bounds.midX, y: bounds.midY + 4), aqua: true)
+                shadow.shadowBlurRadius = 6
+                shadow.shadowOffset = NSSize(width: 0, height: -5)
+                shadow.shadowColor = NSColor.warp(0x0e3b71).withAlphaComponent(0.35)
+            } else {
+                shadow.shadowBlurRadius = 20
+                shadow.shadowColor = NSColor.warp(0xff7150).withAlphaComponent(hover ? 0.55 : 0.28)
+            }
+            shadow.set()
+        } else {
             let width: CGFloat = self == .platinum ? 288 : 268
-            size = NSSize(width: width, height: round(width * image.size.height / image.size.width))
+            let height = round(width * image.size.height / image.size.width)
+            rect = NSRect(x: round(bounds.midX - width / 2), y: round(bounds.midY - height / 2), width: width, height: height)
             NSGraphicsContext.current?.imageInterpolation = .none
         }
-        let rect = NSRect(x: round(center.x - size.width / 2), y: round(center.y - size.height / 2), width: size.width, height: size.height)
         image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
