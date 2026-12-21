@@ -12,7 +12,8 @@ import VirtualCore
 /// It's why the socket is opt-in, and why no command can approve a service tunnel or change a security setting.
 @MainActor
 final class ControlServer {
-    typealias Handler = @MainActor (ControlRequest, _ report: @escaping @MainActor (String) async -> Void) async throws -> ControlPayload
+    typealias SendReply = @MainActor (ControlPayload) async throws -> Void
+    typealias Handler = @MainActor (ControlRequest, _ report: @escaping ControlRequestHandler.Report, _ reply: @escaping SendReply) async throws -> Void
     typealias PermissionCheck = @MainActor () -> Bool
 
     private let socketURL: URL
@@ -58,22 +59,23 @@ final class ControlServer {
                 do {
                     let check = permissionCheck(request)
                     listener.monitor(id, check: check)
-                    let payload = try await handler(request) { message in
+                    try await handler(request, { message in
                         try? await socket.send(ControlReply.event(message))
-                    }
-                    try Task.checkCancellation()
-                    if case .screen(var screen) = payload {
-                        try authorize()
-                        guard check() else { throw ControlError(.accessDisabled, "Screen access was revoked.") }
-                        let png = screen.png
-                        screen.png = nil
-                        let media = try screen.media?.detachBytes()
-                        try await socket.send(ControlReply.screen(screen, byteCount: png?.count ?? 0))
-                        if let png { try await socket.write(png) }
-                        if let media { try await socket.write(media) }
-                    } else {
-                        try await socket.send(ControlReply.success(payload))
-                    }
+                    }, { [self] payload in
+                        try Task.checkCancellation()
+                        if case .screen(var screen) = payload {
+                            try authorize()
+                            guard check() else { throw ControlError(.accessDisabled, "Screen access was revoked.") }
+                            let png = screen.png
+                            screen.png = nil
+                            let media = try screen.media?.detachBytes()
+                            try await socket.send(ControlReply.screen(screen, byteCount: png?.count ?? 0))
+                            if let png { try await socket.write(png) }
+                            if let media { try await socket.write(media) }
+                        } else {
+                            try await socket.send(ControlReply.success(payload))
+                        }
+                    })
                 } catch {
                     await sendFailure(error, to: socket)
                 }

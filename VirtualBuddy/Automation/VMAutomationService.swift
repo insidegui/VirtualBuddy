@@ -19,6 +19,7 @@ final class VMAutomationService {
         guard let vm = library.virtualMachine(named: name) else {
             throw Failure("Couldn't find a virtual machine with the name \(name.wrappedInSmartQuotes).")
         }
+        try library.reservations.requireAccess(to: vm)
         return vm
     }
 

@@ -31,6 +31,8 @@ public struct VirtualMachineSessionView: View {
         return window
     }
 
+    private var reserved: Bool { library.reservations.isReserved(controller.virtualMachineModel) }
+
     public var body: some View {
         ZStack {
             if !controller.state.isRunning {
@@ -38,6 +40,8 @@ public struct VirtualMachineSessionView: View {
             }
 
             controllerStateView
+                .disabled(reserved)
+                .allowsHitTesting(!reserved)
 
             if ui.activity == .shuttingDown {
                 ShuttingDownOverlay()
@@ -95,7 +99,11 @@ public struct VirtualMachineSessionView: View {
                 }
             }
 
-            if controller.isRunning {
+            if reserved {
+                ToolbarItem(placement: .primaryAction) {
+                    TakeOverVMButton(vm: controller.virtualMachineModel)
+                }
+            } else if controller.isRunning {
                 if let guestAppStatus {
                     ToolbarItem(placement: .primaryAction) {
                         GuestAppStatusControl(
@@ -148,11 +156,12 @@ public struct VirtualMachineSessionView: View {
                     Label("Virtual Machine Settings", systemImage: "gearshape")
                 }
                 .help("Change settings for the running virtual machine")
-                .disabled(!controller.canEditLiveConfiguration)
+                .disabled(reserved || !controller.canEditLiveConfiguration)
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
                 VirtualMachineStateControls()
+                    .disabled(reserved)
             }
         }
     }
@@ -235,7 +244,8 @@ public struct VirtualMachineSessionView: View {
             vmECID: controller.virtualMachineModel.ECID,
             automaticallyReconfiguresDisplay: .constant(controller.liveConfiguration.hardware.displayDevices.first?.automaticallyReconfiguresDisplay ?? false),
             session: ui,
-            onInputToggleHold: onInputToggleHold
+            acceptsLocalInput: !reserved,
+            onInputToggleHold: reserved ? nil : onInputToggleHold
         )
         .virtualMachineEventDeliveryMask(ui.eventDeliveryMask)
     }

@@ -20,6 +20,17 @@ enum ControlClient {
         launchingApp: Bool,
         onEvent: (String) -> Void
     ) async throws -> ControlPayload {
+        do {
+            return try await send(request, launchingApp: launchingApp, onEvent: onEvent)
+        } catch let error as ControlError where error.code == .unreachable {
+            // Only acquisition has a request ID that survives a lost reply.
+            guard case .reserve = request.command else { throw error }
+            return try await send(request, launchingApp: launchingApp, onEvent: onEvent)
+        }
+    }
+
+    @MainActor
+    private static func send(_ request: ControlRequest, launchingApp: Bool, onEvent: (String) -> Void) async throws -> ControlPayload {
         let connection = try await connect(launchingApp: launchingApp)
         defer { connection.close() }
 

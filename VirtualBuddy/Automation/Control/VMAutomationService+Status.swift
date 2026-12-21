@@ -1,3 +1,4 @@
+import Foundation
 import VirtualCore
 import VirtualUI
 import VirtualWormhole
@@ -5,6 +6,8 @@ import VirtualWormhole
 extension VMAutomationService {
     /// Host-only facts. Each interface decides which fields to disclose.
     struct Status {
+        let baseUUID: UUID?
+        let reservationExpiry: Date?
         let state: String
         let detail: String?
         let isRunningOrPaused: Bool
@@ -25,7 +28,8 @@ extension VMAutomationService {
         let session = interface == .mcp ? sessionManager.session(for: vm)?.controller : controller
         let active = session.map { $0.state.isRunning || $0.state.isPaused } ?? false
         let guest = session?.state.isRunning == true ? session?.debugGuestSession : nil
-        return Status(state: state, detail: controller?.state.controlDetail, isRunningOrPaused: active,
+        return Status(baseUUID: vm.baseImageReference?.id, reservationExpiry: library.reservations.expiration(of: vm),
+                      state: state, detail: controller?.state.controlDetail, isRunningOrPaused: active,
                       guest: active ? session?.guestAppConnectionStatus : nil,
                       cachedReport: session?.latestGuestSystemInformation ?? vm.guestSystemInformation,
                       liveSystem: session?.isGuestAppConnected == true ? guest?.currentSystemInformation : nil,

@@ -43,6 +43,10 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | --- | --- |
 | `list` (`ls`) `[--running]` | Lists the virtual machines in the library. |
 | `status [<vm>]` | Shows the app's status, or the details of one virtual machine. |
+| `reserve <vm> …` | [Reserve the first available VM](#reserve-a-virtual-machine) in the order given. |
+| `reserve --base <base> [--create]` | Reserve an available linked VM. Add `--create` to provision a fresh disposable VM. Requires macOS 27. |
+| `renew` | Restart the reservation’s idle timeout. |
+| `release [--keep]`, `release --trash <vm-uuid>` | End a reservation. By default VirtualBuddy keeps borrowed VMs and moves disposable VMs to the Trash. |
 | `library` | Opens the library window. |
 | `open <vm>` | Opens a virtual machine's window without starting it. |
 | `start` (`boot`) `<vm>` | Starts a virtual machine, continuing from its saved state if it has one and resuming it if it's paused. `--recovery`, `--dfu` and `--install-device` choose how it starts. `--discard-saved-state` deletes the saved state first. [`--no-clipboard`](#keep-the-clipboard-separate) isolates a macOS guest’s clipboard. `--wait-for-guest` waits for VirtualBuddyGuest. Use [`--wait-for interactive`](VMInput.md#wait-for-the-screen-in-scripts) to wait for a usable screen or `--wait-for display` for the first frame. |
@@ -165,6 +169,45 @@ vbctl reset "CI Runner"                              # back to how the base imag
 
 Every virtual machine created from a base image starts out with the same accounts, apps and settings, so sign out of iCloud and other services in the guest before creating the base image. `reset` can't be undone: it deletes everything the virtual machine changed, including its saved state.
 
+### Reserve a virtual machine
+
+Use a reservation when two jobs could pick the same VM. Enable command-line access once. Each job chooses its own candidates by name, UUID or bundle path.
+
+- `vbctl reserve Sequoia Sonoma --json` takes the first available VM in that order. Use a single reference to request one specific VM, including one with a saved state.
+- `vbctl reserve --base "Sequoia Clean" --json` borrows an available VM already linked to the given base. It keeps any changes left by earlier runs. Automatic selection skips saved sessions.
+- `vbctl reserve --base "Sequoia Clean" --create --json` always creates a stopped VM with its own identity and MAC addresses. It shares the base disk. Export anything you need before releasing it.
+
+The result includes `reservationID`, `vmUUID`, `name`, `created`, `expiresAt` and, for a linked VM, `baseUUID`. Pass the returned VM UUID to each command. Export `VBCTL_RESERVATION` in the job’s environment or pass `--reservation <id>` to override it for one command. Keep the ID out of logs.
+
+This example uses a trusted, unlocked macOS guest with Remote Login and [Control permission](VMInput.md#choose-who-can-do-what) for [`stop --yes`](#shut-down-a-macos-guest). The exit trap keeps the VM if a step fails.
+
+```sh
+set -eu
+claim=$(vbctl reserve --base "Sequoia Clean" --create --json)
+vm=$(printf '%s' "$claim" | plutil -extract vmUUID raw -o - -)
+VBCTL_RESERVATION=$(printf '%s' "$claim" | plutil -extract reservationID raw -o - -)
+export VBCTL_RESERVATION
+trap 'vbctl release --keep' EXIT
+
+vbctl start "$vm" --no-clipboard
+vbctl network wait-for-ssh "$vm" --timeout 90
+# Verify the guest, run the workload and copy out results.
+vbctl stop "$vm" --yes
+vbctl release
+trap - EXIT
+unset VBCTL_RESERVATION
+```
+
+**Between runs** you can use `vbctl reset "$vm"` on a stopped linked VM. This discards its changes and saved state. The VM keeps its identity and reservation. Reset does not undo writes to shared folders or external services.
+
+**On release** VirtualBuddy leaves borrowed machines alone. For a disposable VM, shut down without saving first. If it’s running or saved, `release` fails and you still own it. Use `release --keep` to leave a normal library VM for inspection. To remove a borrowed VM deliberately, use `release --trash "$vm"` with its exact UUID. Release never forces a shutdown.
+
+**On timeout** the default is one hour of inactivity. Set `reserve --ttl <seconds>` to change it. Owner commands refresh the timeout and keep the reservation alive while they run. For long builds or SSH-only work, call `vbctl renew` periodically. Closing the tool does not release a reservation. On expiry VirtualBuddy keeps borrowed VMs and trashes only verified, stopped, unsaved disposable VMs. A running or saved VM stays in the library even after it later stops.
+
+**While reserved** other scripts can see the state, `reserved`, `reservationExpiresAt` and `baseUUID` in `list` and `status`, without the reservation ID or guest details. MCP cannot see or control the VM. To interrupt a job and keep its VM, choose **Take Over** from the VM’s library context menu or window toolbar. The previous owner’s commands will fail. Reservations coordinate VirtualBuddy clients. They grant no new permissions and cannot prevent direct SSH connections or file access.
+
+**If the reservation journal is unreadable**, VirtualBuddy can’t verify which VMs are available. The JSON output of `list` and `status` marks them as reserved without an expiry and hides guest details. A reservation attempt reports the affected file. Use a compatible version of VirtualBuddy if another build wrote the file. If the file is damaged, stop any jobs using the library before restoring a known good backup. Deleting the journal would discard active reservations.
+
 ### Scripts
 
 Add `--json` to any command for output that's meant to be parsed, `--quiet` to leave out progress and confirmations, and `--timeout <seconds>` to limit how long a command waits, up to 86,400 seconds (one day). Without a timeout, commands wait indefinitely unless they specify a default. Errors go to standard error, as JSON with a `code` and a `message` when `--json` is used.
@@ -179,6 +222,8 @@ Add `--json` to any command for output that's meant to be parsed, `--quiet` to l
 | 6 | VirtualBuddyGuest isn't connected, or the feature isn't supported. |
 | 7 | Timed out. |
 | 8 | A review is needed in VirtualBuddy, or your organization doesn't allow it. |
+| 9 | `busy`. No candidate is available, or another job owns the VM. |
+| 10 | `reservationLost`. The ID is stale or does not match the VM. Stop the job and acquire a new reservation before continuing. |
 | 64 | The command was written incorrectly. |
 
 Commands never wait for a decision in the app. A start that would normally ask something, such as what to do with a saved state that the chosen boot options can't continue from, fails with an explanation of what to pass or where to decide.

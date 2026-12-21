@@ -204,12 +204,16 @@ extension VBVirtualMachine {
     /// Names the bundle directory itself, which a copy made by any other means doesn't share.
     /// Renaming the bundle or moving it within its volume keeps the approval.
     func approvalBundleIdentity() throws -> String {
-        var info = stat()
-        guard stat(bundleURL.path, &info) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        guard info.st_mode & S_IFMT == S_IFDIR,
-              let volume = try bundleURL.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString else {
-            throw Failure("Settings that need approval require a virtual machine stored on a volume with a persistent identifier.")
-        }
-        return "\(volume).\(info.st_ino)"
+        try persistentDirectoryIdentity(bundleURL)
     }
+}
+
+func persistentDirectoryIdentity(_ bundleURL: URL) throws -> String {
+    var info = stat()
+    guard stat(bundleURL.path, &info) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+    guard info.st_mode & S_IFMT == S_IFDIR,
+          let volume = try bundleURL.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString else {
+        throw Failure("Settings that need approval require a virtual machine stored on a volume with a persistent identifier.")
+    }
+    return "\(volume).\(info.st_ino)"
 }

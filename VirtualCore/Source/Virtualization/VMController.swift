@@ -174,7 +174,14 @@ public final class VMController: ObservableObject {
     public typealias State = VMState
 
     @Published
-    public private(set) var state = State.idle
+    public private(set) var state = State.idle {
+        didSet {
+            if !state.isActive { executionLock = nil }
+        }
+    }
+
+    /// A second app sharing the library must see a live guest between commands.
+    private var executionLock: ReservationLock?
 
     /// Called from ``start()`` when the VM's MAC address collides with a currently-running VM.
     public var macAddressConflictHandler: (@MainActor ([MACAddressConflict]) async -> MACAddressConflictResolution)?
@@ -190,6 +197,7 @@ public final class VMController: ObservableObject {
 
     /// Serializes everything that changes the virtual machine's lifecycle.
     private let lease = VMOperationLease()
+    var hasPendingOperation: Bool { lease.isBusy || inFlightSave != nil || isRestoreCompletionPending }
 
     /// Repeated requests to save join the one that's already running.
     @Published private var inFlightSave: Task<Void, Error>?
@@ -220,6 +228,7 @@ public final class VMController: ObservableObject {
             .dropFirst()
             .debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)
             .sink { updatedModel in
+                guard FileManager.default.fileExists(atPath: updatedModel.bundleURL.path) else { return }
                 do {
                     try updatedModel.saveMetadata()
                 } catch {
@@ -412,12 +421,18 @@ public final class VMController: ObservableObject {
     public func start(discardingSavedSession: Bool = false, unattended: Bool = false, isolateClipboard: Bool = false) async throws {
         await lease.acquire()
         defer { lease.release() }
+        try library.reservations.requireAccess(to: virtualMachineModel)
 
         /// Requests that arrive while another one is starting the virtual machine have nothing left to do.
         guard state.canStart else { return }
 
         /// The bundle can't change while it's being copied.
         await library.waitForDuplication(of: virtualMachineModel.id)
+        let admission = try ReservationLock(virtualMachineModel.bundleURL, exclusive: false)
+        defer { withExtendedLifetime(admission) {} }
+        try library.reservations.requireAccess(to: virtualMachineModel)
+        let running = try ReservationLock(virtualMachineModel.metadataDirectoryURL, exclusive: false)
+        defer { if state.isActive { executionLock = running } }
 
         /// A virtual machine that was saved but couldn't be stopped is still around. Only the recovery options can resolve that.
         if case .recoveryRequired(let issue) = state, issue.isStopFailure {
@@ -747,6 +762,7 @@ public final class VMController: ObservableObject {
 
     public func pause() async throws {
         try await lease.perform {
+            try library.reservations.requireAccess(to: virtualMachineModel)
             guard state.canPause else { return }
 
             do {
@@ -768,6 +784,7 @@ public final class VMController: ObservableObject {
     /// Resumes a paused virtual machine. Starting a virtual machine that has a saved session is done by ``start(discardingSavedSession:)``.
     public func resume() async throws {
         try await lease.perform {
+            try library.reservations.requireAccess(to: virtualMachineModel)
             guard state.canResume else { return }
 
             do {
@@ -793,6 +810,7 @@ public final class VMController: ObservableObject {
     /// The optional validation runs under the lifecycle lease immediately before the request.
     public func stop(validating validate: () throws -> Void = {}) async throws {
         try await lease.perform {
+            try library.reservations.requireAccess(to: virtualMachineModel)
             try validate()
             guard state.isRunning else { return }
 
@@ -839,6 +857,7 @@ public final class VMController: ObservableObject {
     /// Terminates the virtual machine immediately. The guest doesn't get a chance to shut down, which can lose data.
     public func forceStop() async throws {
         try await lease.perform {
+            try library.reservations.requireAccess(to: virtualMachineModel)
             guard instance != nil else { return }
 
             do {
@@ -872,7 +891,8 @@ public final class VMController: ObservableObject {
 
     /// A stopped saved session must be resumed before its live resources can be edited.
     public var canEditLiveConfiguration: Bool {
-        guard !lease.isBusy, inFlightSave == nil, !isRestoreCompletionPending,
+        guard (try? library.reservations.requireAccess(to: virtualMachineModel)) != nil,
+              !hasPendingOperation,
               state.isRunning || state.isPaused,
               let vm = try? instance?.virtualMachine else { return false }
         return vm.state == .running || vm.state == .paused
@@ -986,6 +1006,7 @@ public final class VMController: ObservableObject {
     /// Replaces the running virtual machine's network attachments and starts automatic retries for
     /// any host interfaces that are not available yet.
     public func reconnectNetwork() throws {
+        try library.reservations.requireAccess(to: virtualMachineModel)
         try ensureInstance().reconnectNetwork()
     }
 
@@ -1006,6 +1027,7 @@ public final class VMController: ObservableObject {
     }
 
     public func changeBridgeInterface(to interfaceIdentifier: String) throws {
+        try library.reservations.requireAccess(to: virtualMachineModel)
         let instance = try ensureInstance()
         objectWillChange.send()
         try instance.changeBridgeInterface(to: interfaceIdentifier)
@@ -1039,6 +1061,7 @@ public final class VMController: ObservableObject {
     }
 
     private func performSaveAndStop() async throws {
+        try library.reservations.requireAccess(to: virtualMachineModel)
         guard state.isRunning || state.isPaused else {
             /// A repeated request after the session was saved has nothing left to do.
             if state.isSavedSessionPresentation { return }
@@ -1132,6 +1155,7 @@ public final class VMController: ObservableObject {
     /// Tries again to stop a virtual machine whose session was saved but which couldn't be stopped.
     public func retryStopAfterSave() async throws {
         try await lease.perform {
+            try library.reservations.requireAccess(to: virtualMachineModel)
             guard case .recoveryRequired(.stopFailedAfterSave) = state else { return }
 
             let instance = try ensureInstance()
@@ -1149,6 +1173,7 @@ public final class VMController: ObservableObject {
     /// is lost, along with any unsaved work in it.
     public func discardSavedSession() async throws {
         try await lease.perform {
+            try library.reservations.requireAccess(to: virtualMachineModel)
             await library.waitForDuplication(of: virtualMachineModel.id)
 
             try await discardSavedSessionLocked()
@@ -1175,6 +1200,7 @@ public final class VMController: ObservableObject {
     /// Makes a session that was interrupted after resuming restorable again. Anything that happened since is lost when it's restored.
     public func reinstateInterruptedSavedSession() async throws {
         try await lease.perform {
+            try library.reservations.requireAccess(to: virtualMachineModel)
             await library.waitForDuplication(of: virtualMachineModel.id)
 
             let storage = self.storage

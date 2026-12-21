@@ -71,8 +71,13 @@ public final class HostingWindowController<Content>: NSWindowController, NSWindo
         activationPolicyAssertion?.invalidate()
         activationPolicyAssertion = nil
 
+        // A stopped guest can still have a SwiftUI toolbar, a first responder
+        // and an old display graph. Release the hosted hierarchy together.
+        window?.makeFirstResponder(nil)
+        window?.toolbar = nil
         contentViewController = nil
-        
+        window?.contentView = nil
+        onWindowOcclusionStateChanged = nil
         onWindowClose?(self)
         
         /// Ensures references in the closure are not retained past the lifetime of the window.
@@ -156,8 +161,6 @@ final class HostingWindow: VBRestorableWindow {
 
     weak var alternativeCloseDelegate: (any AlternativeWindowClosing)?
 
-    var enableMemoryLeakAssertion = true
-
     override func performClose(_ sender: Any?) {
         /// This addresses a weird issue introduced after #257 where for some reason `VMController`
         /// was being retained by a SwiftUI button when closing a VM window using Command+W
@@ -201,25 +204,37 @@ final class HostingWindow: VBRestorableWindow {
         isWaitingForCloseConfirmation = true
 
         Task { @MainActor in
-            defer { isWaitingForCloseConfirmation = false }
-
-            if usingAlternativeAction, let alternativeCloseDelegate {
-                guard await alternativeCloseDelegate.confirmAlternativeClose() else { return }
-            } else {
-                guard await confirmBeforeClosingCallback() else { return }
-            }
-            closeWithoutConfirmation()
+            await confirmAndClose(usingAlternativeAction: usingAlternativeAction)
         }
     }
 
-    private func closeWithoutConfirmation() {
-        super.close()
-
-        VBMemoryLeakDebugAssertions.vb_objectShouldBeReleasedSoon(self)
+    /// A caller removing the document must wait for the actual window close.
+    func closeAndWait() async {
+        guard !isWaitingForCloseConfirmation, attachedSheet == nil else { return }
+        isWaitingForCloseConfirmation = true
+        await confirmAndClose(usingAlternativeAction: false)
     }
 
-    deinit {
-        VBMemoryLeakDebugAssertions.vb_objectIsBeingReleased(self)
+    private func confirmAndClose(usingAlternativeAction: Bool) async {
+        defer { isWaitingForCloseConfirmation = false }
+        if usingAlternativeAction, let alternativeCloseDelegate {
+            guard await alternativeCloseDelegate.confirmAlternativeClose() else { return }
+        } else {
+            guard await confirmBeforeClosingCallback() else { return }
+        }
+        #if DEBUG
+        // ReplayKit can keep the last captured NSWindow alive after close.
+        // Verify that our controllers are released and the window is empty,
+        // even if another framework still owns the AppKit window.
+        if VBMemoryLeakDebugAssertions._vb_debugAssertionsEnabled {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak owner = windowController, weak content = contentViewController] in
+                assert(owner == nil, "The hosting window controller was retained after close.")
+                assert(content == nil, "The hosted view controller was retained after close.")
+                assert(self?.contentViewController == nil && self?.toolbar == nil, "A closed window still hosts its session.")
+            }
+        }
+        #endif
+        // Automation can close a window without another AppKit event.
+        autoreleasepool { super.close() }
     }
-
 }
