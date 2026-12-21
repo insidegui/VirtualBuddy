@@ -153,24 +153,67 @@ extension VBCtl {
 
     struct RecordScreen: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Write a silent MP4 recording to standard output. Requires View access.",
-            discussion: "Use --json for the movie and up to six timestamped JPEGs selected for visible changes."
+            abstract: "Record a silent MP4 to standard output or a file. Requires View access.",
+            discussion: """
+            Redirect standard output for a short clip or use --json for the movie and up to six timestamped JPEGs.
+            Recordings include the guest pointer when available. Use --hide-cursor to omit it.
+            With --output, record at the guest resolution up to 4K. The command waits for completion and --json returns only metadata.
+            Press Control-C to finish early and save the file, or run record-screen <vm> --stop from another terminal.
+            """
         )
         @OptionGroup var machine: MachineArgument
-        @Option(help: "Number of seconds to record (1–10).") var duration = ScreenCaptureRequest.recordingDefaults.duration
-        @Option(help: "Frames per second (1–10).") var fps = ScreenCaptureRequest.recordingDefaults.fps
+        @Option(name: .customLong("duration"), help: "Seconds to record (default 3, up to 10 or 1800 with --output).")
+        var requestedDuration: Int?
+        @Option(name: .customLong("fps"), help: "Frames per second (1–60, default 30 with --output, otherwise 1–10, default 10).")
+        var requestedFPS: Int?
+        @Option(name: .shortAndLong, help: "Save a new MP4 at this path (up to 1 GiB).")
+        var output: String?
+        @Flag(help: "Omit the guest mouse pointer from the recording.") var hideCursor = false
+        @Flag(help: "Ask the active file recording to finish early.") var stop = false
         @OptionGroup var options: ControlOptions
-        var request: ScreenCaptureRequest { .record(duration: duration, fps: fps) }
+        var duration: Int { requestedDuration ?? ScreenCaptureRequest.recordingDefaults.duration }
+        var fps: Int { requestedFPS ?? (output == nil ? ScreenCaptureRequest.recordingDefaults.fps : ControlRecording.defaultFPS) }
+
+        var command: ControlCommand {
+            if stop { return .finishRecording(vm: machine.reference) }
+            if output != nil { return .recordToFile(vm: machine.reference, duration: duration, fps: fps, showCursor: !hideCursor) }
+            return .capture(vm: machine.reference, request: .record(duration: duration, fps: fps), showCursor: !hideCursor)
+        }
 
         func validate() throws {
-            guard request.isValid else { throw ValidationError("Choose 1–10 seconds at 1–10 fps.") }
             if options.timeout != nil { throw ValidationError("Use --duration to set the recording length.") }
+            if stop {
+                guard output == nil, requestedDuration == nil, requestedFPS == nil, !hideCursor else {
+                    throw ValidationError("Use --stop without --output, --duration, --fps or --hide-cursor.")
+                }
+                return
+            }
+            if let output {
+                guard ControlRecording.frameRate.contains(fps) else {
+                    throw ValidationError("Choose 1–\(ControlRecording.frameRate.upperBound) fps for a file recording.")
+                }
+                guard !output.isEmpty, output != "-", !output.hasSuffix("/") else {
+                    throw ValidationError("Choose a filename for --output.")
+                }
+                guard ControlRecording.durationRange.contains(duration) else {
+                    throw ValidationError("Choose 1–\(ControlRecording.durationRange.upperBound) seconds for a file recording.")
+                }
+                return
+            }
+            guard ScreenCaptureRequest.frameRate.contains(fps) else {
+                throw ValidationError("Choose 1–10 fps or use --output for a higher frame rate.")
+            }
+            guard ScreenCaptureRequest.recordingDuration.contains(duration) else {
+                throw ValidationError("Choose 1–10 seconds or use --output for a longer recording.")
+            }
             guard options.json || isatty(STDOUT_FILENO) == 0 else {
-                throw ValidationError("Redirect the recording to an MP4 file or use --json.")
+                throw ValidationError("Redirect the recording to an MP4 file, use --output or use --json.")
             }
         }
 
-        func run() async throws { try await options.run(.capture(vm: machine.reference, request: request)) }
+        func run() async throws {
+            try await options.run(command, recordingURL: output.map { URL(fileURLWithPath: $0) })
+        }
     }
 }
 

@@ -102,13 +102,18 @@ final class LocalControlListener {
     }
 
     /// Cancel ongoing work when the client goes away, including while the reply is being written.
-    static func whileConnected(to socket: DebugSocket, perform: @escaping @MainActor () async -> Void) async {
+    static func whileConnected(to socket: DebugSocket, onInput: (@MainActor (UInt8) -> Bool)? = nil,
+                               perform: @escaping @MainActor () async -> Void) async {
         let work = Task { @MainActor in
             guard !Task.isCancelled else { return }
             await perform()
         }
         let watcher = Task {
-            _ = try? await socket.read(upTo: 1)
+            if let byte = try? await socket.read(upTo: 1).first, onInput?(byte) == true {
+                // One accepted control byte leaves the connection open for the
+                // reply. A disconnect or any more input still cancels the work.
+                _ = try? await socket.read(upTo: 1)
+            }
             work.cancel()
         }
         defer { watcher.cancel() }

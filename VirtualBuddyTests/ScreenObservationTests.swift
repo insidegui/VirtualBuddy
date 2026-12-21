@@ -184,6 +184,91 @@ struct ScreenObservationTests {
         #expect(audio.isEmpty)
     }
 
+    @Test func fileResolutionPreservesAspectAndFitsEitherOrientation() {
+        func size(_ w: Int, _ h: Int) -> CGSize { CGSize(width: w, height: h) }
+        #expect(ScreenRecording.outputSize(for: size(1920, 1080), toFile: true) == size(1920, 1080))
+        #expect(ScreenRecording.outputSize(for: size(800, 905), toFile: true) == size(800, 904))
+        #expect(ScreenRecording.outputSize(for: size(5120, 2880), toFile: true) == size(3840, 2160))
+        #expect(ScreenRecording.outputSize(for: size(2880, 5120), toFile: true) == size(2160, 3840))
+        #expect(ScreenRecording.outputSize(for: size(3000, 3000), toFile: true) == size(2160, 2160))
+        #expect(ScreenRecording.outputSize(for: size(5120, 1440), toFile: true) == size(3840, 1080))
+        #expect(ScreenRecording.outputSize(for: size(3840, 2160), toFile: false) == size(1280, 720))
+    }
+
+    @MainActor @Test func minimizedRecordingOrdersSnapshotsAndRepeatsMissedSlots() async throws {
+        let queue = ScreenRecording.SnapshotQueue()
+        defer { queue.cancel() }
+        var requested = [Int]()
+        var widths = [Int]()
+        for index in 0..<5 {
+            let frame = try await queue.next(index: index, count: 5) { slot in
+                requested.append(slot)
+                if slot == 0 { try await Task.sleep(for: .milliseconds(20)) }
+                if slot == 2 { return nil }
+                return CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: slot + 1, height: 1))
+            }
+            #expect(requested.count <= index + 3)
+            widths.append(Int(frame.extent.width))
+        }
+        #expect(requested.sorted() == Array(0..<5))
+        #expect(widths == [1, 2, 2, 4, 5])
+    }
+
+    @MainActor @Test func snapshotFailureIsNeverTreatedAsAnIdleFrame() async throws {
+        let queue = ScreenRecording.SnapshotQueue()
+        defer { queue.cancel() }
+        let capture: @MainActor (Int) async throws -> CIImage? = { slot in
+            if slot > 0 { throw ControlError(.accessDisabled, "Revoked") }
+            return CIImage(color: .blue)
+        }
+        _ = try await queue.next(index: 0, count: 2, capture: capture)
+        await #expect(throws: ControlError.self) {
+            _ = try await queue.next(index: 1, count: 2, capture: capture)
+        }
+    }
+
+    @Test func recordingBitRateScalesWithPixelsAndFrameRateWithinFileBudget() {
+        let hd = CGSize(width: 1920, height: 1080)
+        let uhd = CGSize(width: 3840, height: 2160)
+        let normal = ScreenRecording.fileBitRate(size: hd, fps: 30, duration: 120)
+        #expect(ScreenRecording.fileBitRate(size: hd, fps: 60, duration: 120) > normal)
+        #expect(ScreenRecording.fileBitRate(size: hd, fps: 10, duration: 120) < normal)
+        #expect(ScreenRecording.fileBitRate(size: uhd, fps: 30, duration: 120) > normal)
+        let long = ScreenRecording.fileBitRate(size: uhd, fps: 60, duration: 1800)
+        #expect(long > 0 && long * 1800 / 8 < ControlRecording.byteLimit)
+    }
+
+    @Test(arguments: [2, 30, 60])
+    func fileRecordingEndsOnTheLastSuppliedFrameAndOmitsMovieBytesFromJSON(fps: Int) async throws {
+        let size = CGSize(width: 320, height: 192)
+        var buffer: CVPixelBuffer?
+        let attributes = [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary
+        let status = CVPixelBufferCreate(nil, Int(size.width), Int(size.height), kCVPixelFormatType_32BGRA, attributes, &buffer)
+        let pixels = try #require(buffer)
+        #expect(status == kCVReturnSuccess)
+        CIContext().render(CIImage(color: .blue).cropped(to: CGRect(origin: .zero, size: size)), to: pixels)
+        let frame = CIImage(cvPixelBuffer: pixels)
+        let count = fps == 2 ? 25 : fps + 1
+        let movie = try await ScreenRecording.write(size: size, fps: fps, fileDuration: 60) { index in
+            index < count ? frame : nil
+        }
+        let json = try ControlOutput.json(.recording(movie))
+        #expect(!json.contains("contents") && json.utf8.count < 512)
+        let data = try #require(try movie.contents?.readToEnd())
+        #expect(data.count == movie.byteCount)
+        #expect(movie.duration == Double(count) / Double(fps))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try data.write(to: url)
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration)
+        #expect(abs(duration.seconds - movie.duration) < 0.001)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try #require(tracks.first)
+        let rate = try await track.load(.nominalFrameRate)
+        #expect(abs(rate - Float(fps)) < 0.01)
+    }
+
     @Test func timelineSamplesAtTheRequestedRateAndRepeatsIdleFrames() throws {
         let start = ContinuousClock.now
         var timeline = ScreenTimeline(size: CGSize(width: 640, height: 480))

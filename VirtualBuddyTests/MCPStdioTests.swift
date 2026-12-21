@@ -96,6 +96,11 @@ struct MCPStdioTests {
                 #expect(properties["fps"]?["default"] as? Int == (name == "record_screen" ? 10 : 3))
                 #expect((properties["recent"] != nil) == (name == "observe_screen"))
             }
+            if name == "start_vm" {
+                #expect(properties["minimized"]?["type"] as? String == "boolean")
+                #expect(properties["minimized"]?["default"] as? Bool == false)
+                #expect(!required.contains("minimized"))
+            }
             if name == "wait_for_screen" || name == "start_vm" {
                 #expect(properties["timeout"]?["default"] as? Int == 60)
                 #expect(properties[name == "wait_for_screen" ? "condition" : "wait_for"]?["default"] as? String == "interactive")
@@ -149,6 +154,7 @@ struct MCPStdioTests {
             ("key", #""chord":"return","observe":{"until":"changed","timeout":0}"#),
             ("start_vm", #""wait_for":"invalid""#),
             ("start_vm", #""timeout":0"#),
+            ("start_vm", #""minimized":"yes""#),
             ("wait_for_screen", #""condition":"changed""#),
             ("wait_for_screen", #""timeout":91"#),
             ("wait_for_screen", #""condition":"stable","since":"\#(UUID().uuidString)""#)

@@ -92,11 +92,14 @@ public struct OpenCocoaWindowAction {
     /// structure that you get from the Environment.
     @MainActor
     @discardableResult
-    public func callAsFunction<Content>(id: String? = nil, animationBehavior: NSWindow.AnimationBehavior? = nil, @ViewBuilder _ content: @escaping () -> Content, onClose: (() -> Void)? = nil) -> Token where Content: View {
+    public func callAsFunction<Content>(id: String? = nil, animationBehavior: NSWindow.AnimationBehavior? = nil,
+                                        initiallyMinimized: Bool = false, @ViewBuilder _ content: @escaping () -> Content,
+                                        onClose: (() -> Void)? = nil) -> Token where Content: View {
         let token = Token(id: id ?? UUID().uuidString)
 
         if let existingController = manager[token] {
-            existingController.showWindow(nil)
+            if initiallyMinimized { existingController.window?.miniaturize(nil) }
+            else { existingController.showWindow(nil) }
         } else {
             let controller = HostingWindowController(id: id, rootView: content(), onWindowClose: { _ in onClose?() })
 
@@ -104,7 +107,7 @@ public struct OpenCocoaWindowAction {
                 controller.window?.animationBehavior = animationBehavior
             }
 
-            manager[token] = controller
+            manager.openWindow(for: controller, token: token, minimized: initiallyMinimized)
         }
         
         return token
@@ -141,19 +144,19 @@ private final class OpenCocoaWindowManager {
     private lazy var windowControllers = [OpenCocoaWindowAction.Token: NSWindowController]()
     
     subscript(_ token: OpenCocoaWindowAction.Token) -> NSWindowController? {
-        get { windowControllers[token] }
-        set {
-            windowControllers[token] = newValue
-            
-            if let newValue = newValue {
-                openWindow(for: newValue, token: token)
-            }
-        }
+        windowControllers[token]
     }
     
-    private func openWindow(for controller: NSWindowController, token: OpenCocoaWindowAction.Token) {
-        controller.showWindow(nil)
-        
+    func openWindow(for controller: NSWindowController, token: OpenCocoaWindowAction.Token, minimized: Bool) {
+        windowControllers[token] = controller
+        if minimized, let window = controller.window {
+            // Attach the view hierarchy without making this window key.
+            window.center()
+            window.orderBack(nil)
+            window.miniaturize(nil)
+        } else {
+            controller.showWindow(nil)
+        }
         setupObservations(for: controller, token: token)
     }
     

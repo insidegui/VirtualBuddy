@@ -21,11 +21,11 @@ extension VMAutomationService {
     }
 
     fileprivate func start(_ vm: VBVirtualMachine, options sessionOptions: VMSessionOptions, discardSavedState: Bool,
-                           isolateClipboard: Bool) async throws -> VMController {
+                           isolateClipboard: Bool, minimized: Bool) async throws -> VMController {
         guard !isolateClipboard || vm.configuration.systemType == .mac else {
             throw ControlError(.unsupported, "--no-clipboard requires a macOS guest. For Linux, turn off Share Clipboard in Sharing settings.")
         }
-        let controller = try session(for: vm).controller
+        let controller = try session(for: vm, initiallyMinimized: minimized).controller
 
         if controller.state.isRunning || controller.state.isPaused {
             // A guest may already have received the host's clipboard. Don't
@@ -148,15 +148,26 @@ extension VMInteractionService {
     }
 
     func start(_ context: VMOperationContext, options: VMSessionOptions = .default, discardSavedState: Bool = false,
-               isolateClipboard: Bool = false,
+               isolateClipboard: Bool = false, minimized: Bool = false,
                waitFor: AutomationRequest.StartupWait, timeout: Double?, includePNG: Bool) async throws -> StartupResult {
         let vm = context.vm
         let seconds = try waitFor == .running ? nil : ScreenWaitTimeout.validate(timeout)
+        if minimized, seconds != nil, !DisplayGeometry.supportsMinimizedCapture {
+            throw ControlError(.unsupported, "Waiting for a minimized display requires macOS 27 or later.")
+        }
         let controller = try await lifecycle(.start, in: context) {
             try automation.requireInstalled(vm)
             if seconds != nil { try requireScreenAccess(vm) }
-            return try await automation.start(vm, options: options, discardSavedState: discardSavedState,
-                                              isolateClipboard: isolateClipboard)
+            if minimized, automation.sessionManager.session(for: vm) != nil {
+                _ = try await setWindowMinimized(true, in: context)
+                try context.checkAuthorization()
+            }
+            let controller = try await automation.start(vm, options: options, discardSavedState: discardSavedState,
+                                                        isolateClipboard: isolateClipboard, minimized: minimized)
+            if minimized, automation.sessionManager.session(for: vm)?.windowDimensions(resizingTo: nil)?.minimized != true {
+                throw ControlError(.invalidState, "The virtual machine is running, but its window isn’t minimized.")
+            }
+            return controller
         }
         guard let seconds else { return .running(controller) }
         try context.checkAuthorization()

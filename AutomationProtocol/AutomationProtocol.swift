@@ -10,7 +10,7 @@ struct AutomationRequest: Codable, Sendable {
         case waitForDebugRun(binding: UUID, run: UUID, timeout: Int)
         case list
         case status
-        case start(waitFor: StartupWait, timeout: Int)
+        case start(waitFor: StartupWait, timeout: Int, minimized: Bool = false)
         case waitForScreen(ScreenCondition, timeout: Int)
         case shutdown, pause, resume
         case getDisplay
@@ -30,7 +30,7 @@ struct AutomationRequest: Codable, Sendable {
         case interactive, stable, changed(since: UUID?)
     }
 
-    static let version = 7
+    static let version = 8
     static let defaultTimeout = 60
     static let timeoutRange = 1...90
 
@@ -92,6 +92,7 @@ struct WindowDimensions: Codable, Equatable, Sendable {
     let width: Double
     let height: Double
     let backingScaleFactor: Double
+    var minimized = false
 }
 
 struct DebugProject: Codable, Sendable {

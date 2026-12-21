@@ -68,7 +68,7 @@ public final class VirtualMachineSessionUIManager: ObservableObject {
 
     func sessionIfAvailable(withID id: VBVirtualMachine.ID) -> VirtualMachineSessionUI? { sessions[id] }
 
-    public func launch(_ vm: VBVirtualMachine, library: VMLibraryController, options: VMSessionOptions?) {
+    public func launch(_ vm: VBVirtualMachine, library: VMLibraryController, options: VMSessionOptions?, initiallyMinimized: Bool = false) {
         guard (try? library.reservations.requireAccess(to: vm)) != nil else { return }
         guard !vm.needsInstall else {
             recoverInstallation(for: vm, library: library)
@@ -77,9 +77,9 @@ public final class VirtualMachineSessionUIManager: ObservableObject {
 
         if let existingSession = session(for: vm) {
             existingSession.update(with: options)
-            existingSession.bringToFront()
+            if !initiallyMinimized { existingSession.bringToFront() }
         } else {
-            launchNewSession(for: vm, library: library, options: options)
+            launchNewSession(for: vm, library: library, options: options, initiallyMinimized: initiallyMinimized)
         }
     }
 
@@ -109,7 +109,7 @@ public final class VirtualMachineSessionUIManager: ObservableObject {
         }
     }
 
-    private func launchNewSession(for vm: VBVirtualMachine, library: VMLibraryController, options: VMSessionOptions?) {
+    private func launchNewSession(for vm: VBVirtualMachine, library: VMLibraryController, options: VMSessionOptions?, initiallyMinimized: Bool) {
         let vmID = vm.id
 
         let session = createSession(for: vm, library: library, options: options)
@@ -119,7 +119,7 @@ public final class VirtualMachineSessionUIManager: ObservableObject {
             return await self.presentMACAddressConflictAlert(conflicts: conflicts)
         }
 
-        openWindow(id: vmID) {
+        openWindow(id: vmID, initiallyMinimized: initiallyMinimized) {
             VirtualMachineSessionView()
                 .environmentObject(session)
                 .environmentObject(session.controller)

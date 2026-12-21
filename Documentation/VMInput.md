@@ -131,7 +131,7 @@ The tool returns the actual `width`, `height` and `backingScaleFactor` after win
 
 ### Wait for the screen
 
-By default, `start_vm` waits for an interactive screen and returns the screenshot with the virtual machine’s status. Inspect the image before sending input. You may see a login screen, Setup Assistant, or a locked desktop.
+Pass `"minimized":true` to `start_vm` to keep the window in the Dock. On hosts before macOS 27, combine this with `"wait_for":"running"` and restore the window before capturing. By default, `start_vm` waits for an interactive screen and returns the screenshot with the virtual machine’s status. Inspect the image before sending input. You may see a login screen, Setup Assistant, or a locked desktop.
 
 | `start_vm` option | When the call returns |
 | --- | --- |
@@ -151,7 +151,7 @@ Use `wait_for_screen` with one of these conditions. The examples omit the `vm` a
 
 For example, save the `fingerprint` returned by `start_vm`, send Command-Space with `key`, then call `wait_for_screen` with `changed` and that fingerprint. If an animation is still in progress, use `stable` before clicking. Small changes such as a blinking caret may be ignored. Fingerprints reference the last eight screenshots of the same live display for up to five minutes. If a fingerprint expires or the display changes size, take a new screenshot.
 
-Both tools accept a `timeout` of 1–90 seconds (default 60) for the screen wait. A timeout returns `timedOut: true`, status, and a screenshot if available. The virtual machine keeps running. Check for prompts or call `wait_for_screen` again. Keep the window open and unminimized. Only one wait can run at a time per virtual machine.
+Both tools accept a `timeout` of 1–90 seconds (default 60) for the screen wait. A timeout returns `timedOut: true`, status, and a screenshot if available. The virtual machine keeps running. Check for prompts or call `wait_for_screen` again. Keep the window open. Minimized capture requires a Mac running macOS 27 or later. Only one wait can run at a time per virtual machine.
 
 Screen waits require View access. Starting a virtual machine requires Control. VirtualBuddy samples frames locally and sends only the final screenshot. Pausing automation or revoking access cancels the wait.
 
@@ -175,9 +175,9 @@ MCP returns a current PNG with a fingerprint and geometry. Optionally request up
 
 The examples show the default duration and frame rate for new captures. VirtualBuddy selects images from the full recording, favoring distinct views that stay visible. It returns them in order and always includes the final frame. If the screen stays still, you get just that frame. This lets clients inspect changes even if they can’t play the embedded video. Use `observe_screen` for evenly spaced samples.
 
-Frame sequences and recordings fit within 1280 × 1280 pixels. Each `media.frames` entry includes a timestamp in seconds. After the first frame, `changed` indicates a visible difference from the preceding sample. A static screen can produce repeated frames.
+Frame sequences and inline recordings fit within 1280 × 1280 pixels. Each `media.frames` entry includes a timestamp in seconds. After the first frame, `changed` indicates a visible difference from the preceding sample. A static screen can produce repeated frames.
 
-VirtualBuddy captures the guest area of its window on demand, without audio. Keep the window open and unminimized. Only one continuous capture or screen wait can run per virtual machine. Resizing the display can interrupt capture. Each interface keeps up to five seconds of frames in memory for five seconds after capture ends. Authorized clients using that interface can review them. A shorter capture may return fewer frames. VirtualBuddy removes its private temporary MP4 after encoding. Clients can keep copies of anything they receive.
+VirtualBuddy captures the guest area of its window on demand, without audio. Keep the window open. Minimized capture requires a Mac running macOS 27 or later. Only one continuous capture or screen wait can run per virtual machine. Resizing the display can interrupt capture. Each interface keeps up to five seconds of frames in memory for five seconds after capture ends. Authorized clients using that interface can review them. A shorter capture may return fewer frames. VirtualBuddy removes its private temporary MP4 after encoding. Clients can keep copies of anything they receive.
 
 ### Send input
 
@@ -235,9 +235,11 @@ vbctl observe-screen "$vm" --duration 2 --fps 3 > frames.json
 vbctl record-screen "$vm" --duration 3 --fps 10 > guest.mp4
 ```
 
+`vbctl record-screen` shows the guest pointer when available. Pass `--hide-cursor` to omit it from the movie and any preview frames.
+
 Every input command accepts `--observe changed`, `--observe stable`, or `--observe stable_after_change`. These use the [same conditions as MCP](#observe-and-record-the-screen) and print a fingerprint by default. Use `--timeout` to change the 5-second wait, `--quiet` for the exit status, or `--screenshot` for a PNG. A timeout exits with code 7. With `--json`, add `--frames 4` to include intermediate images.
 
-`observe-screen` returns JSON with base64 JPEGs in `media.frames[].jpeg`. `record-screen --json` includes the selected images in the same format and a base64 movie in `media.mp4`. Without `--json`, it writes only the MP4. Use screenshots for input coordinates.
+`observe-screen` returns JSON with base64 JPEGs in `media.frames[].jpeg`. For clips of up to 10 seconds, `record-screen --json` includes the selected images in the same format and a base64 movie in `media.mp4`. Redirect standard output for just the MP4. Use [`--output`](CommandLine.md#record-a-longer-video) to save up to 30 minutes to a file at up to 4K and 60 fps. File mode defaults to 30 fps, returns only metadata with `--json` and keeps no frames for `--recent`. Use screenshots for input coordinates.
 
 ### Work in screenshot coordinates
 
@@ -252,7 +254,7 @@ Every input command accepts `--observe changed`, `--observe stable`, or `--obser
 "$ctl" input scroll "$vm" --dy -120
 ```
 
-For CLI input, use pixels in the original PNG, starting at `(0, 0)` in the upper left. The PNG dimensions follow the live guest display. Host toolbar and letterbox areas are excluded. Take another screenshot after resizing. Keep the window open and unminimized. Screenshots are captured from the rendered window, so the image may be resampled or show an overlay. The host pointer is hidden. With `--json`, the `png` field contains base64 data.
+For CLI input, use pixels in the original PNG, starting at `(0, 0)` in the upper left. The PNG dimensions follow the live guest display. Host toolbar and letterbox areas are excluded. Take another screenshot after resizing. Keep the window open. Minimized capture requires a Mac running macOS 27 or later. Screenshots are captured from the rendered window, so the image may be resampled or show an overlay. The host pointer is hidden. With `--json`, the `png` field contains base64 data.
 
 Clicks accept `left`, `right` or `middle` and a count from 1 to 3. Repeat `--modifier` to combine keys. A drag holds the left button. Scroll sends wheel deltas in pixels at the current pointer position, up to 4096 per axis. Use `--dx` for horizontal scrolling. The guest's natural scrolling setting affects direction.
 
@@ -274,7 +276,7 @@ printf '%s' '/Applications/Utilities/' | "$ctl" input type "$vm"
 
 ## Limitations and troubleshooting
 
-VirtualBuddy sends events directly to the virtual machine’s display and respects its keyboard and pointer settings. ScreenCaptureKit captures the rendered guest area of the app's window. Keep the window open and unminimized. A screenshot taken early in boot may be black. Restore the window, wait for the guest and try again if necessary.
+VirtualBuddy sends events directly to the virtual machine’s display and respects its keyboard and pointer settings. ScreenCaptureKit captures the rendered guest area of the app's window. Keep the window open. Minimized capture requires a Mac running macOS 27 or later. A screenshot taken early in boot may be black. Restore the window, wait for the guest and try again if necessary.
 
 The pointer supports screen coordinates and wheel scrolling, including with a virtual trackpad. Multi-finger gestures, keys held between requests, arbitrary Unicode typing, headless operation and accessibility tree inspection are unsupported.
 

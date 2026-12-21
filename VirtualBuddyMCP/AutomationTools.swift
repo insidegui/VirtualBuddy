@@ -103,6 +103,8 @@ enum AutomationTools: String, CaseIterable, Sendable {
                                             description: "Maximum seconds to wait.")
         }
         if self == .start {
+            properties["minimized"] = ["type": "boolean", "default": false,
+                                       "description": "Start with the VM window in the Dock. Minimized capture and screen waits require a macOS 27 or later host."]
             properties["wait_for"] = ["type": "string", "enum": ["running", "display", "interactive"], "default": "interactive"]
         } else if self == .wait {
             properties["condition"] = ["type": "string", "enum": ["interactive", "changed", "stable"], "default": "interactive"]
@@ -198,8 +200,9 @@ enum AutomationTools: String, CaseIterable, Sendable {
         case .status: action = .status
         case .start:
             let value = try args["wait_for"] == nil ? "interactive" : string("wait_for")
-            guard let mode = AutomationRequest.StartupWait(rawValue: value) else { throw invalid }
-            action = try .start(waitFor: mode, timeout: timeout())
+            guard let mode = AutomationRequest.StartupWait(rawValue: value),
+                  case .bool(let minimized) = args["minimized"] ?? .bool(false) else { throw invalid }
+            action = try .start(waitFor: mode, timeout: timeout(), minimized: minimized)
         case .wait:
             let condition: AutomationRequest.ScreenCondition
             switch try args["condition"] == nil ? "interactive" : string("condition") {

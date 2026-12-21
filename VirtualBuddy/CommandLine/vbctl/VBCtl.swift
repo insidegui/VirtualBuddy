@@ -62,11 +62,15 @@ struct ControlOptions: ParsableArguments {
 
     /// Sends the command to the app and prints what it answers. Failures end the tool with the exit code that stands for them.
     @MainActor
-    func run(_ command: ControlCommand) async throws {
+    func run(_ command: ControlCommand, recordingURL: URL? = nil) async throws {
         do {
+            if let recordingURL, FileManager.default.fileExists(atPath: recordingURL.path) {
+                throw ControlError(.failure, "A file already exists at “\(recordingURL.path)”. Choose a new filename.")
+            }
             let payload = try await ControlClient.perform(
                 ControlRequest(command: command, reservationID: try reservationID(), timeout: timeout),
                 launchingApp: !noLaunch,
+                recordingURL: recordingURL,
                 onEvent: { if !quiet && !json { Self.printError($0) } }
             )
 
@@ -219,6 +223,9 @@ extension VBCtl {
         @Flag(name: .long, help: "Keep the macOS guest’s clipboard separate for this run, including restores. Requires a new start if the VM is already sharing.")
         var noClipboard = false
 
+        @Flag(help: "Start with the VM window in the Dock. Minimized screen capture requires macOS 27 or later.")
+        var minimized = false
+
         @Flag(name: .long, help: "Wait until the VirtualBuddyGuest app in the virtual machine has connected.")
         var waitForGuest = false
 
@@ -245,6 +252,7 @@ extension VBCtl {
                 installDevice: installDevice,
                 discardSavedState: discardSavedState,
                 noClipboard: noClipboard,
+                minimized: minimized,
                 waitForGuest: waitForGuest,
                 waitFor: waitFor,
                 screenshot: screen.screenshot
@@ -532,11 +540,13 @@ extension VBCtl {
         var size: DisplaySize?
 
         @Flag var preset: WindowResize.Preset?
+        @Flag(help: "Minimize the VM window to the Dock.") var minimize = false
+        @Flag(help: "Restore the VM window from the Dock.") var restore = false
         @OptionGroup var options: ControlOptions
 
         func validate() throws {
-            if size != nil && preset != nil {
-                throw ValidationError("Choose either --size or a window sizing preset.")
+            if [size != nil, preset != nil, minimize, restore].filter({ $0 }).count > 1 {
+                throw ValidationError("Choose one window size, sizing preset, --minimize or --restore.")
             }
         }
 
@@ -546,7 +556,11 @@ extension VBCtl {
         }
 
         func run() async throws {
-            try await options.run(.window(vm: machine.reference, resize: resize))
+            if minimize || restore {
+                try await options.run(.setWindowMinimized(vm: machine.reference, minimized: minimize))
+            } else {
+                try await options.run(.window(vm: machine.reference, resize: resize))
+            }
         }
     }
 

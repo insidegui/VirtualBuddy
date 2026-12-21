@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import OSLog
 import VirtualCore
 import VirtualUI
@@ -27,11 +28,16 @@ final class DisplayGeometry {
     private weak var display: VZGraphicsDisplay?
     private weak var window: NSWindow?
     private let frame: CGRect
-    private let minimized: Bool
+    let minimized: Bool
 
-    init?(_ session: VirtualMachineSessionUI, allowMinimized: Bool = false) {
+    static var supportsMinimizedCapture: Bool {
+        if #available(macOS 27, *) { return true }
+        return false
+    }
+
+    init?(_ session: VirtualMachineSessionUI) {
         guard let view = session.displayView(), let window = view.window,
-              window.isMiniaturized ? allowMinimized : window.isVisible,
+              window.isMiniaturized ? Self.supportsMinimizedCapture : window.isVisible,
               !view.bounds.isEmpty, let display = view.virtualMachine?.graphicsDevices.first?.displays.first,
               display.sizeInPixels.width > 0, display.sizeInPixels.height > 0 else { return nil }
         self.view = view
@@ -105,6 +111,7 @@ final class VMInteractionService {
     private var activeInput = Set<UUID>()
     private var capturingDisplay = Set<UUID>()
     private var waiting = Set<UUID>()
+    private var fileRecordings = [UUID: FileRecording]()
 
     // vbctl uses native pixels, MCP uses scaled pixels. Never compare across
     // rasterizations or let one interface evict the other’s fingerprints.
@@ -191,6 +198,30 @@ final class VMInteractionService {
         return controller.liveConfiguration.hardware.displayDevices.first.map(ControlDisplay.init) ?? ControlDisplay(device)
     }
 
+    func setWindowMinimized(_ minimized: Bool, in context: VMOperationContext) async throws -> WindowDimensions {
+        try context.checkAuthorization()
+        let vm = context.vm
+        guard let session = automation.sessionManager.session(for: vm) else {
+            throw ControlError(.invalidState, "Open the virtual machine window first.")
+        }
+        try requireIdleDisplay(vm.uuid)
+        // Keep input and capture out of the animation, including single screenshots.
+        activeInput.insert(vm.uuid)
+        capturingDisplay.insert(vm.uuid)
+        waiting.insert(vm.uuid)
+        defer {
+            activeInput.remove(vm.uuid)
+            capturingDisplay.remove(vm.uuid)
+            waiting.remove(vm.uuid)
+            clearScreenHistory(for: vm.uuid)
+        }
+        guard try await session.setWindowMinimized(minimized),
+              automation.sessionManager.session(for: vm) === session else {
+            throw ControlError(.invalidState, "Wait for the window to open, exit full screen, and dismiss any sheets.")
+        }
+        return try window(resizingTo: nil, in: context)
+    }
+
     func window(resizingTo resize: WindowResize?, in context: VMOperationContext) throws -> WindowDimensions {
         try context.checkAuthorization()
         let vm = context.vm
@@ -206,17 +237,17 @@ final class VMInteractionService {
         }
 
         // Like display settings, window sizing is a management command for vbctl.
-        if context.interface == .mcp { record(.resizeWindow, from: context.source, for: vm) }
-        if size != nil { try requireIdleDisplay(vm.uuid) }
+        if size != nil, context.interface == .mcp { record(.resizeWindow, from: context.source, for: vm) }
         guard let session = automation.sessionManager.session(for: vm) else {
             throw ControlError(.invalidState, "Open the virtual machine window first.")
         }
+        if size != nil { try requireIdleDisplay(vm.uuid) }
         guard let dimensions = session.windowDimensions(resizingTo: size) else {
             throw ControlError(.invalidState, "Wait for the window to open, restore it from the Dock, exit full screen, and dismiss any sheets.")
         }
         if size != nil { clearScreenHistory(for: vm.uuid) }
         return WindowDimensions(width: dimensions.size.width, height: dimensions.size.height,
-                                backingScaleFactor: dimensions.backingScaleFactor)
+                                backingScaleFactor: dimensions.backingScaleFactor, minimized: dimensions.minimized)
     }
 
     private func session(_ context: VMOperationContext, requiring required: VMAccess,
@@ -318,6 +349,10 @@ final class VMInteractionService {
         guard #available(macOS 14.4, *) else {
             throw ControlError(.unsupported, "Window capture requires macOS 14.4 or later.")
         }
+        if !DisplayGeometry.supportsMinimizedCapture,
+           automation.sessionManager.session(for: vm)?.displayView()?.window?.isMiniaturized == true {
+            throw ControlError(.unsupported, "Restore the VM window from the Dock. Minimized capture requires macOS 27 or later.")
+        }
     }
 
     func screen(_ context: VMOperationContext, condition: AutomationRequest.ScreenCondition?, timeout: Double,
@@ -353,7 +388,7 @@ final class VMInteractionService {
     @available(macOS 14.4, *)
     func withDialogSession<T>(in context: VMOperationContext, languages: [String], control: Bool = false,
                               regions: (CGSize) -> [CGRect] = { [CGRect(origin: .zero, size: $0)] },
-                              allowMinimized: Bool = false, prepare: () async throws -> Void = {},
+                              prepare: () async throws -> Void = {},
                               perform: (DialogSession) async throws -> T) async throws -> T {
         let vm = context.vm
         try context.checkAuthorization()
@@ -379,7 +414,7 @@ final class VMInteractionService {
 
         try Task.checkCancellation()
         try await prepare()
-        guard let geometry = DisplayGeometry(session, allowMinimized: allowMinimized),
+        guard let geometry = DisplayGeometry(session),
               let window = session.displayView()?.window else {
             throw ControlError(.invalidState, "Open the virtual machine window and wait for the display to appear.")
         }
@@ -423,7 +458,7 @@ final class VMInteractionService {
         func read() async throws -> [ScreenText] {
             // Without upscaling, a small window can occupy only the top-left
             // corner of the image. A match there would point to the wrong pixel.
-            let image = try await VMDisplayCapture.frame(of: session, geometry: geometry, output: output, scalesToFit: true)
+            let image = try await VMDisplayCapture.frame(of: session, geometry: geometry, output: output)
             try validate()
             return try await ScreenTextRecognition.recognize(image, languages: languages, regions: crops)
         }
@@ -552,7 +587,81 @@ final class VMInteractionService {
 }
 
 extension VMInteractionService {
-    func capture(_ request: ScreenCaptureRequest, in context: VMOperationContext) async throws -> ScreenResult {
+    /// The original connection owns capture, encoding and delivery. A second command
+    /// can ask it to finish early without acquiring the display or receiving any video.
+    @MainActor
+    final class FileRecording {
+        var finishRequested = false
+        private lazy var start = ContinuousClock.now
+        let snapshots = ScreenRecording.SnapshotQueue()
+
+        @available(macOS 14.4, *)
+        func sample(_ index: Int, stream: ScreenStream, duration: Int, fps: Int) async throws -> CIImage? {
+            let target = start + .seconds(Double(index) / Double(fps))
+            if index == duration * fps {
+                try await stream.wait(until: target)
+                return nil
+            }
+            guard !finishRequested || index == 0 else { return nil }
+            guard ContinuousClock.now - target < .seconds(2) else {
+                throw ControlError(.invalidState, "Recording fell behind the display. Try a lower frame rate.")
+            }
+            guard stream.usesSnapshots else {
+                try await stream.wait(until: target)
+                guard !finishRequested || index == 0 else { return nil }
+                return try await stream.videoImage()
+            }
+
+            let image = try await snapshots.next(index: index, count: duration * fps) { [weak self, start] slot in
+                let deadline = start + .seconds(Double(slot) / Double(fps))
+                try await Task.sleep(until: deadline, clock: .continuous)
+                guard slot == 0 || (self?.finishRequested == false && .now - deadline < .seconds(1) / fps) else {
+                    return nil
+                }
+                return try await stream.videoImage()
+            }
+            try stream.check()
+            return image
+        }
+    }
+
+    func recordToFile(_ recording: FileRecording, duration: Int, fps: Int, showCursor: Bool, in context: VMOperationContext,
+                      started: () async -> Void) async throws -> ControlRecording {
+        guard ControlRecording.durationRange.contains(duration), ControlRecording.frameRate.contains(fps) else {
+            throw ControlError(.failure, "Invalid recording duration or frame rate.")
+        }
+        let vm = context.vm
+        try requireScreenAccess(vm)
+        guard #available(macOS 14.4, *) else { throw ControlError(.unsupported, "Screen capture requires macOS 14.4 or later.") }
+        let session = try session(context, requiring: .view, operation: .recordScreen)
+        return try await withStream(context, session: session, activity: .recording, access: .view,
+                                    fileFPS: fps, showCursor: showCursor) { stream in
+            fileRecordings[vm.uuid] = recording
+            defer {
+                recording.snapshots.cancel()
+                fileRecordings[vm.uuid] = nil
+            }
+            await started()
+            return try await ScreenRecording.write(size: stream.timeline.size, fps: fps, fileDuration: duration) { index in
+                try await recording.sample(index, stream: stream, duration: duration, fps: fps)
+            }
+        }
+    }
+
+    func isRecordingToFile(_ vm: VBVirtualMachine) -> Bool {
+        fileRecordings[vm.uuid]?.finishRequested == false
+    }
+
+    func finishRecording(in context: VMOperationContext) throws {
+        try context.checkAuthorization()
+        try requireScreenAccess(context.vm)
+        guard let recording = fileRecordings[context.vm.uuid] else {
+            throw ControlError(.invalidState, "There’s no file recording in progress for this virtual machine.")
+        }
+        recording.finishRequested = true
+    }
+
+    func capture(_ request: ScreenCaptureRequest, showCursor: Bool? = nil, in context: VMOperationContext) async throws -> ScreenResult {
         let vm = context.vm
         guard request.isValid else { throw ControlError(.failure, "Invalid duration or frame rate.") }
         try requireScreenAccess(vm)
@@ -583,7 +692,8 @@ extension VMInteractionService {
                 return samples
             }
         case .record(let duration, let fps):
-            let (frames, size) = try await withStream(context, session: session, activity: .recording, access: .view) { stream in
+            let (frames, size) = try await withStream(context, session: session, activity: .recording, access: .view,
+                                                      showCursor: showCursor) { stream in
                 let start = ContinuousClock.now
                 var frames = [StreamFrame]()
                 var byteCount = 0
@@ -608,6 +718,7 @@ extension VMInteractionService {
     @available(macOS 14.4, *)
     private func withStream<T>(_ context: VMOperationContext, session: VirtualMachineSessionUI,
                                activity: SecuritySettingsSession.ScreenCapture, access required: VMAccess,
+                               fileFPS: Int? = nil, showCursor: Bool? = nil,
                                perform: (ScreenStream) async throws -> T) async throws -> T {
         let vm = context.vm
         guard case .running(let machine) = session.controller.state, let display = DisplayGeometry(session),
@@ -619,7 +730,8 @@ extension VMInteractionService {
             security.setActiveCapture(nil, for: identity)
             waiting.remove(vm.uuid)
         }
-        let stream = try await ScreenStream(session: session, display: display) { [self] in
+        let stream = try await ScreenStream(session: session, display: display, fileFPS: fileFPS) { [self] in
+            try context.checkAuthorization()
             guard access(vm).allows(required) else { throw ControlError(.accessDisabled, "Access was revoked.") }
             guard case .running(let live) = session.controller.state, live === machine,
                   automation.sessionManager.session(for: vm) === session, display.matches(session) else {
@@ -627,13 +739,22 @@ extension VMInteractionService {
             }
         }
         security.setActiveCapture(activity, for: identity)
-        defer { stream.stop() }
+        let cursor = showCursor.flatMap { RecordingCursor.install(in: session.displayView(), visible: $0) }
+        defer {
+            stream.stop()
+            cursor?.restore()
+        }
         try await stream.start()
         try context.checkAuthorization()
         let value = try await perform(stream)
         try context.checkAuthorization()
         try stream.check()
         let key = ScreenKey(uuid: vm.uuid, interface: context.interface)
+        // File recordings never retain a JPEG history or pin video buffers for replay.
+        guard !stream.timeline.frames.isEmpty else {
+            recent[key] = nil
+            return value
+        }
         let capture = RecentCapture(display: display, timeline: stream.timeline, end: .now)
         recent[key] = capture
         // Only retain the compressed frames briefly. Capture stops immediately.

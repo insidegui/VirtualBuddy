@@ -30,7 +30,8 @@ final class ControlRequestHandler {
         case .start(let vm, let options) where options.waitsForScreen:
             target = vm
             required = .view
-        case .screenshot(let vm, _), .waitForScreen(let vm, _, _), .capture(let vm, _):
+        case .screenshot(let vm, _), .waitForScreen(let vm, _, _), .capture(let vm, _, _),
+             .recordToFile(let vm, _, _, _), .finishRecording(let vm):
             target = vm
             required = .view
         default: return { true }
@@ -65,7 +66,8 @@ final class ControlRequestHandler {
     }
 
     @discardableResult
-    func handle(_ request: ControlRequest, reply: @escaping ControlServer.SendReply = { _ in },
+    func handle(_ request: ControlRequest, recording: VMInteractionService.FileRecording? = nil,
+                reply: @escaping ControlServer.SendReply = { _ in },
                 report: @escaping Report) async throws -> ControlPayload {
         // Keep ownership through the last byte of a media reply.
         @MainActor func deliver(_ payload: ControlPayload) async throws -> ControlPayload {
@@ -83,10 +85,10 @@ final class ControlRequestHandler {
                 }
                 let reset = if case .reset = request.command { true } else { false }
                 return try await reservations.withOperation(on: vm, reservation: request.reservationID, reset: reset) { [self] in
-                    try await deliver(perform(request, target: vm, report: report))
+                    try await deliver(perform(request, target: vm, recording: recording, report: report))
                 }
             }
-            return try await deliver(perform(request, target: nil, report: report))
+            return try await deliver(perform(request, target: nil, recording: nil, report: report))
         } catch let failure as VMLifecycleFailure {
             if let error = failure.underlying as? VMReservationError { throw ControlError(error) }
             throw failure.underlying
@@ -97,7 +99,8 @@ final class ControlRequestHandler {
         }
     }
 
-    private func perform(_ request: ControlRequest, target: VBVirtualMachine?, report: @escaping Report) async throws -> ControlPayload {
+    private func perform(_ request: ControlRequest, target: VBVirtualMachine?, recording: VMInteractionService.FileRecording?,
+                         report: @escaping Report) async throws -> ControlPayload {
         func machine(_ reference: String) throws -> VBVirtualMachine {
             guard let target, reference == request.command.target else { throw VMReservationError.lost }
             return target
@@ -180,9 +183,20 @@ final class ControlRequestHandler {
             return .display(try interaction.display(change, in: context(for: machine(vm))))
         case .window(let vm, let resize):
             return .window(try interaction.window(resizingTo: resize, in: context(for: machine(vm))))
-        case .capture(let reference, let request):
+        case .setWindowMinimized(let vm, let minimized):
+            return .window(try await interaction.setWindowMinimized(minimized, in: context(for: machine(vm))))
+        case .recordToFile(let reference, let duration, let fps, let showCursor):
             let target = try machine(reference)
-            let result = try await interaction.capture(request, in: context(for: target))
+            return .recording(try await interaction.recordToFile(recording ?? .init(), duration: duration, fps: fps,
+                                                                showCursor: showCursor, in: context(for: target)) {
+                await report("Recording \(target.name.wrappedInSmartQuotes)…")
+            })
+        case .finishRecording(let reference):
+            try interaction.finishRecording(in: context(for: machine(reference)))
+            return .message("Requested the end of the recording. Wait for the recording command to finish writing the file.")
+        case .capture(let reference, let request, let showCursor):
+            let target = try machine(reference)
+            let result = try await interaction.capture(request, showCursor: showCursor, in: context(for: target))
             return try screenPayload(result, for: target)
         case .input(let reference, let action, let observe, let screenshot):
             let target = try machine(reference)
@@ -296,6 +310,7 @@ final class ControlRequestHandler {
         let tunnels = tunnels(of: vm)
         return ControlMachineDetail(
             machine: summary(for: vm, status: status),
+            recordingToFile: interaction.isRecordingToFile(vm),
             guestInfo: guestInfo(from: status),
             appearance: controller.flatMap { $0.guestAppearance == nil ? nil : appearance(of: $0) },
             display: interaction.currentDisplay(of: vm),
@@ -325,7 +340,7 @@ final class ControlRequestHandler {
         let boot = VMSessionOptions(bootInRecoveryMode: options.recovery, bootInDFUMode: options.dfu,
                                     bootOnInstallDevice: options.installDevice)
         let result = try await interaction.start(context(for: vm), options: boot, discardSavedState: options.discardSavedState,
-                                                 isolateClipboard: options.noClipboard,
+                                                 isolateClipboard: options.noClipboard, minimized: options.minimized,
                                                  waitFor: options.waitFor, timeout: timeout, includePNG: options.screenshot)
         switch result {
         case .screen(let screen):

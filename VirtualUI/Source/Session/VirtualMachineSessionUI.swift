@@ -37,9 +37,27 @@ public final class VirtualMachineSessionUI: ObservableObject {
     /// The session can outlive its display, for example when the VM stops.
     @MainActor weak var machineView: VirtualBuddyVMView?
 
+    @MainActor
+    public func setWindowMinimized(_ minimized: Bool) async throws -> Bool {
+        guard let window = hostWindow, window.attachedSheet == nil,
+              !window.styleMask.contains(.fullScreen), window.styleMask.contains(.miniaturizable),
+              window.isVisible || window.isMiniaturized else { return false }
+        if minimized != window.isMiniaturized {
+            if minimized { window.miniaturize(nil) }
+            else { window.deminiaturize(nil) }
+        }
+        // AppKit may return as soon as the Dock animation starts.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while window.isMiniaturized != minimized || (!minimized && !window.isVisible) {
+            guard hostWindow === window, ContinuousClock.now < deadline else { return false }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        return hostWindow === window
+    }
+
     /// Use the session's configured resolution even when the guest is following the window.
     @MainActor
-    public func windowDimensions(resizingTo size: WindowSize?) -> (size: CGSize, backingScaleFactor: CGFloat)? {
+    public func windowDimensions(resizingTo size: WindowSize?) -> (size: CGSize, backingScaleFactor: CGFloat, minimized: Bool)? {
         guard let window = hostWindow as? VBRestorableWindow else { return nil }
         if let size {
             guard window.isVisible, !window.isMiniaturized, !window.styleMask.contains(.fullScreen),
@@ -48,7 +66,7 @@ public final class VirtualMachineSessionUI: ObservableObject {
             window.resize(to: size, for: display)
             window.contentView?.layoutSubtreeIfNeeded()
         }
-        return (window.contentRect(forFrameRect: window.frame).size, window.backingScaleFactor)
+        return (window.contentRect(forFrameRect: window.frame).size, window.backingScaleFactor, window.isMiniaturized)
     }
 
     /// Release synthetic buttons and modifiers before the view starts filtering events.

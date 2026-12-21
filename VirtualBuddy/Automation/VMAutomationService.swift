@@ -61,9 +61,9 @@ final class VMAutomationService {
     }
 
     /// The virtual machine's session, opening its window when it doesn't have one yet.
-    func session(for vm: VBVirtualMachine) throws -> VirtualMachineSessionUI {
+    func session(for vm: VBVirtualMachine, initiallyMinimized: Bool = false) throws -> VirtualMachineSessionUI {
         if let session = sessionManager.session(for: vm) { return session }
-        sessionManager.launch(vm, library: library, options: nil)
+        sessionManager.launch(vm, library: library, options: nil, initiallyMinimized: initiallyMinimized)
         guard let session = sessionManager.session(for: vm) else {
             throw Failure("Couldn't open the virtual machine \(vm.name.wrappedInSmartQuotes).")
         }

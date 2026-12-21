@@ -195,6 +195,74 @@ struct ControlProtocolTests {
         #expect(throws: AutomationFailure.self) { try media.validatedByteCount() }
     }
 
+    @Test func fileRecordingUsesItsOwnLimitsAndKeepsPathsLocal() throws {
+        let path = "/private/tmp/evidence.mp4"
+        let record = try VBCtl.RecordScreen.parse(["booted", "--output", path, "--duration", "1800", "--fps", "5", "--json"])
+        let request = ControlRequest(command: record.command)
+        let data = try JSONEncoder().encode(request)
+        #expect(!String(decoding: data, as: UTF8.self).contains("evidence.mp4"))
+        guard case .recordToFile("booted", 1800, 5, true) = try JSONDecoder().decode(ControlRequest.self, from: data).command else {
+            Issue.record("Missing recording options" as Comment)
+            return
+        }
+        #expect(request.command.target == "booted")
+        let stop = try VBCtl.RecordScreen.parse(["booted", "--stop"])
+        #expect(stop.command.target == "booted")
+        for flags in [["--duration", "0"], ["--duration", "1801"], ["--fps", "0"], ["--fps", "61"], ["--stop"], ["--timeout", "22"]] {
+            #expect(throws: Error.self) { try VBCtl.RecordScreen.parse(["Test", "-o", path] + flags) }
+        }
+        #expect(throws: Error.self) { try VBCtl.RecordScreen.parse(["Test", "--stop", "--duration", "3"]) }
+        #expect(throws: Error.self) { try VBCtl.RecordScreen.parse(["Test", "--stop", "--hide-cursor"]) }
+        #expect(!ScreenCaptureRequest.record(duration: 11, fps: 1).isValid)
+    }
+
+    @Test func higherFrameRatesAreExclusiveToFileRecordings() throws {
+        let file = try VBCtl.RecordScreen.parse(["Test", "-o", "run.mp4"])
+        #expect(file.fps == 30)
+        let fast = try VBCtl.RecordScreen.parse(["Test", "-o", "run.mp4", "--fps", "60"])
+        guard case .recordToFile("Test", 3, 60, true) = fast.command else {
+            Issue.record("Expected a 60 fps file recording" as Comment)
+            return
+        }
+        #expect(try VBCtl.RecordScreen.parse(["Test", "--json"]).fps == 10)
+        #expect(throws: Error.self) { try VBCtl.RecordScreen.parse(["Test", "--json", "--fps", "11"]) }
+        #expect(!ScreenCaptureRequest.record(duration: 1, fps: 30).isValid)
+        #expect(!ScreenCaptureRequest.observe(duration: 1, fps: 11, recent: false).isValid)
+    }
+
+    @Test(arguments: [false, true])
+    func guestCursorVisibilitySurvivesTheControlSocket(hide: Bool) throws {
+        let args = ["Test", "--json"] + (hide ? ["--hide-cursor"] : [])
+        for file in [false, true] {
+            let record = try VBCtl.RecordScreen.parse(args + (file ? ["-o", "run.mp4"] : []))
+            let data = try JSONEncoder().encode(ControlRequest(command: record.command))
+            let command = try JSONDecoder().decode(ControlRequest.self, from: data).command
+            switch command {
+            case .recordToFile("Test", _, _, let show) where file,
+                 .capture("Test", .record, let show) where !file:
+                #expect(show == !hide)
+            default:
+                Issue.record("Expected a recording request" as Comment)
+            }
+        }
+    }
+
+    @Test func minimizedStartupAndWindowActionsAreExplicit() throws {
+        let start = try VBCtl.Start.parse(["Test", "--minimized", "--wait-for", "interactive"])
+        guard case .start("Test", let options) = start.command else {
+            Issue.record("Expected start options" as Comment)
+            return
+        }
+        #expect(options.minimized && options.waitsForScreen)
+        #expect(try !VBCtl.Start.parse(["Test"]).minimized)
+        #expect(try VBCtl.Window.parse(["Test", "--restore"]).restore)
+        #expect(try VBCtl.Window.parse(["Test", "--minimize"]).minimize)
+        #expect(ControlCommand.setWindowMinimized(vm: "Test", minimized: true).target == "Test")
+        for flags in [["--minimize", "--restore"], ["--minimize", "--size", "800x600"], ["--restore", "--fit-screen"]] {
+            #expect(throws: Error.self) { try VBCtl.Window.parse(["Test"] + flags) }
+        }
+    }
+
     @Test func shutdownConfirmationIsOptInAndImpliesWaiting() throws {
         for flag in ["--yes", "-y"] {
             let stop = try VBCtl.Stop.parse(["Sequoia", flag, "--timeout", "12"])
