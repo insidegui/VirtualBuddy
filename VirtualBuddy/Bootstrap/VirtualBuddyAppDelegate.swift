@@ -129,6 +129,7 @@ import Combine
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        GuestAppArchive.removeCachedArchive()
         mcpServer.stop()
         debugBroker.stop()
         controlServer.stop()

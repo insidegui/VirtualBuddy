@@ -39,43 +39,58 @@ public extension GuestAppUpdateSource {
 ///
 /// The embedded app can't change without VirtualBuddy itself being replaced,
 /// so there's a single archive that's created the first time a guest needs it and lasts until the app quits.
-private actor EmbeddedGuestAppArchive {
-    static let shared = EmbeddedGuestAppArchive()
+actor EmbeddedGuestAppArchive {
+    static let shared = EmbeddedGuestAppArchive(appURL: Bundle.embeddedGuestApp.bundleURL)
 
+    private let appURL: URL
+    private let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("VirtualBuddyGuestApp-\(UUID().uuidString)", isDirectory: true)
+    private var cachedURL: URL?
     private var creation: Task<URL, Error>?
+
+    init(appURL: URL) {
+        self.appURL = appURL
+    }
 
     func url() async throws -> URL {
         if let creation { return try await creation.value }
 
-        let creation = Task.detached(priority: .utility) {
-            let directory = FileManager.default.temporaryDirectory
-                .appendingPathComponent("VirtualBuddyGuestApp-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        /// macOS may purge temporary files while VirtualBuddy is still running.
+        if let cachedURL, FileManager.default.isReadableFile(atPath: cachedURL.path) { return cachedURL }
+        cachedURL = nil
 
-            let url = directory.appendingPathComponent("VirtualBuddyGuest.zip")
-            do {
-                try await GuestAppArchive.create(from: Bundle.embeddedGuestApp.bundleURL, at: url)
-            } catch {
-                try? FileManager.default.removeItem(at: directory)
-                throw error
-            }
-
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("VirtualBuddyGuest.zip")
+        let creation = Task(priority: .utility) { [appURL] in
+            try await GuestAppArchive.create(from: appURL, at: url)
             return url
         }
         self.creation = creation
+        defer { self.creation = nil }
 
         do {
-            return try await creation.value
+            let result = try await creation.value
+            cachedURL = result
+            return result
         } catch {
-            /// Allows the next guest that needs the archive to try again.
-            if self.creation == creation { self.creation = nil }
+            removeArchive()
             throw error
         }
+    }
+
+    /// Synchronous so the host can remove its own directory before exiting, after guest sessions have stopped.
+    nonisolated func removeArchive() {
+        try? FileManager.default.removeItem(at: directory)
     }
 }
 
 /// Packs and unpacks the VirtualBuddyGuest app for delivery over the connection between host and guest.
 public enum GuestAppArchive {
+    /// Called by the host at termination, once no guests are using the shared archive.
+    public static func removeCachedArchive() {
+        EmbeddedGuestAppArchive.shared.removeArchive()
+    }
+
     /// Creates a zip archive that has the app bundle at its root.
     public static func create(from appURL: URL, at archiveURL: URL) async throws {
         try await ditto(["-c", "-k", "--sequesterRsrc", "--keepParent", appURL.path, archiveURL.path])
@@ -92,13 +107,24 @@ public enum GuestAppArchive {
             .filter { $0.pathExtension == "app" }
 
         guard apps.count == 1, let bundle = Bundle(url: apps[0]) else {
-            throw Failure("The guest app update doesn't contain an app.")
+            throw GuestAppUpdateInstaller.Rejection("The guest app update doesn't contain an app.")
         }
 
-        try bundle.validateCodeSignature()
+        do {
+            try bundle.validateCodeSignature()
+        } catch let error as NSError where error.domain == NSOSStatusErrorDomain {
+            /// A verifier that couldn't read the app can try again. Only reject known validation failures.
+            switch OSStatus(error.code) {
+            case errSecCSUnsigned, errSecCSUnsignedNestedCode, errSecCSSignatureFailed, errSecCSSignatureInvalid,
+                 errSecCSResourcesInvalid, errSecCSBadResource, errSecCSResourcesNotSealed, errSecCSResourcesNotFound:
+                throw GuestAppUpdateInstaller.Rejection(error.localizedDescription)
+            default:
+                throw error
+            }
+        }
 
         guard try GuestAppBuild(bundle: bundle) == build else {
-            throw Failure("The guest app update doesn't have the build that was announced by the host.")
+            throw GuestAppUpdateInstaller.Rejection("The guest app update doesn't have the build that was announced by the host.")
         }
 
         return bundle
@@ -112,13 +138,18 @@ public enum GuestAppArchive {
         let errorPipe = Pipe()
         process.standardError = errorPipe
 
+        try Task.checkCancellation()
+        async let diagnostics = drainDiagnostics(errorPipe.fileHandleForReading)
         let status = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
                 process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
                 do {
                     try process.run()
+                    if Task.isCancelled, process.isRunning { process.terminate() }
                 } catch {
                     process.terminationHandler = nil
+                    // Give the reader EOF even when the child never started.
+                    try? errorPipe.fileHandleForWriting.close()
                     continuation.resume(throwing: error)
                 }
             }
@@ -129,8 +160,23 @@ public enum GuestAppArchive {
         try Task.checkCancellation()
 
         guard status == 0 else {
-            let message = (try? errorPipe.fileHandleForReading.readToEnd()).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            let message = await diagnostics
             throw Failure("ditto failed with exit code \(status). \(message.trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
+    }
+
+    /// Keep draining after the diagnostic fills up so ditto can finish writing and exit.
+    private static func drainDiagnostics(_ reader: FileHandle) async -> String {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let limit = 16 * 1024
+                var data = Data()
+                while let chunk = try? reader.read(upToCount: limit), !chunk.isEmpty {
+                    data.append(chunk.prefix(limit - data.count))
+                }
+                try? reader.close()
+                continuation.resume(returning: String(decoding: data, as: UTF8.self))
+            }
         }
     }
 }

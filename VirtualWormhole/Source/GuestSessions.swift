@@ -213,8 +213,12 @@ final class GuestSessionEngine {
         let token = UUID()
         context.session = token
         lifecycle.schedule { [self] in
-            var capabilities: Set<String> = [TunnelGuestService.capability, DebugGuestService.capability, DebugGuestService.provisioningCapability, DebugGuestService.preflightCapability]
-            if updates.installer != nil { capabilities.insert(GuestAppUpdateGuestService.capability) }
+            /// The host uses this to recognize guests that predate the update protocol. A current guest
+            /// still understands it when installation is disabled, but won't request an update.
+            let capabilities: Set<String> = [
+                TunnelGuestService.capability, DebugGuestService.capability, DebugGuestService.provisioningCapability,
+                DebugGuestService.preflightCapability, GuestAppUpdateGuestService.capability
+            ]
             let reply = try await context.connection.request(InitializeGuest(session: token, capabilities: capabilities), reply: InitializeGuestReply.self, timeout: context.requestTimeout)
             try context.requireSession(token)
             context.hostCapabilities = reply.capabilities ?? []

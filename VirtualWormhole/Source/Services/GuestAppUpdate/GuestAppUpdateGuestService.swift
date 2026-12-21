@@ -16,6 +16,14 @@ public struct GuestAppUpdateSource: Sendable {
 
 /// How the guest app replaces itself with a build that was delivered by the host.
 public struct GuestAppUpdateInstaller: Sendable {
+    /// Throw this only when the build itself failed validation. Other staging errors can be retried on reconnect.
+    public struct Rejection: LocalizedError {
+        public let reason: String
+        public var errorDescription: String? { reason }
+
+        public init(_ reason: String) { self.reason = reason }
+    }
+
     /// Replaces the running app with an update that's been staged.
     ///
     /// This is called in the middle of the service's work, which the app waits for when it quits, so it must not wait for the app to quit.
@@ -83,7 +91,7 @@ final class GuestAppUpdateGuestService: GuestService {
 
     /// An update that's waiting for the app to stop being busy. This outlives the connection, since the staged app remains valid without it.
     private var staged: (build: GuestAppBuild, apply: GuestAppUpdateInstaller.Apply)?
-    /// Builds that couldn't be staged, which are not downloaded again for as long as the app is running.
+    /// Only builds explicitly rejected by the installer are skipped on subsequent connections.
     private var rejected = Set<String>()
 
     override func subscriptions() -> [Subscription] {
@@ -147,9 +155,9 @@ final class GuestAppUpdateGuestService: GuestService {
 
         do {
             staged = (offered, try await installer.stage(archive, offered))
-        } catch {
-            /// An update that was interrupted can be tried again, but one that's not acceptable would only fail the same way.
-            if !(error is CancellationError), !Task.isCancelled { rejected.insert(offered.cdHash) }
+        } catch let error as GuestAppUpdateInstaller.Rejection {
+            try requireSession(token)
+            rejected.insert(offered.cdHash)
             throw error
         }
 

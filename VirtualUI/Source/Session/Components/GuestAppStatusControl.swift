@@ -155,7 +155,7 @@ private struct GuestAppStatusDetail: View {
 private struct GuestAppRestartToUpdateNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Restart to Update VirtualBuddyGuest", systemImage: "arrow.triangle.2.circlepath")
+            Label("VirtualBuddyGuest Update", systemImage: "arrow.triangle.2.circlepath")
                 .font(.subheadline.weight(.medium))
 
             Text("This virtual machine is running an older version of VirtualBuddyGuest. Shut it down and start it again to update.")

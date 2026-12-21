@@ -441,7 +441,9 @@ struct GuestSessionTests {
         let withoutInstaller = await SessionFixture.make()
         withoutInstaller.host.updates.source = updates.source()
         try await withoutInstaller.connect()
-        try await Task.sleep(for: .milliseconds(50))
+        await withoutSource.guest.updates.drain()
+        await withoutInstaller.guest.updates.drain()
+        #expect(!HostGuestSession(engine: withoutInstaller.host).guestAppPredatesUpdates)
         #expect(await withoutSource.guestConnection.guestAppUpdateQueries == 0)
         #expect(await withoutInstaller.guestConnection.guestAppUpdateQueries == 0)
         #expect(updates.archivesCreated == 0 && updates.staged.isEmpty)
@@ -499,20 +501,46 @@ struct GuestSessionTests {
         await fixture.stop()
     }
 
-    @Test func guestAppUpdateThatCannotBeStagedIsNotDownloadedAgain() async throws {
+    @Test func guestAppUpdateRetriesTransientStagingFailuresOnReconnect() async throws {
         let fixture = await SessionFixture.make()
         let updates = TestGuestAppUpdates()
-        updates.stagingFails = true
+        updates.stagingError = CocoaError(.fileWriteOutOfSpace)
         fixture.host.updates.source = updates.source()
         fixture.guest.updates.installer = updates.installer()
         try await fixture.connect()
-        try await eventually { updates.staged.count == 1 }
+        await fixture.guest.updates.drain()
+        #expect(updates.staged == [TestGuestAppUpdates.hostBuild])
+        #expect(updates.applied == 0)
+
+        await fixture.disconnect()
+        try await eventually { !fixture.guest.isConnected }
+        updates.stagingError = nil
+        await fixture.hostConnection.transition(.connected)
+        await fixture.guestConnection.transition(.connected)
+        try await eventually { fixture.guest.isConnected }
+        await fixture.guest.updates.drain()
+        #expect(updates.applied == 1)
+        #expect(await fixture.hostConnection.sentFiles == 2)
+        #expect(updates.stagedArchives.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+        await fixture.stop()
+    }
+
+    @Test func guestAppUpdateRejectedByValidationIsNotDownloadedAgain() async throws {
+        let fixture = await SessionFixture.make()
+        let updates = TestGuestAppUpdates()
+        updates.stagingError = GuestAppUpdateInstaller.Rejection("Unexpected build")
+        fixture.host.updates.source = updates.source()
+        fixture.guest.updates.installer = updates.installer()
+        try await fixture.connect()
+        await fixture.guest.updates.drain()
+        #expect(updates.staged.count == 1)
         await fixture.disconnect()
         try await eventually { !fixture.guest.isConnected }
         await fixture.hostConnection.transition(.connected)
         await fixture.guestConnection.transition(.connected)
-        try await eventually { await fixture.guestConnection.guestAppUpdateQueries == 2 }
-        try await Task.sleep(for: .milliseconds(50))
+        try await eventually { fixture.guest.isConnected }
+        await fixture.guest.updates.drain()
+        #expect(await fixture.guestConnection.guestAppUpdateQueries == 2)
         #expect(updates.staged.count == 1 && updates.applied == 0)
         #expect(await fixture.hostConnection.sentFiles == 1)
         await fixture.stop()
@@ -1126,12 +1154,17 @@ private func clipboard(_ text: String) -> [ClipboardItem] { [.init(type: "public
     static let guestBuild = GuestAppBuild(version: 453, cdHash: "aa", minimumSystemVersion: "13.0")
     static let archiveContents = Data("guest app".utf8)
 
-    private(set) var archivesCreated = 0
+    private var archives: [URL] = []
+    var archivesCreated: Int { archives.count }
     private(set) var staged: [GuestAppBuild] = []
     private(set) var stagedContents: [Data] = []
     private(set) var stagedArchives: [URL] = []
     private(set) var applied = 0
-    var stagingFails = false
+    var stagingError: Error?
+
+    deinit {
+        for archive in archives { try? FileManager.default.removeItem(at: archive) }
+    }
 
     func source() -> GuestAppUpdateSource {
         GuestAppUpdateSource(build: Self.hostBuild) { [self] in
@@ -1147,9 +1180,9 @@ private func clipboard(_ text: String) -> [ClipboardItem] { [.init(type: "public
     }
 
     private func createArchive() throws -> URL {
-        archivesCreated += 1
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("VirtualBuddyTests-\(UUID().uuidString).zip")
         try Self.archiveContents.write(to: url)
+        archives.append(url)
         return url
     }
 
@@ -1157,7 +1190,7 @@ private func clipboard(_ text: String) -> [ClipboardItem] { [.init(type: "public
         staged.append(build)
         stagedArchives.append(archive)
         stagedContents.append(try Data(contentsOf: archive))
-        if stagingFails { throw TestFailure.deadline }
+        if let stagingError { throw stagingError }
     }
 }
 
