@@ -157,7 +157,7 @@ extension VBCtl {
             discussion: """
             Redirect standard output for a short clip or use --json for the movie and up to six timestamped JPEGs.
             With --output, record at the guest resolution up to 4K. The command waits for completion and --json returns only metadata.
-            Run record-screen <vm> --stop from another terminal to finish a file recording early.
+            Press Control-C to finish early and save the file, or run record-screen <vm> --stop from another terminal.
             """
         )
         @OptionGroup var machine: MachineArgument

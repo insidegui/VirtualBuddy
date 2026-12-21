@@ -111,7 +111,9 @@ VirtualBuddy adjusts the target bitrate for the resolution, frame rate and reque
 
 The frame rate describes the movie timeline. The recorder repeats frames when the guest is idle or capture falls behind. This can happen more often when the window is minimized. File recordings don't populate `observe-screen --recent`.
 
-For a run of variable length, start the command in the background. Once recording begins, you can finish early from another command. Pass the same reservation to both commands when the VM is reserved.
+**Press Control-C to finish a file recording early and save what you've captured.** Keep the terminal open until `vbctl` finishes saving. With `--output`, a successful save exits with status 0 and `--json` reports the actual duration. Closing the terminal or killing the process can lose the recording.
+
+In scripts, you can start recording in the background and finish early with `--stop` once recording begins. Pass the same reservation to both commands when the VM is reserved.
 
 ```sh
 vbctl record-screen Sequoia --duration 1800 -o proof.mp4 &

@@ -7,7 +7,10 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    static let version = 10
+    static let version = 11
+
+    /// A file recorder can send ETX once after its request and still read the complete reply.
+    static let finishRecordingByte: UInt8 = 0x03
 
     /// Includes Vision's first recognition pass after launching the app.
     static let shutdownTimeout = 120

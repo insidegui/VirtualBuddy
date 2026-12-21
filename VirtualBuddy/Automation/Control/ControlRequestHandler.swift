@@ -66,7 +66,8 @@ final class ControlRequestHandler {
     }
 
     @discardableResult
-    func handle(_ request: ControlRequest, reply: @escaping ControlServer.SendReply = { _ in },
+    func handle(_ request: ControlRequest, recording: VMInteractionService.FileRecording? = nil,
+                reply: @escaping ControlServer.SendReply = { _ in },
                 report: @escaping Report) async throws -> ControlPayload {
         // Keep ownership through the last byte of a media reply.
         @MainActor func deliver(_ payload: ControlPayload) async throws -> ControlPayload {
@@ -84,10 +85,10 @@ final class ControlRequestHandler {
                 }
                 let reset = if case .reset = request.command { true } else { false }
                 return try await reservations.withOperation(on: vm, reservation: request.reservationID, reset: reset) { [self] in
-                    try await deliver(perform(request, target: vm, report: report))
+                    try await deliver(perform(request, target: vm, recording: recording, report: report))
                 }
             }
-            return try await deliver(perform(request, target: nil, report: report))
+            return try await deliver(perform(request, target: nil, recording: nil, report: report))
         } catch let failure as VMLifecycleFailure {
             if let error = failure.underlying as? VMReservationError { throw ControlError(error) }
             throw failure.underlying
@@ -98,7 +99,8 @@ final class ControlRequestHandler {
         }
     }
 
-    private func perform(_ request: ControlRequest, target: VBVirtualMachine?, report: @escaping Report) async throws -> ControlPayload {
+    private func perform(_ request: ControlRequest, target: VBVirtualMachine?, recording: VMInteractionService.FileRecording?,
+                         report: @escaping Report) async throws -> ControlPayload {
         func machine(_ reference: String) throws -> VBVirtualMachine {
             guard let target, reference == request.command.target else { throw VMReservationError.lost }
             return target
@@ -185,7 +187,7 @@ final class ControlRequestHandler {
             return .window(try await interaction.setWindowMinimized(minimized, in: context(for: machine(vm))))
         case .recordToFile(let reference, let duration, let fps):
             let target = try machine(reference)
-            return .recording(try await interaction.recordToFile(duration: duration, fps: fps, in: context(for: target)) {
+            return .recording(try await interaction.recordToFile(recording ?? .init(), duration: duration, fps: fps, in: context(for: target)) {
                 await report("Recording \(target.name.wrappedInSmartQuotes)…")
             })
         case .finishRecording(let reference):

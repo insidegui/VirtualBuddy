@@ -13,7 +13,8 @@ import VirtualCore
 @MainActor
 final class ControlServer {
     typealias SendReply = @MainActor (ControlPayload) async throws -> Void
-    typealias Handler = @MainActor (ControlRequest, _ report: @escaping ControlRequestHandler.Report, _ reply: @escaping SendReply) async throws -> Void
+    typealias Handler = @MainActor (ControlRequest, _ recording: VMInteractionService.FileRecording?,
+                                    _ report: @escaping ControlRequestHandler.Report, _ reply: @escaping SendReply) async throws -> Void
     typealias PermissionCheck = @MainActor () -> Bool
 
     private let socketURL: URL
@@ -55,11 +56,18 @@ final class ControlServer {
                 throw ControlError(.incompatibleVersion, "vbctl and the running copy of VirtualBuddy are different versions. Quit and reopen VirtualBuddy, then try again.")
             }
             try ControlProtocol.validateTimeout(request.timeout)
-            await LocalControlListener.whileConnected(to: socket) { [self] in
+            // Bind Ctrl+C to this request even before capture starts. Never
+            // resolve a name or "booted" again to finish a recording.
+            let recording: VMInteractionService.FileRecording? = if case .recordToFile = request.command { .init() } else { nil }
+            await LocalControlListener.whileConnected(to: socket, onInput: { byte in
+                guard byte == ControlProtocol.finishRecordingByte, let recording else { return false }
+                recording.finishRequested = true
+                return true
+            }) { [self] in
                 do {
                     let check = permissionCheck(request)
                     listener.monitor(id, check: check)
-                    try await handler(request, { message in
+                    try await handler(request, recording, { message in
                         try? await socket.send(ControlReply.event(message))
                     }, { [self] payload in
                         try Task.checkCancellation()

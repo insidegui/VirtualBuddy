@@ -46,8 +46,8 @@ import Combine
         let handler = commandHandler
         return ControlServer(permissionCheck: handler.permissionCheck) {
             try CommandLineAccess.requireEnabled()
-        } handler: { request, report, reply in
-            try await handler.handle(request, reply: reply, report: report)
+        } handler: { request, recording, report, reply in
+            try await handler.handle(request, recording: recording, reply: reply, report: report)
         }
     }()
 

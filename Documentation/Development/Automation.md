@@ -29,7 +29,7 @@ During testing on macOS 27, a live ScreenCaptureKit stream stopped delivering fr
 
 ## Save longer recordings
 
-The [file recording command](../CommandLine.md#record-a-longer-video) uses the same View checks, activity indication, capture slot and reservation as short clips. The original connection owns the recording until delivery. A stop request asks that connection to finish early. Disconnecting or losing access cancels the capture.
+The [file recording command](../CommandLine.md#record-a-longer-video) uses the same View checks, activity indication, capture slot and reservation as short clips. The original connection owns the recording until delivery. On SIGINT, `vbctl` sends one ETX byte on that connection and continues reading the movie. The server accepts this byte only for file recordings. It sets the same finish flag as `--stop` without resolving the VM again. Disconnecting or losing access still cancels the capture.
 
 [ScreenRecording](../../VirtualBuddy/Automation/Control/ScreenRecording.swift) passes the original pixel buffers to AVAssetWriter with explicit sample timing. File mode skips visual analysis, JPEG conversion and replay history. It fits the guest into a landscape or portrait 4K frame with even dimensions. The H.264 target scales with pixel count and the square root of the frame rate, starting at about 7.5 Mbps for 1080p30. The requested duration limits the target to 90% of the 1 GiB budget. Check the actual size during encoding and before transfer because the average bitrate is a target.
 

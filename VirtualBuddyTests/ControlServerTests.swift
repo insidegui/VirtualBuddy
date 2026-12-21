@@ -8,6 +8,7 @@ import Testing
 struct ControlServerTests {
     private final class Recorder {
         var requests = [ControlRequest]()
+        var recordings = [VMInteractionService.FileRecording]()
         var cancellations = 0
         var isAuthorized = true
     }
@@ -22,8 +23,9 @@ struct ControlServerTests {
     ) async throws {
         let server = ControlServer(socketURL: socketURL, runtimeDirectory: directory) {
             guard recorder.isAuthorized else { throw ControlError(.accessDisabled, "Command-line access is turned off.") }
-        } handler: { request, report, reply in
+        } handler: { request, recording, report, reply in
             recorder.requests.append(request)
+            if let recording { recorder.recordings.append(recording) }
             try await reply(handler(request, report))
         }
         defer {
@@ -174,6 +176,69 @@ struct ControlServerTests {
         }
     }
 
+    @Test func interruptFinishesOnlyItsOwnRecordingAndKeepsTheReplyOpen() async throws {
+        let recorder = Recorder()
+        let bytes = Data(repeating: 42, count: ControlRecording.chunkSize + 17)
+        try await withServer(recorder) { _, report in
+            let recording = try #require(recorder.recordings.last)
+            await report("Recording")
+            while !recording.finishRequested { try await Task.sleep(for: .milliseconds(10)) }
+            try Task.checkCancellation()
+            let scratch = directory.appendingPathComponent("scratch")
+            try bytes.write(to: scratch)
+            return .recording(.init(width: 800, height: 600, startedAt: Date(), duration: 2, fps: 30,
+                                    byteCount: bytes.count, contents: try FileHandle(forReadingFrom: scratch)))
+        } _: { _ in
+            let first = try connect()
+            defer { first.close() }
+            let other = try connect()
+            defer { other.close() }
+            for socket in [first, other] {
+                try await socket.send(ControlRequest(command: .recordToFile(vm: "booted", duration: 60, fps: 30)))
+                guard case .event = try await receive(from: socket) else {
+                    Issue.record("Expected recording progress" as Comment)
+                    return
+                }
+            }
+            try await first.requestRecordingFinish()
+            guard case .success(.recording(let movie)) = try await receive(from: first) else {
+                Issue.record("Expected a finalized recording" as Comment)
+                return
+            }
+            #expect(recorder.recordings.map(\.finishRequested) == [true, false])
+            #expect(movie.duration == 2)
+            let destination = directory.appendingPathComponent("partial.mp4")
+            try await first.saveRecording(movie, to: destination)
+            #expect(try Data(contentsOf: destination) == bytes)
+        }
+    }
+
+    @Test func disconnectStillCancelsAfterAnEarlyFinishRequest() async throws {
+        let recorder = Recorder()
+        try await withServer(recorder) { _, report in
+            defer { if Task.isCancelled { recorder.cancellations += 1 } }
+            let recording = try #require(recorder.recordings.last)
+            while !recording.finishRequested { try await Task.sleep(for: .milliseconds(10)) }
+            await report("Finishing")
+            try await Task.sleep(for: .seconds(60))
+            return .message("Unexpected reply")
+        } _: { _ in
+            let socket = try connect()
+            try await socket.send(ControlRequest(command: .recordToFile(vm: "Test", duration: 60, fps: 30)))
+            try await socket.requestRecordingFinish()
+            guard case .event("Finishing") = try await receive(from: socket) else {
+                Issue.record("Expected an early finish" as Comment)
+                return
+            }
+            socket.close()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while recorder.cancellations == 0, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(recorder.cancellations == 1)
+        }
+    }
+
     @Test func truncatedRecordingIsNeverPublished() async throws {
         try await withServer(Recorder()) { _, _ in
             let scratch = directory.appendingPathComponent("scratch")
@@ -259,6 +324,7 @@ struct ControlServerTests {
 
     @Test(arguments: [
         ControlCommand.screenshot(vm: "Test"),
+        .recordToFile(vm: "Test", duration: 60, fps: 30),
         .capture(vm: "Test", request: .record(duration: 5, fps: 10)),
         .capture(vm: "Test", request: .observe(duration: 2, fps: 3, recent: false)),
         .input(vm: "Test", action: .key("return"), observe: .init(until: .changed))
@@ -267,7 +333,7 @@ struct ControlServerTests {
         let recorder = Recorder()
         let server = ControlServer(socketURL: socketURL, runtimeDirectory: directory, permissionCheck: { _ in
             { recorder.isAuthorized }
-        }, authorize: {}) { _, report, reply in
+        }, authorize: {}) { _, _, report, reply in
             await report("Waiting")
             defer { if Task.isCancelled { recorder.cancellations += 1 } }
             try await Task.sleep(for: .seconds(60))
@@ -291,7 +357,7 @@ struct ControlServerTests {
 
     @Test func aSecondListenerCannotReplaceALiveEndpoint() async throws {
         try await withServer(Recorder()) { _, _ in .message("Original") } _: { _ in
-            let duplicate = ControlServer(socketURL: socketURL, runtimeDirectory: directory, authorize: {}) { _, _, reply in
+            let duplicate = ControlServer(socketURL: socketURL, runtimeDirectory: directory, authorize: {}) { _, _, _, reply in
                 try await reply(.message("Unexpected"))
             }
             defer { duplicate.stop() }

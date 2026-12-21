@@ -590,7 +590,7 @@ extension VMInteractionService {
     /// The original connection owns capture, encoding and delivery. A second command
     /// can ask it to finish early without acquiring the display or receiving any video.
     @MainActor
-    private final class FileRecording {
+    final class FileRecording {
         var finishRequested = false
         private lazy var start = ContinuousClock.now
         let snapshots = ScreenRecording.SnapshotQueue()
@@ -625,7 +625,7 @@ extension VMInteractionService {
         }
     }
 
-    func recordToFile(duration: Int, fps: Int, in context: VMOperationContext,
+    func recordToFile(_ recording: FileRecording, duration: Int, fps: Int, in context: VMOperationContext,
                       started: () async -> Void) async throws -> ControlRecording {
         guard ControlRecording.durationRange.contains(duration), ControlRecording.frameRate.contains(fps) else {
             throw ControlError(.failure, "Invalid recording duration or frame rate.")
@@ -635,7 +635,6 @@ extension VMInteractionService {
         guard #available(macOS 14.4, *) else { throw ControlError(.unsupported, "Screen capture requires macOS 14.4 or later.") }
         let session = try session(context, requiring: .view, operation: .recordScreen)
         return try await withStream(context, session: session, activity: .recording, access: .view, fileFPS: fps) { stream in
-            let recording = FileRecording()
             fileRecordings[vm.uuid] = recording
             defer {
                 recording.snapshots.cancel()
