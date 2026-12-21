@@ -6,8 +6,8 @@ containing the current version of the VirtualBuddyGuest app embedded into Virtua
 
 Images are stored in ~/Library/Application Support/VirtualBuddy/_GuestImage.
 
-Alongside the images, the app stores a digest of the entire contents of the Guest app bundle,
-so that it can be automatically updated whenever something changes in the Guest app.
+The name of an image includes a digest of the entire contents of the Guest app bundle,
+so there is a different image for every build of the Guest app and an image is never replaced by another one.
 '
 
 GUEST_APP_PATH="$1"
@@ -88,19 +88,10 @@ hdiutil detach -force "$GUEST_TEMP_MOUNT_PATH" || \
 xattr -cr "$GUEST_TEMP_DMG_PATH" 2>/dev/null || echo ""
 
 # Move the finalized disk image to its final destination
-# This must replace the existing image instead of writing over it, because the existing image might be attached to a running virtual machine,
-# which would end up reading a mix of old and new contents if the file were to be modified in place
+# The image only shows up under its final name once it is complete, which is what lets the app trust any image that has that name
 
 mv -f "$GUEST_TEMP_DMG_PATH" "$GUEST_DMG_DEST_PATH/$GUEST_DMG_NAME.dmg" || \
     { echo "Failed to move finalized disk image: exit code $?" 1>&2; exit 1; }
-
-# Write the digest to its final destination
-# This is done after the image is in place so that the digest never describes an image that's not there
-
-GUEST_STAGING_DIGEST_PATH="$GUEST_STAGING_PATH/$GUEST_DMG_NAME.digest"
-
-{ echo "$GUEST_APP_DIGEST" > "$GUEST_STAGING_DIGEST_PATH" && mv -f "$GUEST_STAGING_DIGEST_PATH" "$GUEST_DMG_DEST_PATH/$GUEST_DMG_NAME.digest"; } || \
-    { echo "Failed to write guest digest: exit code $?" 1>&2; } # Failure to write digest is non-fatal
 
 # Cleanup
 

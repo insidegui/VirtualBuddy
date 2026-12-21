@@ -10,6 +10,8 @@ public enum GuestCommunication {
 struct InitializeGuest: VMMessage {
     let session: UUID
     var capabilities: Set<String>? = nil
+    // Optional for compatibility with guests that don't report which build they are.
+    var appBuild: GuestAppBuild? = nil
 }
 struct InitializeGuestReply: VMMessage {
     let notifications: Set<String>

@@ -164,22 +164,26 @@ final class GuestAppInstaller {
     ///
     /// Returns `nil` if installation is disabled or the build of this app can't be determined.
     func makeUpdateInstaller() -> GuestAppUpdateInstaller? {
-        guard !UserDefaults.standard.bool(forKey: "DisableInstall") else { return nil }
+        guard !UserDefaults.standard.bool(forKey: "DisableInstall"), let installedBuild = currentBuild else { return nil }
 
+        return GuestAppUpdateInstaller(installedBuild: installedBuild) { archive, build in
+            let appURL = try await Self.stageUpdate(from: archive, expecting: build)
+
+            return { GuestAppInstaller().applyUpdate(stagedAt: appURL) }
+        }
+    }
+
+    /// The build of this app, which is reported to the host and compared against the build that it offers.
+    /// `nil` if it can't be determined, in which case the host can't update this app over its connection.
+    private(set) lazy var currentBuild: GuestAppBuild? = {
         do {
-            let installedBuild = try GuestAppBuild(bundle: .main)
-
-            return GuestAppUpdateInstaller(installedBuild: installedBuild) { archive, build in
-                let appURL = try await Self.stageUpdate(from: archive, expecting: build)
-
-                return { GuestAppInstaller().applyUpdate(stagedAt: appURL) }
-            }
+            return try GuestAppBuild(bundle: .main)
         } catch {
             logger.error("Updates from the host are unavailable because the current build couldn't be read: \(error, privacy: .public)")
 
             return nil
         }
-    }
+    }()
 
     /// Where updates delivered by the host are unpacked, before being installed the same way as the app in the guest disk image.
     private static let stagedUpdatesURL = FileManager.default.temporaryDirectory

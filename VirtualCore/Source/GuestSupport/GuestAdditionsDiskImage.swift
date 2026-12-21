@@ -51,13 +51,6 @@ public final class GuestAdditionsDiskImage: ObservableObject {
         case embedded
         case catalog(_ id: CatalogLegacyGuestAppVersion.ID)
 
-        var imageBaseName: String {
-            switch self {
-            case .embedded: "VirtualBuddyGuest_\(Bundle.embeddedGuestApp.vbShortVersionString)"
-            case .catalog(let id): id
-            }
-        }
-
         var loggerName: String {
             switch self {
             case .embedded: "Embedded"
@@ -85,7 +78,6 @@ public final class GuestAdditionsDiskImage: ObservableObject {
     }
 
     private let source: Source
-    private var imageBaseName: String { source.imageBaseName }
 
     @Published public private(set) var state: State
 
@@ -153,7 +145,7 @@ public final class GuestAdditionsDiskImage: ObservableObject {
             .first(where: { $0.id == id })
             .require("Guest app image not found: \(id.quoted).")
 
-        let imagePath = FilePath(installedImageURL)
+        let imagePath = FilePath(catalogImageURL(for: id))
 
         if imagePath.exists {
             logger.debug("Catalog disk image already installed at \(imagePath)")
@@ -197,50 +189,51 @@ public final class GuestAdditionsDiskImage: ObservableObject {
         do {
             logger.debug(#function)
 
-            func performInstall(with digest: String) async throws {
+            let name = try Self.embeddedImageName.get()
+            let imageURL = imagesRootURL.appendingPathComponent(name.fileName)
+
+            /// The image is named after the contents of the guest app, so an image with this name can only be the one for this guest app.
+            /// It's moved into place once it's complete, which leaves an empty file as the only way for it to be unusable.
+            if let size = try? imageURL.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 {
+                logger.debug("Guest image for digest \(name.digest, privacy: .public) already exists, skipping guest image generation")
+            } else {
+                logger.debug("No guest image for digest \(name.digest, privacy: .public), generating it")
+
                 await MainActor.run { state = .installing }
 
-                try await writeGuestImage(with: digest)
-
-                await MainActor.run { state = .ready }
+                try await writeGuestImage(named: name)
             }
 
-            let digest = try computeGuestDigest()
+            removeSupersededImages(keeping: name)
 
-            /// Migrate installed image digest file from hidden file to visible file (changed in version 2.2 beta 3).
-            if FileManager.default.fileExists(atPath: _legacyInstalledImageDigestURL.path(percentEncoded: false)) {
-                do {
-                    try FileManager.default.moveItem(at: _legacyInstalledImageDigestURL, to: installedImageDigestURL)
-                } catch {
-                    logger.warning("Error moving legacy installed image digest file - \(error, privacy: .public)")
-                }
-            }
-
-            if let currentlyInstalledGuestImageDigest {
-                logger.debug("Guest app digest: \(digest, privacy: .public) / Library guest app digest: \(currentlyInstalledGuestImageDigest, privacy: .public)")
-
-                guard digest != currentlyInstalledGuestImageDigest else {
-                    logger.debug("Guest digests match, skipping guest image generation")
-
-                    await MainActor.run { state = .ready }
-
-                    return
-                }
-
-                logger.debug("Guest digests don't match, generating new guest image")
-
-                try await performInstall(with: digest)
-            } else {
-                logger.debug("No digest for currently installed image, assuming not installed. Guest app digest: \(digest, privacy: .public)")
-
-                try await performInstall(with: digest)
-            }
+            await MainActor.run { state = .ready }
         } catch {
             logger.error("Guest disk image installation failed. \(error, privacy: .public)")
 
             await MainActor.run { state = .installFailed(error) }
 
             throw error
+        }
+    }
+
+    /// Removes the images of other builds of the embedded guest app, which would otherwise pile up with every update.
+    ///
+    /// A virtual machine that's running with one of them keeps it open, so it's not affected.
+    private func removeSupersededImages(keeping name: EmbeddedGuestImageName) {
+        do {
+            let files = try FileManager.default.contentsOfDirectory(at: imagesRootURL, includingPropertiesForKeys: nil)
+
+            for file in files where name.supersedes(file.lastPathComponent) {
+                do {
+                    try FileManager.default.removeItem(at: file)
+
+                    logger.debug("Removed superseded guest image file \(file.lastPathComponent, privacy: .public)")
+                } catch {
+                    logger.warning("Couldn't remove superseded guest image file \(file.lastPathComponent, privacy: .public): \(error, privacy: .public)")
+                }
+            }
+        } catch {
+            logger.warning("Couldn't look for superseded guest images: \(error, privacy: .public)")
         }
     }
 
@@ -260,105 +253,42 @@ public final class GuestAdditionsDiskImage: ObservableObject {
         }
     }
 
-    private var imageName: String {
-        if let suffix = VBBuildType.current.guestAdditionsImageSuffix {
-            imageBaseName + suffix
-        } else {
-            imageBaseName
-        }
-    }
-
     static let imagesRootURL: URL = URL.defaultVirtualBuddyLibraryURL.appendingPathComponent("_GuestImage")
 
     private var imagesRootURL: URL { Self.imagesRootURL }
 
-    /// Before version 2.2 beta 3, guest image digests were hidden files, but this was changed to make
-    /// it easier for users and developers to delete all existing guest images alongside their digests in Finder.
-    private var _legacyInstalledImageDigestURL: URL {
-        imagesRootURL
-            .appendingPathComponent("." + imageName)
-            .appendingPathExtension("digest")
+    /// The name of the image for the guest app that's embedded in this build of VirtualBuddy.
+    ///
+    /// The embedded guest app can't change without VirtualBuddy itself being replaced, so this is only figured out once.
+    private static let embeddedImageName = Result {
+        EmbeddedGuestImageName(
+            buildSuffix: VBBuildType.current.guestAdditionsImageSuffix ?? "",
+            digest: try GuestAppBundleDigest.compute(for: Bundle.embeddedGuestApp.bundleURL)
+        )
     }
 
-    private var installedImageDigestURL: URL {
+    private func catalogImageURL(for id: CatalogLegacyGuestAppVersion.ID) -> URL {
         imagesRootURL
-            .appendingPathComponent(imageName)
-            .appendingPathExtension("digest")
+            .appendingPathComponent(id)
+            .appendingPathExtension("dmg")
     }
 
-    public var installedImageURL: URL {
+    /// Where the image is once it's been installed, `nil` if that can't be determined.
+    ///
+    /// The image for the embedded guest app is named after the contents of the app, so that an image
+    /// left behind by another build can never be mistaken for the current one.
+    public var installedImageURL: URL? {
         switch source {
         case .embedded:
-            imagesRootURL
-                .appendingPathComponent(imageName)
-                .appendingPathExtension("dmg")
+            (try? Self.embeddedImageName.get()).map { imagesRootURL.appendingPathComponent($0.fileName) }
         case .catalog(let id):
-            imagesRootURL
-                .appendingPathComponent(id)
-                .appendingPathExtension("dmg")
+            catalogImageURL(for: id)
         }
-    }
-
-    // MARK: Digest
-
-    private var currentlyInstalledGuestImageDigest: String? {
-        /// Ignore installed image digest unless the image itself exists.
-        guard FileManager.default.fileExists(atPath: installedImageURL.path(percentEncoded: false)) else {
-            logger.notice("Ignoring installed guest image digest because the guest image itself doesn't exist")
-            return nil
-        }
-
-        guard FileManager.default.fileExists(atPath: installedImageDigestURL.path(percentEncoded: false)) else {
-            return nil
-        }
-        do {
-            return try String(contentsOf: installedImageDigestURL)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch {
-            logger.error("Failed to read installed image digest at \(self.installedImageDigestURL.path): \(error, privacy: .public)")
-
-            return nil
-        }
-    }
-
-    private func computeGuestDigest() throws -> String {
-        guard let enumerator = FileManager.default.enumerator(at: Bundle.embeddedGuestApp.bundleURL, includingPropertiesForKeys: [.contentTypeKey]) else {
-            throw Failure("Couldn't instantiate file enumerator for computing guest app bundle digest")
-        }
-
-        var hash = SHA256()
-
-        while let url = enumerator.nextObject() as? URL {
-            guard let values = try? url.resourceValues(forKeys: [.contentTypeKey]),
-                  let contentType = values.contentType
-            else { continue }
-
-            guard contentType.conforms(to: .executable),
-                  !contentType.conforms(to: .directory)
-            else { continue }
-
-            #if DEBUG
-            logger.debug("Computing hash for \(url.lastPathComponent)")
-            #endif
-
-            do {
-                let data = try Data(contentsOf: url, options: .mappedIfSafe)
-
-                hash.update(data: data)
-            } catch {
-                logger.warning("Couldn't compute hash for \(url.lastPathComponent): \(error, privacy: .public)")
-            }
-        }
-
-        let digest = hash.finalize()
-        let hashStr = digest.map { String(format: "%02x", $0) }.joined()
-
-        return hashStr
     }
 
     // MARK: Installation
 
-    private func writeGuestImage(with digest: String) async throws {
+    private func writeGuestImage(named name: EmbeddedGuestImageName) async throws {
         let scriptPath = try generatorScriptURL.path
         let guestPath = Bundle.embeddedGuestApp.bundlePath
         let size = computeImageSizeInMB(guestAppURL: Bundle.embeddedGuestApp.bundleURL)
@@ -366,9 +296,9 @@ public final class GuestAdditionsDiskImage: ObservableObject {
         let args: [String] = [
             scriptPath,
             guestPath,
-            digest,
+            name.digest,
             "\(size)MB",
-            imageName
+            name.baseName
         ]
 
         let p = Process()
@@ -404,7 +334,7 @@ public final class GuestAdditionsDiskImage: ObservableObject {
             }
         }
 
-        logger.notice("Guest additions disk image generated at \(self.installedImageURL.path, privacy: .public)")
+        logger.notice("Guest additions disk image generated: \(name.fileName, privacy: .public)")
     }
 
 }
@@ -465,11 +395,9 @@ extension VZVirtioBlockDeviceConfiguration {
         }
         let image = GuestAdditionsDiskImage(source: configuration.guestAppDiskImageSource)
 
-        let guestImagePath = FilePath(image.installedImageURL)
+        guard let url = image.installedImageURL, FilePath(url).exists else { return nil }
 
-        guard guestImagePath.exists else { return nil }
-
-        return guestImagePath.url
+        return url
     }
 
     static func guestAdditionsDisk(imageURL: URL) throws -> VZVirtioBlockDeviceConfiguration {

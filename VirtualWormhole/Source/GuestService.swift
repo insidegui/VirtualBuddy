@@ -16,6 +16,10 @@ final class GuestServiceContext {
     var hostCapabilities: Set<String> = []
     /// What the connected guest has announced that it supports. Only known to the host.
     var guestCapabilities: Set<String> = []
+    /// The build of the connected guest app, if it's recent enough to report it. Only known to the host.
+    var guestAppBuild: GuestAppBuild?
+    /// Whether the connected guest app has reported that it couldn't install the update offered by the host. Only known to the host.
+    var guestAppUpdateFailed = false
 
     init(connection: any GuestConnection, endpoint: GuestEndpoint, requestTimeout: Duration) {
         self.connection = connection

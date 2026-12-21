@@ -279,9 +279,9 @@ public final class VMController: ObservableObject {
         guestAppearanceObservation = newInstance.$guestAppearance
             .sink { [weak self] in self?.guestAppearance = $0 }
 
-        guestAppUpdateObservation = newInstance.$guestAppNeedsRestartToUpdate
+        guestAppIssueObservation = newInstance.$guestAppIssue
             .removeDuplicates()
-            .sink { [weak self] in self?.guestAppNeedsRestartToUpdate = $0 }
+            .sink { [weak self] in self?.guestAppIssue = $0 }
         
         return newInstance
     }
@@ -290,7 +290,7 @@ public final class VMController: ObservableObject {
 
     private var guestConnectionObservation: AnyCancellable?
     private var guestAppearanceObservation: AnyCancellable?
-    private var guestAppUpdateObservation: AnyCancellable?
+    private var guestAppIssueObservation: AnyCancellable?
 
     @Published public private(set) var guestAppearance: GuestAppearanceState?
 
@@ -310,12 +310,12 @@ public final class VMController: ObservableObject {
     @Published
     public private(set) var isGuestAppConnected = false
 
-    /// Whether the guest app running in the virtual machine is outdated and can only be updated by restarting the virtual machine.
+    /// What the user has to do something about for the guest app in the running virtual machine to work or be up to date, if anything.
     ///
-    /// This only happens once per virtual machine, for a session that was saved while running a guest app that predates
-    /// updates delivered over the connection to the host. Guest apps from then on are updated without a restart.
+    /// A guest app that's outdated is only reported when it can't update itself over its connection to the host,
+    /// which is what's expected from guest apps that predate that. Guest apps from then on are updated without anything being asked of the user.
     @Published
-    public private(set) var guestAppNeedsRestartToUpdate = false
+    public private(set) var guestAppIssue: GuestAppIssue?
 
     public var clipboardSharingEnabled: Bool {
         if state.isActive, let instance { return instance.effectiveModel.clipboardSharingEnabled }
@@ -733,41 +733,34 @@ public final class VMController: ObservableObject {
         }
     }
 
+    /// The failure is the same for every virtual machine until VirtualBuddy is relaunched, so it only interrupts the user once.
+    /// After that, it's reported by the guest app status of each virtual machine that's affected.
+    private static var hasPresentedGuestDiskImageErrorAlert = false
+
     private func runGuestDiskImageErrorAlert(error: Error) {
         logger.debug(#function)
 
-        let alertSuppressionKey = "VBGuestDiskImageAlertSuppressed"
-
-        guard !UserDefaults.standard.bool(forKey: alertSuppressionKey) else {
-            logger.debug("Guest disk image error alert suppressed, ignoring error.")
+        guard !Self.hasPresentedGuestDiskImageErrorAlert else {
+            logger.debug("Guest disk image error alert has already been presented, ignoring error.")
             return
         }
+
+        Self.hasPresentedGuestDiskImageErrorAlert = true
 
         let alert = NSAlert()
         alert.messageText = "Guest App Image Error"
         alert.informativeText =
         """
-        An error occurred when VirtualBuddy attempted to generate the disk image for the guest app. Restarting the app might fix it.
-        
-        The virtual machine will boot normally, but the guest app disk image will not be mounted.
-        
-        If the virtual machine already has the guest app installed, it will not be updated to the latest version.
-        
-        \(error)
+        VirtualBuddy couldn’t prepare the disk image that has the VirtualBuddyGuest app. Relaunching VirtualBuddy might fix it.
+
+        The virtual machine will start normally, but without the “Guest” disk, so VirtualBuddyGuest can’t be installed from it.
+
+        \(error.localizedDescription)
         """
 
         alert.addButton(withTitle: "Continue")
-        alert.showsSuppressionButton = true
 
         alert.runModal()
-
-        if let suppressionButton = alert.suppressionButton,
-           suppressionButton.state == .on
-        {
-            logger.info("Guest disk image error alert will be suppressed in the future.")
-
-            UserDefaults.standard.set(true, forKey: alertSuppressionKey)
-        }
     }
 
     // MARK: Pausing, Stopping

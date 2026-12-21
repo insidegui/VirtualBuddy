@@ -30,7 +30,12 @@ public struct GuestAppBuild: Codable, Sendable, Equatable {
     /// the replacement can't be older than what's installed, and it must support the guest's operating system.
     /// Builds with the same version can replace each other, which is what allows development builds to be updated.
     public func isUpdate(over installed: GuestAppBuild, on systemVersion: OperatingSystemVersion) -> Bool {
-        cdHash != installed.cdHash && version >= installed.version && supports(systemVersion)
+        installed.isOutdated(comparedTo: self) && supports(systemVersion)
+    }
+
+    /// Whether the build would be replaced by the specified build, leaving aside what the guest's operating system supports.
+    public func isOutdated(comparedTo current: GuestAppBuild) -> Bool {
+        cdHash != current.cdHash && current.version >= version
     }
 }
 

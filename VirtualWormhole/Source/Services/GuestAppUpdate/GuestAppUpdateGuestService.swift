@@ -50,6 +50,8 @@ struct GuestAppUpdateRequest: VMMessage {
     enum Action: Codable, Sendable {
         case query
         case download(cdHash: String, transfer: UUID)
+        /// The build offered by the host was downloaded, but the guest couldn't get it ready to be installed.
+        case failed(cdHash: String, reason: String)
     }
     let session: UUID
     let action: Action
@@ -58,6 +60,7 @@ struct GuestAppUpdateRequest: VMMessage {
 enum GuestAppUpdateReply: VMMessage {
     case build(GuestAppBuild)
     case sent
+    case acknowledged
     case failure(String)
 }
 
@@ -155,9 +158,11 @@ final class GuestAppUpdateGuestService: GuestService {
 
         do {
             staged = (offered, try await installer.stage(archive, offered))
-        } catch let error as GuestAppUpdateInstaller.Rejection {
+        } catch {
             try requireSession(token)
-            rejected.insert(offered.cdHash)
+            if error is GuestAppUpdateInstaller.Rejection { rejected.insert(offered.cdHash) }
+            /// Nothing else tells the host that this app is going to stay outdated, which it lets the user know about.
+            _ = try? await request(.failed(cdHash: offered.cdHash, reason: error.localizedDescription), session: token, timeout: requestTimeout)
             throw error
         }
 
@@ -211,6 +216,25 @@ final class GuestAppUpdateGuestService: GuestService {
             try requireSession(request.session)
             try await connection.sendFile(at: archive, metadata: TransferIdentity(session: request.session, operation: transfer, purpose: .guestAppUpdate).metadata)
             return .sent
+        case .failed(let cdHash, let reason):
+            guard cdHash == source.build.cdHash else { return .acknowledged }
+            /// The reason comes from the guest, which is why it's only ever logged, and not in full.
+            logger.error("The guest app couldn't install the update to build \(source.build.version, privacy: .public): \(String(reason.prefix(512)), privacy: .public)")
+            context.guestAppUpdateFailed = true
+            return .acknowledged
+        }
+    }
+
+    /// Records which build of the guest app has connected, next to the one that the host has.
+    /// This is what tells whether an outdated guest app was the cause when something isn't working in a virtual machine.
+    func logConnectedGuestAppBuild() {
+        let offered = source.map { "build \($0.build.version) (\($0.build.cdHash))" } ?? "no updates"
+        let supportsUpdates = context.guestCapabilities.contains(Self.capability)
+
+        if let build = context.guestAppBuild {
+            logger.notice("Guest app connected: build \(build.version, privacy: .public) (\(build.cdHash, privacy: .public)), updates over the connection: \(supportsUpdates, privacy: .public). Host offers \(offered, privacy: .public)")
+        } else {
+            logger.notice("Guest app connected without reporting its build, updates over the connection: \(supportsUpdates, privacy: .public). Host offers \(offered, privacy: .public)")
         }
     }
 }
@@ -221,10 +245,23 @@ extension HostGuestSession {
         engine.updates.source = source
     }
 
-    /// Whether the connected guest app is too old to be updated over the connection, while the host is offering updates.
+    /// Whether the connected guest app is outdated and isn't going to be updated over the connection, while the host is offering updates.
     ///
-    /// Such a guest app can only be updated from the guest disk image, the next time it's launched.
-    public var guestAppPredatesUpdates: Bool {
-        engine.isConnected && engine.updates.source != nil && !engine.guestCapabilities.contains(GuestAppUpdateGuestService.capability)
+    /// That's the case for a guest app that's too old to be updated this way, and for one that has
+    /// reported that it couldn't install the update. Either can only be updated from the guest disk image.
+    public var guestAppCannotBeUpdated: Bool {
+        guard engine.isConnected, let source = engine.updates.source else { return false }
+
+        guard engine.guestCapabilities.contains(GuestAppUpdateGuestService.capability) else {
+            /// Every guest app that's not older than the one being offered is able to report its build.
+            guard let build = engine.guestAppBuild else { return true }
+
+            return build.isOutdated(comparedTo: source.build)
+        }
+
+        return engine.guestAppUpdateFailed
     }
+
+    /// The build of the connected guest app, `nil` if it's not connected or too old to report it.
+    public var guestAppBuild: GuestAppBuild? { engine.guestAppBuild }
 }

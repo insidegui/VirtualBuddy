@@ -74,6 +74,8 @@ public final class GuestHostSession {
     public func importDomain(with id: String) async throws { try await engine.importDomain(id) }
     /// Allows the host to update the guest app the next time it connects.
     public func configureAppUpdates(_ installer: GuestAppUpdateInstaller) { engine.updates.installer = installer }
+    /// Tells the host which build of the guest app this is, the next time it connects.
+    public func reportAppBuild(_ build: GuestAppBuild) { engine.appBuild = build }
 
     public func prepareForTermination() async {
         await withTaskGroup(of: Void.self) { group in
@@ -113,6 +115,11 @@ final class GuestSessionEngine {
 
     var isConnected: Bool { context.isConnected }
     var guestCapabilities: Set<String> { context.guestCapabilities }
+    /// The build of the connected guest app, as known to the host.
+    var guestAppBuild: GuestAppBuild? { context.guestAppBuild }
+    var guestAppUpdateFailed: Bool { context.guestAppUpdateFailed }
+    /// Set on the guest to report which build of the guest app it is.
+    var appBuild: GuestAppBuild?
     var onDesktopPicture: ((GuestDesktopPicture) -> Void)? {
         get { pictures.onDesktopPicture }
         set { pictures.onDesktopPicture = newValue }
@@ -193,6 +200,8 @@ final class GuestSessionEngine {
         context.isConnected = false
         context.hostCapabilities = []
         context.guestCapabilities = []
+        context.guestAppBuild = nil
+        context.guestAppUpdateFailed = false
         lifecycle.invalidate()
         for service in services { service.invalidate() }
     }
@@ -219,7 +228,7 @@ final class GuestSessionEngine {
                 TunnelGuestService.capability, DebugGuestService.capability, DebugGuestService.provisioningCapability,
                 DebugGuestService.preflightCapability, GuestAppUpdateGuestService.capability
             ]
-            let reply = try await context.connection.request(InitializeGuest(session: token, capabilities: capabilities), reply: InitializeGuestReply.self, timeout: context.requestTimeout)
+            let reply = try await context.connection.request(InitializeGuest(session: token, capabilities: capabilities, appBuild: appBuild), reply: InitializeGuestReply.self, timeout: context.requestTimeout)
             try context.requireSession(token)
             context.hostCapabilities = reply.capabilities ?? []
             activate(notifications: reply.notifications)
@@ -234,6 +243,8 @@ final class GuestSessionEngine {
         debugging.supportsPreflight = request.payload.capabilities?.contains(DebugGuestService.preflightCapability) == true
         debugging.supportsProvisioning = request.payload.capabilities?.contains(DebugGuestService.provisioningCapability) == true
         context.guestCapabilities = request.payload.capabilities ?? []
+        context.guestAppBuild = request.payload.appBuild
+        updates.logConnectedGuestAppBuild()
         let token = request.payload.session
         context.session = token
         lifecycle.schedule { [self] in

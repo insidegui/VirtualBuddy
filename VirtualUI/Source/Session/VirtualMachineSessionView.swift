@@ -108,7 +108,7 @@ public struct VirtualMachineSessionView: View {
                     ToolbarItem(placement: .primaryAction) {
                         GuestAppStatusControl(
                             status: guestAppStatus,
-                            needsRestartToUpdate: controller.guestAppNeedsRestartToUpdate,
+                            issue: controller.guestAppIssue,
                             clipboardSharingEnabled: controller.clipboardSharingEnabled,
                             appearance: controller.guestAppearance,
                             automaticallySyncAppearance: $controller.automaticallySyncGuestAppearance,

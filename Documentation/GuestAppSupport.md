@@ -16,6 +16,11 @@ VirtualBuddyGuest updates itself when you update VirtualBuddy, including in a VM
 
 A VM that was saved with an older VirtualBuddyGuest, from before it could update itself this way, needs to be shut down and started again once. The guest app icon in the VM window’s toolbar turns orange and tells you when that’s the case. After that restart, updates no longer require one. Legacy guest apps are not updated automatically.
 
+The same icon tells you about the other cases where VirtualBuddyGuest needs your attention, along with what to do:
+
+- VirtualBuddyGuest is outdated and couldn’t update itself. Install it again from the “Guest” disk in the VM.
+- VirtualBuddy couldn’t prepare the “Guest” disk, so the VM is running without it. Quit VirtualBuddy, open it again, then restart the VM.
+
 `GuestAppSupport` applies the same policy to configuration UI, guest installer attachment, and guest communication startup. The latest app’s minimum OS comes from its embedded `LSMinimumSystemVersion`. Unsupported guests skip installer preparation and attachment even if an existing configuration has the guest app enabled.
 
 As with the guest app version picker, OS detection uses restore-image metadata, which records the OS used to create the VM rather than inspecting the running guest. Imported VMs without this metadata use their explicit legacy app selection. Unknown VMs without an override use the latest app. Existing macOS 12 overrides remain recognizable so the UI can flag them as unsupported.

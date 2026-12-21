@@ -6,8 +6,8 @@ import ManagedPreferencesUI
 /// Toolbar indicator for the status of the VirtualBuddyGuest app in a running virtual machine.
 struct GuestAppStatusControl: View {
     var status: GuestAppConnectionStatus
-    /// Whether the guest app is outdated and can only be updated by restarting the virtual machine.
-    var needsRestartToUpdate = false
+    /// What the user has to do something about for the guest app to work or be up to date, if anything.
+    var issue: GuestAppIssue? = nil
     var clipboardSharingEnabled = true
     var appearance: GuestAppearanceState? = nil
     var automaticallySyncAppearance: Binding<Bool> = .constant(false)
@@ -29,22 +29,22 @@ struct GuestAppStatusControl: View {
                     .opacity(status == .connected ? 1 : 0.6)
                     .overlay(alignment: .bottomTrailing) {
                         Circle()
-                            .fill(needsRestartToUpdate ? .orange : status.indicatorColor)
+                            .fill(issue == nil ? status.indicatorColor : .orange)
                             .frame(width: 6, height: 6)
                             .offset(x: 3, y: 2)
                     }
             }
             .labelStyle(.iconOnly)
         }
-        .help(needsRestartToUpdate ? "VirtualBuddyGuest Needs an Update" : status.title)
-        .task(id: needsRestartToUpdate) {
-            /// The restart is easy to miss behind the indicator alone, so the explanation is brought up when it becomes needed.
-            if needsRestartToUpdate { isShowingDetail = true }
+        .help(issue?.summary ?? status.title)
+        .task(id: issue) {
+            /// What needs to be done is easy to miss behind the indicator alone, so the explanation is brought up when it becomes needed.
+            if issue != nil { isShowingDetail = true }
         }
         .popover(isPresented: $isShowingDetail, arrowEdge: .bottom) {
             GuestAppStatusDetail(
                 status: status,
-                needsRestartToUpdate: needsRestartToUpdate,
+                issue: issue,
                 clipboardSharingEnabled: clipboardSharingEnabled,
                 isDarkModeEnabled: appearance?.isDarkModeEnabled,
                 isUpdatingAppearance: appearance?.isUpdating ?? false,
@@ -58,7 +58,7 @@ struct GuestAppStatusControl: View {
 
 private struct GuestAppStatusDetail: View {
     var status: GuestAppConnectionStatus
-    var needsRestartToUpdate = false
+    var issue: GuestAppIssue? = nil
     var clipboardSharingEnabled = true
     var isDarkModeEnabled: Bool? = nil
     var isUpdatingAppearance = false
@@ -69,7 +69,12 @@ private struct GuestAppStatusDetail: View {
     @ManagedValue(for: .disableGuestApp, schema: VirtualBuddyManagedPreferences.schema, default: false)
     private var guestAppMountingDisabled: Bool
 
-    private var showsInstallTutorial: Bool { status == .disconnected || status == .unknown }
+    /// Installing from the guest disk isn't possible when the virtual machine is running without it.
+    private var showsInstallTutorial: Bool {
+        if case .diskImageUnavailable = issue { return false }
+
+        return status == .disconnected || status == .unknown
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -85,8 +90,8 @@ private struct GuestAppStatusDetail: View {
             Text(status.explanation)
                 .foregroundStyle(.secondary)
 
-            if needsRestartToUpdate {
-                GuestAppRestartToUpdateNotice()
+            if let issue {
+                GuestAppIssueNotice(issue: issue)
             }
 
             if status == .connected || status == .disconnected {
@@ -151,25 +156,28 @@ private struct GuestAppStatusDetail: View {
     }
 }
 
-/// Shown when the guest app can't be updated while the virtual machine is running.
-private struct GuestAppRestartToUpdateNotice: View {
+/// Shown when there's something the user has to do for the guest app to work or be up to date.
+private struct GuestAppIssueNotice: View {
+    var issue: GuestAppIssue
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Guest App Update")
+                Text(issue.title)
 
                 Spacer()
 
-                Image(systemName: "arrow.triangle.2.circlepath")
+                Image(systemName: issue.symbolName)
                     .accessibilityHidden(true)
                     .foregroundStyle(.tertiary)
             }
             .font(.headline.weight(.medium))
 
-            Text("Shut down this virtual machine, then start it again in VirtualBuddy.")
+            Text(issue.instructions)
 
-            Text("Restarting macOS won’t install the update. After this update, the new version can update itself automatically without restarting.")
+            Text(issue.explanation)
                 .foregroundStyle(.secondary)
+                .textSelection(.enabled)
         }
         .font(.callout)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -216,6 +224,52 @@ private struct GuestAppearanceControls: View {
             }
         }
         .toggleStyle(.checkbox)
+    }
+}
+
+private extension GuestAppIssue {
+    /// What the toolbar indicator says about the issue.
+    var summary: String {
+        switch self {
+        case .needsRestartToUpdate, .needsManualUpdate: "VirtualBuddyGuest Needs an Update"
+        case .diskImageUnavailable: "The Guest Disk Is Unavailable"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .needsRestartToUpdate, .needsManualUpdate: "Guest App Update"
+        case .diskImageUnavailable: "Guest Disk Unavailable"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .needsRestartToUpdate, .needsManualUpdate: "arrow.triangle.2.circlepath"
+        case .diskImageUnavailable: "externaldrive.badge.exclamationmark"
+        }
+    }
+
+    var instructions: String {
+        switch self {
+        case .needsRestartToUpdate:
+            "Shut down this virtual machine, then start it again in VirtualBuddy."
+        case .needsManualUpdate:
+            "In the virtual machine, select the “Guest” disk in the Finder sidebar, then double-click the VirtualBuddyGuest app icon."
+        case .diskImageUnavailable:
+            "Quit VirtualBuddy and open it again, then restart this virtual machine."
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .needsRestartToUpdate:
+            "Restarting macOS won’t install the update. After this update, the new version can update itself automatically without restarting."
+        case .needsManualUpdate:
+            "The version that’s running in this virtual machine is outdated and didn’t update itself. After this update, the new version can update itself automatically."
+        case .diskImageUnavailable(let reason):
+            "VirtualBuddy couldn’t prepare the disk that VirtualBuddyGuest is installed from, so this virtual machine is running without it. \(reason)"
+        }
     }
 }
 
@@ -269,7 +323,15 @@ private extension GuestAppConnectionStatus {
 }
 
 #Preview("Shut Down to Update") {
-    GuestAppStatusDetail(status: .connected, needsRestartToUpdate: true, isDarkModeEnabled: true)
+    GuestAppStatusDetail(status: .connected, issue: .needsRestartToUpdate, isDarkModeEnabled: true)
+}
+
+#Preview("Update from Guest Disk") {
+    GuestAppStatusDetail(status: .connected, issue: .needsManualUpdate, isDarkModeEnabled: true)
+}
+
+#Preview("Guest Disk Unavailable") {
+    GuestAppStatusDetail(status: .disconnected, issue: .diskImageUnavailable(reason: "Failed to create VirtualBuddyGuest disk image: hdiutil exit code 1"))
 }
 
 #Preview("Not Connected") {
@@ -287,7 +349,7 @@ private extension GuestAppConnectionStatus {
 #Preview("Toolbar Control") {
     HStack {
         GuestAppStatusControl(status: .connected)
-        GuestAppStatusControl(status: .connected, needsRestartToUpdate: true)
+        GuestAppStatusControl(status: .connected, issue: .needsRestartToUpdate)
         GuestAppStatusControl(status: .disconnected)
         GuestAppStatusControl(status: .unknown)
         GuestAppStatusControl(status: .disabled)
