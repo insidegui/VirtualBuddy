@@ -278,6 +278,10 @@ public final class VMController: ObservableObject {
 
         guestAppearanceObservation = newInstance.$guestAppearance
             .sink { [weak self] in self?.guestAppearance = $0 }
+
+        guestAppUpdateObservation = newInstance.$guestAppNeedsRestartToUpdate
+            .removeDuplicates()
+            .sink { [weak self] in self?.guestAppNeedsRestartToUpdate = $0 }
         
         return newInstance
     }
@@ -286,6 +290,7 @@ public final class VMController: ObservableObject {
 
     private var guestConnectionObservation: AnyCancellable?
     private var guestAppearanceObservation: AnyCancellable?
+    private var guestAppUpdateObservation: AnyCancellable?
 
     @Published public private(set) var guestAppearance: GuestAppearanceState?
 
@@ -304,6 +309,13 @@ public final class VMController: ObservableObject {
     /// Whether the guest app running in the virtual machine is currently connected to VirtualBuddy.
     @Published
     public private(set) var isGuestAppConnected = false
+
+    /// Whether the guest app running in the virtual machine is outdated and can only be updated by restarting the virtual machine.
+    ///
+    /// This only happens once per virtual machine, for a session that was saved while running a guest app that predates
+    /// updates delivered over the connection to the host. Guest apps from then on are updated without a restart.
+    @Published
+    public private(set) var guestAppNeedsRestartToUpdate = false
 
     public var clipboardSharingEnabled: Bool {
         if state.isActive, let instance { return instance.effectiveModel.clipboardSharingEnabled }

@@ -103,6 +103,16 @@ public final class VMInstance: NSObject, ObservableObject {
 
     /// Whether the guest app running in the virtual machine is currently connected to the host.
     @Published private(set) var isGuestAppConnected = false
+
+    /// Whether the guest app that's running in the virtual machine can only be updated by restarting the virtual machine.
+    ///
+    /// That's the case for a session that was restored with the guest disk image it was saved with,
+    /// when the guest app in it predates updates delivered over the connection to the host.
+    @Published private(set) var guestAppNeedsRestartToUpdate = false
+
+    /// Whether the virtual machine is running with the guest disk image that was preserved by its saved session,
+    /// which may have an older guest app than the one that's embedded in VirtualBuddy.
+    private var isUsingPreservedGuestAdditionsMedia = false
     private var guestRunTask: Task<Void, Never>?
     private var didHandleStop = false
 
@@ -273,6 +283,7 @@ public final class VMInstance: NSObject, ObservableObject {
         runtimeModel = model
         initialDisplayDevices = model.configuration.hardware.displayDevices
         guestAdditionsMediaURL = runtime.guestAdditionsMediaURL
+        isUsingPreservedGuestAdditionsMedia = restoration != nil && runtime.guestAdditionsMediaURL != nil
 
         networkAttachmentHelper?.stop()
 
@@ -305,6 +316,15 @@ public final class VMInstance: NSObject, ObservableObject {
             session.configureBetaProfiles { request in
                 try await BetaProfileStore.shared.handle(request)
             }
+        }
+        /// A guest that's using the embedded guest app is kept up to date over the connection,
+        /// which also reaches guests that are running with an outdated guest disk image.
+        if runtimeModel.configuration.systemType == .mac,
+           case .embedded = runtimeModel.configuration.guestAppDiskImageSource,
+           !VirtualBuddyManagedPreferences.guestAppDisabled,
+           let source = GuestAppUpdateSource.embedded
+        {
+            session.configureGuestAppUpdates(source)
         }
         let tunnelPolicy = ServiceTunnelPolicyMonitor()
         /// Tunnels the policy no longer allows are stopped, and ones it allows again are started, without restarting the virtual machine.
@@ -366,14 +386,21 @@ public final class VMInstance: NSObject, ObservableObject {
     }
 
     private func observeGuestConnection(in session: HostGuestSession) {
-        isGuestAppConnected = withObservationTracking {
-            session.isConnected
+        let (isConnected, needsRestartToUpdate) = withObservationTracking {
+            (session.isConnected, isUsingPreservedGuestAdditionsMedia && session.guestAppPredatesUpdates)
         } onChange: { [weak self, weak session] in
             Task { @MainActor in
                 guard let self, let session, self.guestSession === session else { return }
                 self.observeGuestConnection(in: session)
             }
         }
+
+        if needsRestartToUpdate, !guestAppNeedsRestartToUpdate {
+            logger.notice("The connected guest app can't be updated over the connection and the guest disk image is the one preserved by the saved session, a restart is needed to update it")
+        }
+
+        isGuestAppConnected = isConnected
+        guestAppNeedsRestartToUpdate = needsRestartToUpdate
     }
 
     func stopGuestCommunication() async {
@@ -383,6 +410,7 @@ public final class VMInstance: NSObject, ObservableObject {
         serviceTunnelSecurityMonitor = nil
         guestAppearance = nil
         isGuestAppConnected = false
+        guestAppNeedsRestartToUpdate = false
         guestRunTask?.cancel()
         await session?.stop()
         guestRunTask = nil

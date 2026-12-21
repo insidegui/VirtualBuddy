@@ -1,0 +1,222 @@
+import Foundation
+import VMBridge
+
+/// What the host offers to guests whose VirtualBuddyGuest app is out of date.
+public struct GuestAppUpdateSource: Sendable {
+    /// The build that the host can deliver.
+    public let build: GuestAppBuild
+    /// Provides a zip archive that has the app bundle at its root, creating it if needed.
+    public let archive: @Sendable () async throws -> URL
+
+    public init(build: GuestAppBuild, archive: @escaping @Sendable () async throws -> URL) {
+        self.build = build
+        self.archive = archive
+    }
+}
+
+/// How the guest app replaces itself with a build that was delivered by the host.
+public struct GuestAppUpdateInstaller: Sendable {
+    /// Replaces the running app with an update that's been staged.
+    ///
+    /// This is called in the middle of the service's work, which the app waits for when it quits, so it must not wait for the app to quit.
+    public typealias Apply = @MainActor @Sendable () -> Void
+
+    /// The build of the app that's running.
+    public let installedBuild: GuestAppBuild
+    /// The version of macOS that the app is running on.
+    public let systemVersion: OperatingSystemVersion
+    /// Unpacks the archive delivered by the host and makes sure that it has the expected build,
+    /// returning what applies the update once nothing would be interrupted by the app relaunching.
+    public let stage: @Sendable (_ archive: URL, _ build: GuestAppBuild) async throws -> Apply
+
+    public init(installedBuild: GuestAppBuild,
+                systemVersion: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion,
+                stage: @escaping @Sendable (_ archive: URL, _ build: GuestAppBuild) async throws -> Apply) {
+        self.installedBuild = installedBuild
+        self.systemVersion = systemVersion
+        self.stage = stage
+    }
+}
+
+struct GuestAppUpdateRequest: VMMessage {
+    enum Action: Codable, Sendable {
+        case query
+        case download(cdHash: String, transfer: UUID)
+    }
+    let session: UUID
+    let action: Action
+}
+
+enum GuestAppUpdateReply: VMMessage {
+    case build(GuestAppBuild)
+    case sent
+    case failure(String)
+}
+
+/// Updates the VirtualBuddyGuest app over the connection to the host.
+///
+/// The guest disk image can't be relied on for this, because a virtual machine keeps the image it was started with for as long
+/// as it's running, including when its session is saved and restored by a newer version of VirtualBuddy.
+/// The guest asks for the host's build every time it connects, which covers every way a guest can end up with an outdated app.
+@MainActor
+final class GuestAppUpdateGuestService: GuestService {
+    static let capability = "guestAppUpdate.v1"
+
+    /// Creating the archive and transferring it can take a while on a busy host.
+    static let downloadTimeout: Duration = .seconds(600)
+
+    /// Set on the host to offer its build of the guest app.
+    var source: GuestAppUpdateSource?
+    /// Set on the guest to allow the app to be updated.
+    var installer: GuestAppUpdateInstaller?
+    /// Whether the guest app is doing something that relaunching it would interrupt.
+    var isBusy: () -> Bool = { false }
+
+    override var transferPurpose: TransferIdentity.Purpose? { .guestAppUpdate }
+
+    private struct Incoming {
+        let destination: URL
+        var task: Task<Void, Error>?
+    }
+    private var incoming: [UUID: Incoming] = [:]
+    private var check: Task<Void, Never>?
+
+    /// An update that's waiting for the app to stop being busy. This outlives the connection, since the staged app remains valid without it.
+    private var staged: (build: GuestAppBuild, apply: GuestAppUpdateInstaller.Apply)?
+    /// Builds that couldn't be staged, which are not downloaded again for as long as the app is running.
+    private var rejected = Set<String>()
+
+    override func subscriptions() -> [Subscription] {
+        guard isHost else { return [] }
+        let requests = connection.requests(of: GuestAppUpdateRequest.self, reply: GuestAppUpdateReply.self)
+        return [{ for await request in requests { await self.respond(request) } }]
+    }
+
+    override func activate(notifications: Set<String>) {
+        guard !isHost, let installer, context.hostCapabilities.contains(Self.capability), let token = session else { return }
+        /// A check that was interrupted by a disconnect may still be staging an update.
+        let previous = check
+        check = schedule {
+            await previous?.value
+            try self.requireSession(token)
+            try await self.checkForUpdate(with: installer, session: token)
+        }
+    }
+
+    override func invalidate() {
+        super.invalidate()
+        for entry in incoming.values { entry.task?.cancel() }
+        incoming.removeAll()
+    }
+
+    override func receiveOffer(_ offer: GuestFileOffer, metadata: TransferIdentity) {
+        guard !isHost, let entry = incoming[metadata.operation], entry.task == nil else {
+            schedule { await offer.reject() }
+            return
+        }
+        incoming[metadata.operation]?.task = Task { try await offer.receive(entry.destination) }
+    }
+
+    /// Applies the staged update, unless there isn't one or the app is busy.
+    /// Called again whenever the app stops being busy.
+    func applyStagedUpdateIfIdle() {
+        guard let staged, !isBusy() else { return }
+        logger.notice("Applying guest app update to build \(staged.build.version, privacy: .public)")
+        /// An update is only applied once. If the app is somehow still running the next time it connects, the update is downloaded again.
+        self.staged = nil
+        staged.apply()
+    }
+
+    // MARK: Guest
+
+    private func checkForUpdate(with installer: GuestAppUpdateInstaller, session token: UUID) async throws {
+        guard staged == nil else { return applyStagedUpdateIfIdle() }
+
+        guard case .build(let offered) = try await request(.query, session: token, timeout: requestTimeout) else {
+            throw GuestSessionError.invalidReply
+        }
+
+        guard offered.isUpdate(over: installer.installedBuild, on: installer.systemVersion), !rejected.contains(offered.cdHash) else { return }
+
+        logger.notice("Host offers guest app build \(offered.version, privacy: .public), downloading")
+
+        let archive = FileManager.default.temporaryDirectory.appendingPathComponent("VirtualBuddyGuestUpdate-\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: archive) }
+
+        try await download(offered, to: archive, session: token)
+
+        do {
+            staged = (offered, try await installer.stage(archive, offered))
+        } catch {
+            /// An update that was interrupted can be tried again, but one that's not acceptable would only fail the same way.
+            if !(error is CancellationError), !Task.isCancelled { rejected.insert(offered.cdHash) }
+            throw error
+        }
+
+        applyStagedUpdateIfIdle()
+    }
+
+    private func download(_ build: GuestAppBuild, to destination: URL, session token: UUID) async throws {
+        let transfer = UUID()
+        incoming[transfer] = Incoming(destination: destination)
+        defer { incoming.removeValue(forKey: transfer)?.task?.cancel() }
+
+        /// The host replies after the transfer has been completed, so the offer must have been received by then.
+        guard case .sent = try await request(.download(cdHash: build.cdHash, transfer: transfer), session: token, timeout: Self.downloadTimeout),
+              let task = incoming[transfer]?.task else { throw GuestSessionError.invalidReply }
+
+        try await task.value
+        try requireSession(token)
+    }
+
+    private func request(_ action: GuestAppUpdateRequest.Action, session token: UUID, timeout: Duration) async throws -> GuestAppUpdateReply {
+        let reply = try await connection.request(GuestAppUpdateRequest(session: token, action: action), reply: GuestAppUpdateReply.self, timeout: timeout)
+        try requireSession(token)
+        if case .failure(let reason) = reply { throw GuestSessionError.remote(reason) }
+        return reply
+    }
+
+    // MARK: Host
+
+    private func respond(_ request: GuestRequest<GuestAppUpdateRequest, GuestAppUpdateReply>) {
+        let message = request.payload
+        guard isHost, message.session == session, let source, !Task.isCancelled else { return }
+        schedule {
+            do {
+                let reply = try await self.perform(message, source: source)
+                try self.requireSession(message.session)
+                try await request.reply(reply)
+            } catch {
+                try? await request.reply(.failure(error.localizedDescription))
+                throw error
+            }
+        }
+    }
+
+    private func perform(_ request: GuestAppUpdateRequest, source: GuestAppUpdateSource) async throws -> GuestAppUpdateReply {
+        switch request.action {
+        case .query:
+            return .build(source.build)
+        case .download(let cdHash, let transfer):
+            guard cdHash == source.build.cdHash else { throw GuestSessionError.remote("This build of the guest app is no longer available.") }
+            let archive = try await source.archive()
+            try requireSession(request.session)
+            try await connection.sendFile(at: archive, metadata: TransferIdentity(session: request.session, operation: transfer, purpose: .guestAppUpdate).metadata)
+            return .sent
+        }
+    }
+}
+
+extension HostGuestSession {
+    /// Offers a build of the guest app to guests that connect from now on.
+    public func configureGuestAppUpdates(_ source: GuestAppUpdateSource) {
+        engine.updates.source = source
+    }
+
+    /// Whether the connected guest app is too old to be updated over the connection, while the host is offering updates.
+    ///
+    /// Such a guest app can only be updated from the guest disk image, the next time it's launched.
+    public var guestAppPredatesUpdates: Bool {
+        engine.isConnected && engine.updates.source != nil && !engine.guestCapabilities.contains(GuestAppUpdateGuestService.capability)
+    }
+}

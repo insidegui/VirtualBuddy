@@ -14,6 +14,8 @@ final class GuestServiceContext {
     var session: UUID?
     var isConnected = false
     var hostCapabilities: Set<String> = []
+    /// What the connected guest has announced that it supports. Only known to the host.
+    var guestCapabilities: Set<String> = []
 
     init(connection: any GuestConnection, endpoint: GuestEndpoint, requestTimeout: Duration) {
         self.connection = connection

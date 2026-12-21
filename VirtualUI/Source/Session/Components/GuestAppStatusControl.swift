@@ -6,6 +6,8 @@ import ManagedPreferencesUI
 /// Toolbar indicator for the status of the VirtualBuddyGuest app in a running virtual machine.
 struct GuestAppStatusControl: View {
     var status: GuestAppConnectionStatus
+    /// Whether the guest app is outdated and can only be updated by restarting the virtual machine.
+    var needsRestartToUpdate = false
     var clipboardSharingEnabled = true
     var appearance: GuestAppearanceState? = nil
     var automaticallySyncAppearance: Binding<Bool> = .constant(false)
@@ -27,17 +29,22 @@ struct GuestAppStatusControl: View {
                     .opacity(status == .connected ? 1 : 0.6)
                     .overlay(alignment: .bottomTrailing) {
                         Circle()
-                            .fill(status.indicatorColor)
+                            .fill(needsRestartToUpdate ? .orange : status.indicatorColor)
                             .frame(width: 6, height: 6)
                             .offset(x: 3, y: 2)
                     }
             }
             .labelStyle(.iconOnly)
         }
-        .help(status.title)
+        .help(needsRestartToUpdate ? "VirtualBuddyGuest Needs an Update" : status.title)
+        .task(id: needsRestartToUpdate) {
+            /// The restart is easy to miss behind the indicator alone, so the explanation is brought up when it becomes needed.
+            if needsRestartToUpdate { isShowingDetail = true }
+        }
         .popover(isPresented: $isShowingDetail, arrowEdge: .bottom) {
             GuestAppStatusDetail(
                 status: status,
+                needsRestartToUpdate: needsRestartToUpdate,
                 clipboardSharingEnabled: clipboardSharingEnabled,
                 isDarkModeEnabled: appearance?.isDarkModeEnabled,
                 isUpdatingAppearance: appearance?.isUpdating ?? false,
@@ -51,6 +58,7 @@ struct GuestAppStatusControl: View {
 
 private struct GuestAppStatusDetail: View {
     var status: GuestAppConnectionStatus
+    var needsRestartToUpdate = false
     var clipboardSharingEnabled = true
     var isDarkModeEnabled: Bool? = nil
     var isUpdatingAppearance = false
@@ -76,6 +84,10 @@ private struct GuestAppStatusDetail: View {
 
             Text(status.explanation)
                 .foregroundStyle(.secondary)
+
+            if needsRestartToUpdate {
+                GuestAppRestartToUpdateNotice()
+            }
 
             if status == .connected || status == .disconnected {
                 LabeledContent("Clipboard Sharing", value: clipboardSharingEnabled ? "On" : "Off")
@@ -136,6 +148,25 @@ private struct GuestAppStatusDetail: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Shown when the guest app can't be updated while the virtual machine is running.
+private struct GuestAppRestartToUpdateNotice: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Restart to Update VirtualBuddyGuest", systemImage: "arrow.triangle.2.circlepath")
+                .font(.subheadline.weight(.medium))
+
+            Text("This virtual machine is running an older version of VirtualBuddyGuest. Shut it down and start it again to update.")
+
+            Text("You only need to do this once. From then on, VirtualBuddyGuest updates itself while the virtual machine is running.")
+                .foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -229,6 +260,10 @@ private extension GuestAppConnectionStatus {
     GuestAppStatusDetail(status: .connected)
 }
 
+#Preview("Needs Restart to Update") {
+    GuestAppStatusDetail(status: .connected, needsRestartToUpdate: true, isDarkModeEnabled: true)
+}
+
 #Preview("Not Connected") {
     GuestAppStatusDetail(status: .disconnected)
 }
@@ -244,6 +279,7 @@ private extension GuestAppConnectionStatus {
 #Preview("Toolbar Control") {
     HStack {
         GuestAppStatusControl(status: .connected)
+        GuestAppStatusControl(status: .connected, needsRestartToUpdate: true)
         GuestAppStatusControl(status: .disconnected)
         GuestAppStatusControl(status: .unknown)
         GuestAppStatusControl(status: .disabled)

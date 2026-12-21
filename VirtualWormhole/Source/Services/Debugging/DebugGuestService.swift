@@ -52,6 +52,11 @@ final class DebugGuestService: GuestService {
     private var preparing: Task<Void, Never>?
     private var exports: [UUID: Task<Void, Never>] = [:]
 
+    /// Whether a debug run is being prepared or served by this guest.
+    var isRunning: Bool { run != nil }
+    /// Called on the guest whenever a debug run ends.
+    var onRunEnded: (() -> Void)?
+
     override func subscriptions() -> [Subscription] {
         guard !isHost else { return [] }
         let requests = connection.requests(of: DebugRequest.self, reply: DebugReply.self)
@@ -75,7 +80,9 @@ final class DebugGuestService: GuestService {
                 withExtendedLifetime(run) {}
             }
         }
+        let ended = run != nil
         run = nil
+        if ended { onRunEnded?() }
     }
 
     override func invalidate() {

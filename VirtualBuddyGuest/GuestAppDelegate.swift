@@ -84,6 +84,10 @@ final class GuestAppDelegate: NSObject, NSApplicationDelegate {
 
         launchAtLoginManager.autoEnableIfNeeded()
 
+        if let updateInstaller = installer.makeUpdateInstaller() {
+            hostConnection.configureAppUpdates(updateInstaller)
+        }
+
         connectionTask = hostConnection.start()
 
         Task {
