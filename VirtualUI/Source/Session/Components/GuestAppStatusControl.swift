@@ -155,12 +155,20 @@ private struct GuestAppStatusDetail: View {
 private struct GuestAppRestartToUpdateNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("VirtualBuddyGuest Update", systemImage: "arrow.triangle.2.circlepath")
-                .font(.subheadline.weight(.medium))
+            HStack {
+                Text("Guest App Update")
 
-            Text("This virtual machine is running an older version of VirtualBuddyGuest. Shut it down and start it again to update.")
+                Spacer()
 
-            Text("You only need to do this once. From then on, VirtualBuddyGuest updates itself while the virtual machine is running.")
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .accessibilityHidden(true)
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.headline.weight(.medium))
+
+            Text("Shut down this virtual machine, then start it again in VirtualBuddy.")
+
+            Text("Restarting macOS won’t install the update. After this update, the new version can update itself automatically without restarting.")
                 .foregroundStyle(.secondary)
         }
         .font(.callout)
@@ -260,7 +268,7 @@ private extension GuestAppConnectionStatus {
     GuestAppStatusDetail(status: .connected)
 }
 
-#Preview("Needs Restart to Update") {
+#Preview("Shut Down to Update") {
     GuestAppStatusDetail(status: .connected, needsRestartToUpdate: true, isDarkModeEnabled: true)
 }
 
