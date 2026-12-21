@@ -27,7 +27,7 @@ public struct GuestAppUpdateInstaller: Sendable {
     /// Replaces the running app with an update that's been staged.
     ///
     /// This is called in the middle of the service's work, which the app waits for when it quits, so it must not wait for the app to quit.
-    public typealias Apply = @MainActor @Sendable () -> Void
+    public typealias Apply = @MainActor @Sendable () throws -> Void
 
     /// The build of the app that's running.
     public let installedBuild: GuestAppBuild
@@ -50,7 +50,7 @@ struct GuestAppUpdateRequest: VMMessage {
     enum Action: Codable, Sendable {
         case query
         case download(cdHash: String, transfer: UUID)
-        /// The build offered by the host was downloaded, but the guest couldn't get it ready to be installed.
+        /// The guest couldn't download, stage, or launch the offered build.
         case failed(cdHash: String, reason: String)
     }
     let session: UUID
@@ -72,6 +72,9 @@ enum GuestAppUpdateReply: VMMessage {
 @MainActor
 final class GuestAppUpdateGuestService: GuestService {
     static let capability = "guestAppUpdate.v1"
+    static let installationDisabled = "guestAppUpdate.disabled"
+    /// The first hosts supporting updates can't decode a failure request.
+    static let failureReporting = "guestAppUpdate.failure.v1"
 
     /// Creating the archive and transferring it can take a while on a busy host.
     static let downloadTimeout: Duration = .seconds(600)
@@ -135,7 +138,13 @@ final class GuestAppUpdateGuestService: GuestService {
         logger.notice("Applying guest app update to build \(staged.build.version, privacy: .public)")
         /// An update is only applied once. If the app is somehow still running the next time it connects, the update is downloaded again.
         self.staged = nil
-        staged.apply()
+        do {
+            try staged.apply()
+        } catch {
+            log(error)
+            guard let token = session else { return }
+            schedule { await self.reportFailure(for: staged.build, reason: error.localizedDescription, session: token) }
+        }
     }
 
     // MARK: Guest
@@ -147,26 +156,34 @@ final class GuestAppUpdateGuestService: GuestService {
             throw GuestSessionError.invalidReply
         }
 
-        guard offered.isUpdate(over: installer.installedBuild, on: installer.systemVersion), !rejected.contains(offered.cdHash) else { return }
+        guard offered.isUpdate(over: installer.installedBuild, on: installer.systemVersion) else { return }
+        guard !rejected.contains(offered.cdHash) else {
+            // Failure state belongs to the connection, but the validation decision survives it.
+            await reportFailure(for: offered, reason: "Previously rejected during validation.", session: token)
+            return
+        }
 
         logger.notice("Host offers guest app build \(offered.version, privacy: .public), downloading")
 
         let archive = FileManager.default.temporaryDirectory.appendingPathComponent("VirtualBuddyGuestUpdate-\(UUID().uuidString).zip")
         defer { try? FileManager.default.removeItem(at: archive) }
 
-        try await download(offered, to: archive, session: token)
-
         do {
+            try await download(offered, to: archive, session: token)
             staged = (offered, try await installer.stage(archive, offered))
         } catch {
             try requireSession(token)
             if error is GuestAppUpdateInstaller.Rejection { rejected.insert(offered.cdHash) }
-            /// Nothing else tells the host that this app is going to stay outdated, which it lets the user know about.
-            _ = try? await request(.failed(cdHash: offered.cdHash, reason: error.localizedDescription), session: token, timeout: requestTimeout)
+            await reportFailure(for: offered, reason: error.localizedDescription, session: token)
             throw error
         }
 
         applyStagedUpdateIfIdle()
+    }
+
+    private func reportFailure(for build: GuestAppBuild, reason: String, session token: UUID) async {
+        guard session == token, !Task.isCancelled, context.hostCapabilities.contains(Self.failureReporting) else { return }
+        _ = try? await request(.failed(cdHash: build.cdHash, reason: String(reason.prefix(512))), session: token, timeout: requestTimeout)
     }
 
     private func download(_ build: GuestAppBuild, to destination: URL, session token: UUID) async throws {
@@ -200,6 +217,10 @@ final class GuestAppUpdateGuestService: GuestService {
                 try self.requireSession(message.session)
                 try await request.reply(reply)
             } catch {
+                guard self.session == message.session, !Task.isCancelled else { return }
+                if case .download(let hash, _) = message.action, hash == source.build.cdHash {
+                    self.context.guestAppUpdateFailed = true
+                }
                 try? await request.reply(.failure(error.localizedDescription))
                 throw error
             }
@@ -229,7 +250,7 @@ final class GuestAppUpdateGuestService: GuestService {
     /// This is what tells whether an outdated guest app was the cause when something isn't working in a virtual machine.
     func logConnectedGuestAppBuild() {
         let offered = source.map { "build \($0.build.version) (\($0.build.cdHash))" } ?? "no updates"
-        let supportsUpdates = context.guestCapabilities.contains(Self.capability)
+        let supportsUpdates = context.guestCapabilities.contains(Self.capability) && !context.guestCapabilities.contains(Self.installationDisabled)
 
         if let build = context.guestAppBuild {
             logger.notice("Guest app connected: build \(build.version, privacy: .public) (\(build.cdHash, privacy: .public)), updates over the connection: \(supportsUpdates, privacy: .public). Host offers \(offered, privacy: .public)")
@@ -252,12 +273,9 @@ extension HostGuestSession {
     public var guestAppCannotBeUpdated: Bool {
         guard engine.isConnected, let source = engine.updates.source else { return false }
 
-        guard engine.guestCapabilities.contains(GuestAppUpdateGuestService.capability) else {
-            /// Every guest app that's not older than the one being offered is able to report its build.
-            guard let build = engine.guestAppBuild else { return true }
-
-            return build.isOutdated(comparedTo: source.build)
-        }
+        if let build = engine.guestAppBuild, !build.isOutdated(comparedTo: source.build) { return false }
+        if !engine.guestCapabilities.contains(GuestAppUpdateGuestService.capability) { return true }
+        if engine.guestCapabilities.contains(GuestAppUpdateGuestService.installationDisabled) { return engine.guestAppBuild != nil }
 
         return engine.guestAppUpdateFailed
     }

@@ -64,17 +64,6 @@ public final class GuestAdditionsDiskImage: ObservableObject {
             case .catalog: .downloading
             }
         }
-
-        /// Whether a successful installation remains valid for as long as the app is running.
-        ///
-        /// That's the case for the embedded guest app, which can't change without the app itself being replaced,
-        /// whereas an image from the catalog has to be checked against the catalog every time.
-        var installsOncePerLaunch: Bool {
-            switch self {
-            case .embedded: true
-            case .catalog: false
-            }
-        }
     }
 
     private let source: Source
@@ -89,7 +78,8 @@ public final class GuestAdditionsDiskImage: ObservableObject {
 
     private let installationLock = NSLock()
 
-    /// The installation that's currently in progress, or the one that has succeeded for sources that only install once per launch.
+    private var preparedImage: PreparedGuestImage?
+    /// Share in-flight work, but check the image again on the next cold boot.
     private var installation: Task<Void, Error>?
 
     /// Makes sure that the image is installed and up to date, returning once it's safe to attach to a virtual machine.
@@ -110,33 +100,28 @@ public final class GuestAdditionsDiskImage: ObservableObject {
     }
 
     private func runInstallation() async throws {
-        do {
-            try await performInstallIfNeeded()
-        } catch {
-            /// Allows the next call to try again.
-            installationLock.withLock { installation = nil }
+        defer { installationLock.withLock { installation = nil } }
 
-            throw error
-        }
-
-        guard !source.installsOncePerLaunch else { return }
-
-        installationLock.withLock { installation = nil }
-    }
-
-    private func performInstallIfNeeded() async throws {
         #if DEBUG
         if await simulateInstall() { return }
         #endif
 
-        switch source {
-        case .embedded: try await generateAndInstallEmbeddedGuestDiskImage()
-        case .catalog(let id): do {
-            try await installCatalogDiskImage(id)
-            await MainActor.run { self.state = .ready }
+        do {
+            let image: PreparedGuestImage
+            switch source {
+            case .embedded:
+                image = try await prepareEmbeddedImage()
+            case .catalog(let id):
+                try await installCatalogDiskImage(id)
+                image = try PreparedGuestImage(at: catalogImageURL(for: id))
+            }
+            installationLock.withLock { preparedImage = image }
+            await MainActor.run { state = .ready }
         } catch {
-            await MainActor.run { self.state = .installFailed(error) }
-        }
+            installationLock.withLock { preparedImage = nil }
+            logger.error("Guest disk image installation failed. \(error, privacy: .public)")
+            await MainActor.run { state = .installFailed(error) }
+            throw error
         }
     }
 
@@ -147,23 +132,10 @@ public final class GuestAdditionsDiskImage: ObservableObject {
 
         let imagePath = FilePath(catalogImageURL(for: id))
 
-        if imagePath.exists {
+        if imagePath.exists, let digest = try? imagePath.sha384Digest,
+           digest.hexString.caseInsensitiveCompare(app.sha384) == .orderedSame {
             logger.debug("Catalog disk image already installed at \(imagePath)")
-
-            if let digest = try? imagePath.sha384Digest {
-                guard digest.hexString.caseInsensitiveCompare(app.sha384) != .orderedSame else {
-                    await MainActor.run { self.state = .ready }
-                    return
-                }
-
-                logger.debug("Local disk image digest doesn't match catalog, will redownload")
-
-                do {
-                    try imagePath.delete()
-                } catch {
-                    logger.error("Error removing cached local disk image: \(error, privacy: .public)")
-                }
-            }
+            return
         }
 
         logger.debug("Downloading image from \(app.url, privacy: .public)")
@@ -173,68 +145,46 @@ public final class GuestAdditionsDiskImage: ObservableObject {
         let request = URLRequest(url: app.url)
         let (fileURL, response) = try await URLSession.shared.download(for: request)
 
-        let status = (response as! HTTPURLResponse).statusCode
+        let status = try (response as? HTTPURLResponse).require("Invalid guest disk image response.").statusCode
         try (status == 200).require("HTTP \(status).")
 
         await MainActor.run { self.state = .installing }
 
         logger.debug("Copying image to \(imagePath)")
 
-        try FilePath(fileURL).copy(imagePath)
+        let digest = try FilePath(fileURL).sha384Digest
+        try (digest.hexString.caseInsensitiveCompare(app.sha384) == .orderedSame).require("The downloaded guest disk image doesn’t match the catalog.")
+        try FileManager.default.createDirectory(at: imagesRootURL, withIntermediateDirectories: true)
+        try Data(contentsOf: fileURL, options: .mappedIfSafe).write(to: imagePath.url, options: .atomic)
 
         logger.notice("Image installed for \(id, privacy: .public): \(imagePath, privacy: .public)")
     }
 
-    private func generateAndInstallEmbeddedGuestDiskImage() async throws {
-        do {
-            logger.debug(#function)
-
-            let name = try Self.embeddedImageName.get()
-            let imageURL = imagesRootURL.appendingPathComponent(name.fileName)
-
-            /// The image is named after the contents of the guest app, so an image with this name can only be the one for this guest app.
-            /// It's moved into place once it's complete, which leaves an empty file as the only way for it to be unusable.
-            if let size = try? imageURL.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 {
-                logger.debug("Guest image for digest \(name.digest, privacy: .public) already exists, skipping guest image generation")
-            } else {
-                logger.debug("No guest image for digest \(name.digest, privacy: .public), generating it")
-
-                await MainActor.run { state = .installing }
-
-                try await writeGuestImage(named: name)
+    private func prepareEmbeddedImage() async throws -> PreparedGuestImage {
+        let name = EmbeddedGuestImageName(
+            buildSuffix: VBBuildType.current.guestAdditionsImageSuffix ?? "",
+            digest: try GuestAppBundleDigest.compute(for: Bundle.embeddedGuestApp.bundleURL)
+        )
+        let cache = GuestImageCache(directory: imagesRootURL)
+        let image: PreparedGuestImage
+        if let existing = cache.existing(name) {
+            logger.debug("Using verified guest disk image \(name.fileName, privacy: .public)")
+            image = existing
+        } else {
+            await MainActor.run { state = .installing }
+            image = try await cache.generate(name) { directory in
+                try await writeGuestImage(named: name, in: directory)
             }
-
-            removeSupersededImages(keeping: name)
-
-            await MainActor.run { state = .ready }
-        } catch {
-            logger.error("Guest disk image installation failed. \(error, privacy: .public)")
-
-            await MainActor.run { state = .installFailed(error) }
-
-            throw error
+            logger.notice("Guest additions disk image generated: \(name.fileName, privacy: .public)")
         }
-    }
 
-    /// Removes the images of other builds of the embedded guest app, which would otherwise pile up with every update.
-    ///
-    /// A virtual machine that's running with one of them keeps it open, so it's not affected.
-    private func removeSupersededImages(keeping name: EmbeddedGuestImageName) {
         do {
-            let files = try FileManager.default.contentsOfDirectory(at: imagesRootURL, includingPropertiesForKeys: nil)
-
-            for file in files where name.supersedes(file.lastPathComponent) {
-                do {
-                    try FileManager.default.removeItem(at: file)
-
-                    logger.debug("Removed superseded guest image file \(file.lastPathComponent, privacy: .public)")
-                } catch {
-                    logger.warning("Couldn't remove superseded guest image file \(file.lastPathComponent, privacy: .public): \(error, privacy: .public)")
-                }
-            }
+            try cache.prune(keeping: name)
         } catch {
-            logger.warning("Couldn't look for superseded guest images: \(error, privacy: .public)")
+            logger.warning("Couldn’t remove superseded guest images: \(error, privacy: .public)")
         }
+
+        return image
     }
 
     // MARK: File Paths
@@ -246,7 +196,7 @@ public final class GuestAdditionsDiskImage: ObservableObject {
             }
 
             guard FileManager.default.fileExists(atPath: url.path) else {
-                throw Failure("CreateGuestImage.sj doesn't exist at \(url.path)")
+                throw Failure("CreateGuestImage.sh doesn't exist at \(url.path)")
             }
 
             return url
@@ -257,38 +207,29 @@ public final class GuestAdditionsDiskImage: ObservableObject {
 
     private var imagesRootURL: URL { Self.imagesRootURL }
 
-    /// The name of the image for the guest app that's embedded in this build of VirtualBuddy.
-    ///
-    /// The embedded guest app can't change without VirtualBuddy itself being replaced, so this is only figured out once.
-    private static let embeddedImageName = Result {
-        EmbeddedGuestImageName(
-            buildSuffix: VBBuildType.current.guestAdditionsImageSuffix ?? "",
-            digest: try GuestAppBundleDigest.compute(for: Bundle.embeddedGuestApp.bundleURL)
-        )
-    }
-
     private func catalogImageURL(for id: CatalogLegacyGuestAppVersion.ID) -> URL {
         imagesRootURL
             .appendingPathComponent(id)
             .appendingPathExtension("dmg")
     }
 
-    /// Where the image is once it's been installed, `nil` if that can't be determined.
-    ///
-    /// The image for the embedded guest app is named after the contents of the app, so that an image
-    /// left behind by another build can never be mistaken for the current one.
+    /// Only an image that completed preparation and is still present and unchanged may be attached.
     public var installedImageURL: URL? {
-        switch source {
-        case .embedded:
-            (try? Self.embeddedImageName.get()).map { imagesRootURL.appendingPathComponent($0.fileName) }
-        case .catalog(let id):
-            catalogImageURL(for: id)
-        }
+        installationLock.withLock { preparedImage?.currentURL }
+    }
+
+    /// Keep tool output in the log. The alert and toolbar only need the last error, not
+    /// deprecation warnings printed by hdiutil while ejecting the staging volume.
+    static func failureReason(_ error: Error) -> String {
+        let reason = error.localizedDescription.split(whereSeparator: \.isNewline).reversed()
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && !$0.contains("hdiutil: WARNING:") } ?? "Couldn’t prepare the guest disk image."
+        return reason.count > 512 ? "…" + reason.suffix(512) : reason
     }
 
     // MARK: Installation
 
-    private func writeGuestImage(named name: EmbeddedGuestImageName) async throws {
+    private func writeGuestImage(named name: EmbeddedGuestImageName, in directory: URL) async throws {
         let scriptPath = try generatorScriptURL.path
         let guestPath = Bundle.embeddedGuestApp.bundlePath
         let size = computeImageSizeInMB(guestAppURL: Bundle.embeddedGuestApp.bundleURL)
@@ -298,43 +239,11 @@ public final class GuestAdditionsDiskImage: ObservableObject {
             guestPath,
             name.digest,
             "\(size)MB",
-            name.baseName
+            name.baseName,
+            directory.path
         ]
 
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = args
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        p.standardOutput = outPipe
-        p.standardError = errPipe
-
-        try p.run()
-        p.waitUntilExit()
-
-        let outData = try outPipe.fileHandleForReading.readToEnd()
-        let errData = try errPipe.fileHandleForReading.readToEnd()
-
-        #if DEBUG
-        if let outData, !outData.isEmpty {
-            logger.debug("#### Generator script output (stdout): ####")
-            logger.debug("\(String(decoding: outData, as: UTF8.self), privacy: .public)")
-        }
-        if let errData, !errData.isEmpty {
-            logger.debug("#### Generator script output (stderr): ####")
-            logger.debug("\(String(decoding: errData, as: UTF8.self), privacy: .public)")
-        }
-        #endif
-
-        guard p.terminationStatus == 0 else {
-            if let message = errData.flatMap({ String(decoding: $0, as: UTF8.self) }) {
-                throw Failure(message)
-            } else {
-                throw Failure("Guest additions disk image generator failed with exit code \(p.terminationStatus)")
-            }
-        }
-
-        logger.notice("Guest additions disk image generated: \(name.fileName, privacy: .public)")
+        try await GuestAppProcess.run("/bin/sh", arguments: args)
     }
 
 }
@@ -388,16 +297,13 @@ extension VZVirtioBlockDeviceConfiguration {
 
     /// The installed guest additions image that should be attached for the configuration,
     /// or `nil` if the policy forbids it or the image isn't available.
-    static func guestAdditionsImageURL(for configuration: VBMacConfiguration, preferences: ManagedPreferenceReader<VirtualBuddyManagedPreferences> = VirtualBuddyManagedPreferences.schema.reader()) -> URL? {
+    static func guestAdditionsImageURL(for configuration: VBMacConfiguration, preparedImage: GuestAdditionsDiskImage? = nil, preferences: ManagedPreferenceReader<VirtualBuddyManagedPreferences> = VirtualBuddyManagedPreferences.schema.reader()) -> URL? {
         guard !preferences.value(for: .disableGuestApp, default: false) else {
             VirtualBuddyManagedPreferences.logger.notice("Guest app installer disk omitted by DisableGuestApp")
             return nil
         }
-        let image = GuestAdditionsDiskImage(source: configuration.guestAppDiskImageSource)
-
-        guard let url = image.installedImageURL, FilePath(url).exists else { return nil }
-
-        return url
+        let image = preparedImage ?? GuestAdditionsDiskImage.image(for: configuration.guestAppDiskImageSource)
+        return image.installedImageURL
     }
 
     static func guestAdditionsDisk(imageURL: URL) throws -> VZVirtioBlockDeviceConfiguration {
@@ -422,7 +328,7 @@ private extension GuestAdditionsDiskImage {
 
     func computeImageSizeInMB(guestAppURL: URL) -> Int {
         do {
-            guard let enumerator = FileManager.default.enumerator(at: guestAppURL, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .contentTypeKey], options: [], errorHandler: { url, error in
+            guard let enumerator = FileManager.default.enumerator(at: guestAppURL, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .fileSizeKey, .contentTypeKey], options: [], errorHandler: { url, error in
                 self.logger.warning("Error enumerating guest app contents at \(url.lastPathComponent, privacy: .public) - \(error, privacy: .public)")
                 return true
             }) else {
@@ -432,7 +338,7 @@ private extension GuestAdditionsDiskImage {
             var totalSize: Int = 0
 
             while let file = enumerator.nextObject() as? URL {
-                let values = try file.resourceValues(forKeys: [.contentTypeKey, .totalFileAllocatedSizeKey])
+                let values = try file.resourceValues(forKeys: [.contentTypeKey, .totalFileAllocatedSizeKey, .fileSizeKey])
 
                 guard let type = values.contentType else {
                     throw Failure("Content type not available for \(file.lastPathComponent)")
@@ -444,15 +350,16 @@ private extension GuestAdditionsDiskImage {
                     throw Failure("File size not available for \(file.lastPathComponent)")
                 }
 
-                totalSize += size
+                // Compressed files may take more space on the HFS+ guest volume.
+                totalSize += max(size, values.fileSize ?? 0)
             }
 
-            let totalSizeMB = Int(ceil(Double(totalSize) * Self.imageSizeMultiplier)) / 1000 / 1000
+            let totalSizeMB = max(Self.defaultImageSizeInMB, Int(ceil(Double(totalSize) * Self.imageSizeMultiplier / 1_000_000)))
 
             logger.info("Calculated guest disk image size: \(totalSizeMB, privacy: .public)MB")
 
             guard totalSizeMB <= Self.maxImageSizeInMB else {
-                assertionFailure("\(#function) calculated a size that's larger than the maximum allowed size. Calculated size in MB: \(totalSizeMB), max size in MB: \(Self.maxImageSizeInMB)")
+                logger.warning("Calculated guest image size exceeds the limit of \(Self.maxImageSizeInMB) MB.")
                 return Self.maxImageSizeInMB
             }
 
@@ -515,6 +422,7 @@ private extension GuestAdditionsDiskImage {
 
         guard !UserDefaults.standard.bool(forKey: "VBSimulateGuestDiskImageGenerationError") else {
             logger.debug("Simulating guest disk image install error.")
+            installationLock.withLock { preparedImage = nil }
             await MainActor.run {
                 state = .installFailed("This is a simulated error for debugging.")
             }

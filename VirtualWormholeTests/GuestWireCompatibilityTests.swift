@@ -47,6 +47,8 @@ struct GuestWireCompatibilityTests {
         try check(GuestAppUpdateReply.self, id: "GuestAppUpdateReply", json: #"{"acknowledged":{}}"#)
         try check(GuestAppUpdateReply.self, id: "GuestAppUpdateReply", json: #"{"failure":{"_0":"unavailable"}}"#)
         #expect(GuestAppUpdateGuestService.capability == "guestAppUpdate.v1")
+        #expect(GuestAppUpdateGuestService.installationDisabled == "guestAppUpdate.disabled")
+        #expect(GuestAppUpdateGuestService.failureReporting == "guestAppUpdate.failure.v1")
 
         let metadata = TransferIdentity(session: token, operation: token, purpose: .guestAppUpdate).metadata
         #expect(metadata.name == "guest-app.zip")

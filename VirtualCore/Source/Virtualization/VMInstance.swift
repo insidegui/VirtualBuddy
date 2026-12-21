@@ -49,6 +49,7 @@ public final class VMInstance: NSObject, ObservableObject {
 
     /// The guest additions image that's attached to the running virtual machine.
     private(set) var guestAdditionsMediaURL: URL?
+    var guestAppDiskImage: GuestAdditionsDiskImage?
 
     /// The model the virtual machine is running with.
     var effectiveModel: VBVirtualMachine { runtimeModel }
@@ -200,9 +201,10 @@ public final class VMInstance: NSObject, ObservableObject {
     struct RuntimeConfiguration {
         let configuration: VZVirtualMachineConfiguration
         let guestAdditionsMediaURL: URL?
+        let attachmentFailure: String?
     }
 
-    static func makeRuntimeConfiguration(for model: VBVirtualMachine, installImageURL: URL?, restoration: SavedSessionRestoration?) async throws -> RuntimeConfiguration {
+    static func makeRuntimeConfiguration(for model: VBVirtualMachine, installImageURL: URL?, restoration: SavedSessionRestoration?, guestImage: GuestAdditionsDiskImage? = nil) async throws -> RuntimeConfiguration {
         let helper: VirtualMachineConfigurationHelper
         let platform: VZPlatformConfiguration
         let installDevice: [VZStorageDeviceConfiguration]
@@ -244,11 +246,23 @@ public final class VMInstance: NSObject, ObservableObject {
         }
 
         let bootDevice = try await helper.createBootBlockDevice()
-        let additionalBlockDevices = try await helper.createAdditionalBlockDevices()
+        var additionalBlockDevices = try await helper.createAdditionalBlockDevices()
+        var attachedImage: URL?
+        var attachmentFailure: String?
+        if let url = await helper.guestAdditionsMediaURL(preparedImage: guestImage) {
+            do {
+                additionalBlockDevices.append(try VZVirtioBlockDeviceConfiguration.guestAdditionsDisk(imageURL: url))
+                attachedImage = url
+            } catch {
+                // A restored VM requires exactly the storage devices it was saved with.
+                if restoration != nil { throw error }
+                attachmentFailure = error.localizedDescription
+            }
+        }
 
         c.storageDevices = installDevice + [bootDevice] + additionalBlockDevices
 
-        return RuntimeConfiguration(configuration: c, guestAdditionsMediaURL: await helper.guestAdditionsMediaURL())
+        return RuntimeConfiguration(configuration: c, guestAdditionsMediaURL: attachedImage, attachmentFailure: attachmentFailure)
     }
 
     private func createVirtualMachine(restoration: SavedSessionRestoration?) async throws {
@@ -268,7 +282,7 @@ public final class VMInstance: NSObject, ObservableObject {
         model.configuration = virtualMachineModel.configuration.forRun(restoring: restoration?.configuration,
                                                                        isolateClipboard: isolateClipboard)
 
-        let runtime = try await Self.makeRuntimeConfiguration(for: model, installImageURL: installImage, restoration: restoration)
+        let runtime = try await Self.makeRuntimeConfiguration(for: model, installImageURL: installImage, restoration: restoration, guestImage: guestAppDiskImage)
         let config = runtime.configuration
 
         do {
@@ -285,7 +299,7 @@ public final class VMInstance: NSObject, ObservableObject {
         initialDisplayDevices = model.configuration.hardware.displayDevices
         guestAdditionsMediaURL = runtime.guestAdditionsMediaURL
         isRestoredSession = restoration != nil
-        guestDiskImageFailure = restoration == nil ? Self.guestDiskImageFailure(for: model, attachedImageURL: runtime.guestAdditionsMediaURL) : nil
+        guestDiskImageFailure = runtime.attachmentFailure ?? missingGuestDiskReason(for: model)
         logGuestDiskImage()
         updateGuestAppIssue(isConnected: false, cannotBeUpdated: false)
 
@@ -389,22 +403,17 @@ public final class VMInstance: NSObject, ObservableObject {
         observeGuestConnection(in: session)
     }
 
-    /// The reason why a virtual machine that's being started from scratch doesn't have the guest disk image it's configured to have.
-    private static func guestDiskImageFailure(for model: VBVirtualMachine, attachedImageURL: URL?) -> String? {
-        guard attachedImageURL == nil,
+    private func missingGuestDiskReason(for model: VBVirtualMachine) -> String? {
+        guard guestAdditionsMediaURL == nil,
               model.configuration.systemType == .mac,
               model.configuration.guestAdditionsEnabled,
               model.guestAppSupport != .unsupported,
               !VirtualBuddyManagedPreferences.guestAppDisabled
         else { return nil }
 
-        if case .installFailed(let error) = GuestAdditionsDiskImage.image(for: model.configuration.guestAppDiskImageSource).state {
-            /// The description can be the whole output of the tools that create the image, which ends with what went wrong.
-            let lines = error.localizedDescription.split(whereSeparator: \.isNewline)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
-
-            return lines.last ?? error.localizedDescription
+        if isRestoredSession { return "This session was saved without the “Guest” disk." }
+        if case .installFailed(let error) = guestAppDiskImage?.state {
+            return GuestAdditionsDiskImage.failureReason(error)
         }
 
         return "The guest disk image is missing."
@@ -428,7 +437,9 @@ public final class VMInstance: NSObject, ObservableObject {
 
         /// Hashing the image is only done for the sake of the log, so it stays out of the way of starting the virtual machine.
         Task.detached(priority: .utility) {
-            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?.formatted(.iso8601) ?? "unknown"
+            // The URL can still cache the modification date of an image we replaced at this path.
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let modified = (attributes?[.modificationDate] as? Date)?.formatted(.iso8601) ?? "unknown"
             let digest = (try? Data(contentsOf: url, options: .mappedIfSafe)).map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() } ?? "unavailable"
 
             logger.notice("Guest disk image attached (\(origin, privacy: .public)): \(url.path, privacy: .public), modified \(modified, privacy: .public), SHA-256 \(digest, privacy: .public)")

@@ -224,10 +224,11 @@ final class GuestSessionEngine {
         lifecycle.schedule { [self] in
             /// The host uses this to recognize guests that predate the update protocol. A current guest
             /// still understands it when installation is disabled, but won't request an update.
-            let capabilities: Set<String> = [
+            var capabilities: Set<String> = [
                 TunnelGuestService.capability, DebugGuestService.capability, DebugGuestService.provisioningCapability,
                 DebugGuestService.preflightCapability, GuestAppUpdateGuestService.capability
             ]
+            if updates.installer == nil { capabilities.insert(GuestAppUpdateGuestService.installationDisabled) }
             let reply = try await context.connection.request(InitializeGuest(session: token, capabilities: capabilities, appBuild: appBuild), reply: InitializeGuestReply.self, timeout: context.requestTimeout)
             try context.requireSession(token)
             context.hostCapabilities = reply.capabilities ?? []
@@ -251,7 +252,10 @@ final class GuestSessionEngine {
             let names = services.reduce(into: Set<String>()) { $0.formUnion($1.requestedNotifications) }
             var capabilities: Set<String> = [TunnelGuestService.capability, SystemInformationGuestService.capability, AppearanceGuestService.capability]
             if betaEnrollment.provider != nil { capabilities.insert(BetaEnrollmentGuestService.capability) }
-            if updates.source != nil { capabilities.insert(GuestAppUpdateGuestService.capability) }
+            if updates.source != nil {
+                capabilities.insert(GuestAppUpdateGuestService.capability)
+                capabilities.insert(GuestAppUpdateGuestService.failureReporting)
+            }
             try await request.reply(.init(notifications: names, capabilities: capabilities))
             try context.requireSession(token)
             activate(notifications: names)

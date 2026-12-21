@@ -30,8 +30,8 @@ struct EmbeddedGuestImageName: Hashable, Sendable {
 
         let suffix = NSRegularExpression.escapedPattern(for: buildSuffix)
         let patterns = [
-            "^VirtualBuddyGuest\(suffix)-[0-9a-f]+\\.dmg$",
-            "^\\.?VirtualBuddyGuest(_[0-9][0-9A-Za-z.]*)?\(suffix)\\.(dmg|digest)$"
+            "^VirtualBuddyGuest\(suffix)-[0-9a-f]{\(Self.digestLength)}\\.dmg$",
+            "^\\.?VirtualBuddyGuest(_[0-9]+(?:\\.[0-9]+)*)?\(suffix)\\.(dmg|digest)$"
         ]
 
         return patterns.contains { fileName.range(of: $0, options: .regularExpression) != nil }
@@ -52,12 +52,17 @@ enum GuestAppBundleDigest {
 
         for path in try fileManager.subpathsOfDirectory(atPath: root.path).sorted() {
             let url = root.appendingPathComponent(path)
-            let type = try fileManager.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+            let attributes = try fileManager.attributesOfItem(atPath: url.path)
+            let type = attributes[.type] as? FileAttributeType
 
             switch type {
             case .typeRegular:
+                // An executable and a resource with the same bytes aren't interchangeable.
+                let permissions = (attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
+                hash.update(data: Data([permissions & 0o111 == 0 ? 0 : 1]))
                 hash.update(entry: path, contents: try Data(contentsOf: url, options: .mappedIfSafe))
             case .typeSymbolicLink:
+                hash.update(data: Data([2]))
                 hash.update(entry: path, contents: Data(try fileManager.destinationOfSymbolicLink(atPath: url.path).utf8))
             default:
                 continue

@@ -18,8 +18,8 @@ A VM that was saved with an older VirtualBuddyGuest, from before it could update
 
 The same icon tells you about the other cases where VirtualBuddyGuest needs your attention, along with what to do:
 
-- VirtualBuddyGuest is outdated and couldn’t update itself. Install it again from the “Guest” disk in the VM.
-- VirtualBuddy couldn’t prepare the “Guest” disk, so the VM is running without it. Quit VirtualBuddy, open it again, then restart the VM.
+- VirtualBuddyGuest is outdated and couldn’t update itself. In the VM, quit VirtualBuddyGuest, then open VirtualBuddyGuest on the “Guest” disk in Finder.
+- The “Guest” disk is unavailable. Shut down the VM, then start it again in VirtualBuddy to retry. Choosing Restart in macOS or resuming a saved session keeps the same disks attached.
 
 `GuestAppSupport` applies the same policy to configuration UI, guest installer attachment, and guest communication startup. The latest app’s minimum OS comes from its embedded `LSMinimumSystemVersion`. Unsupported guests skip installer preparation and attachment even if an existing configuration has the guest app enabled.
 

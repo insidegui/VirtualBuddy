@@ -131,8 +131,16 @@ public enum GuestAppArchive {
     }
 
     private static func ditto(_ arguments: [String]) async throws {
+        try await GuestAppProcess.run("/usr/bin/ditto", arguments: arguments)
+    }
+}
+
+/// Both the ZIP and disk image tools can emit more diagnostics than fit in a pipe.
+enum GuestAppProcess {
+    static func run(_ executable: String, arguments: [String]) async throws {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        let url = URL(fileURLWithPath: executable)
+        process.executableURL = url
         process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         let errorPipe = Pipe()
@@ -161,18 +169,19 @@ public enum GuestAppArchive {
 
         guard status == 0 else {
             let message = await diagnostics
-            throw Failure("ditto failed with exit code \(status). \(message.trimmingCharacters(in: .whitespacesAndNewlines))")
+            throw Failure("\(url.lastPathComponent) failed with exit code \(status). \(message.trimmingCharacters(in: .whitespacesAndNewlines))")
         }
     }
 
-    /// Keep draining after the diagnostic fills up so ditto can finish writing and exit.
+    /// Keep the end of the diagnostic, including the reason the image generator failed.
     private static func drainDiagnostics(_ reader: FileHandle) async -> String {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let limit = 16 * 1024
                 var data = Data()
                 while let chunk = try? reader.read(upToCount: limit), !chunk.isEmpty {
-                    data.append(chunk.prefix(limit - data.count))
+                    data.append(chunk)
+                    if data.count > limit { data.removeFirst(data.count - limit) }
                 }
                 try? reader.close()
                 continuation.resume(returning: String(decoding: data, as: UTF8.self))

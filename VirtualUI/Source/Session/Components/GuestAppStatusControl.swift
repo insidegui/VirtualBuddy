@@ -14,9 +14,11 @@ struct GuestAppStatusControl: View {
     var setDarkModeEnabled: (Bool) -> Void = { _ in }
 
     @State private var isShowingDetail = false
+    @State private var openedForIssue = false
 
     var body: some View {
         Button {
+            openedForIssue = false
             isShowingDetail.toggle()
         } label: {
             Label {
@@ -39,7 +41,13 @@ struct GuestAppStatusControl: View {
         .help(issue?.summary ?? status.title)
         .task(id: issue) {
             /// What needs to be done is easy to miss behind the indicator alone, so the explanation is brought up when it becomes needed.
-            if issue != nil { isShowingDetail = true }
+            if issue != nil, !isShowingDetail {
+                openedForIssue = true
+                isShowingDetail = true
+            } else if issue == nil, openedForIssue {
+                openedForIssue = false
+                isShowingDetail = false
+            }
         }
         .popover(isPresented: $isShowingDetail, arrowEdge: .bottom) {
             GuestAppStatusDetail(
@@ -255,9 +263,9 @@ private extension GuestAppIssue {
         case .needsRestartToUpdate:
             "Shut down this virtual machine, then start it again in VirtualBuddy."
         case .needsManualUpdate:
-            "In the virtual machine, select the “Guest” disk in the Finder sidebar, then double-click the VirtualBuddyGuest app icon."
+            "In the virtual machine, quit VirtualBuddyGuest. Then select the “Guest” disk in the Finder sidebar and double-click VirtualBuddyGuest."
         case .diskImageUnavailable:
-            "Quit VirtualBuddy and open it again, then restart this virtual machine."
+            "Shut down this virtual machine, then start it again in VirtualBuddy to retry."
         }
     }
 
@@ -266,9 +274,9 @@ private extension GuestAppIssue {
         case .needsRestartToUpdate:
             "Restarting macOS won’t install the update. After this update, the new version can update itself automatically without restarting."
         case .needsManualUpdate:
-            "The version that’s running in this virtual machine is outdated and didn’t update itself. After this update, the new version can update itself automatically."
+            "VirtualBuddyGuest couldn’t update itself. The new version can update automatically."
         case .diskImageUnavailable(let reason):
-            "VirtualBuddy couldn’t prepare the disk that VirtualBuddyGuest is installed from, so this virtual machine is running without it. \(reason)"
+            "This virtual machine is running without the “Guest” disk. \(reason)"
         }
     }
 }

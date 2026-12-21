@@ -34,27 +34,13 @@ struct MacOSVirtualMachineConfigurationHelper: VirtualMachineConfigurationHelper
         return [graphicsConfiguration]
     }
 
-    func createAdditionalBlockDevices() async throws -> [VZVirtioBlockDeviceConfiguration] {
-        var devices = try storageDeviceContainer.additionalBlockDevices(guestType: vm.configuration.systemType)
-
-        if let mediaURL = await guestAdditionsMediaURL() {
-            do {
-                devices.append(try VZVirtioBlockDeviceConfiguration.guestAdditionsDisk(imageURL: mediaURL))
-            } catch {
-                assertionFailure("VZVirtioBlockDeviceConfiguration initialization failed for guest additions disk: \(error)")
-            }
-        }
-
-        return devices
-    }
-
-    func guestAdditionsMediaURL() async -> URL? {
+    func guestAdditionsMediaURL(preparedImage: GuestAdditionsDiskImage?) async -> URL? {
         guard vm.configuration.guestAdditionsEnabled, await vm.guestAppSupport != .unsupported else { return nil }
 
         /// A restored session keeps the exact image that was attached when it was saved.
         if let restoration { return restoration.guestAdditionsMediaURL }
 
-        return VZVirtioBlockDeviceConfiguration.guestAdditionsImageURL(for: vm.configuration)
+        return VZVirtioBlockDeviceConfiguration.guestAdditionsImageURL(for: vm.configuration, preparedImage: preparedImage)
     }
 
     func createKeyboardConfiguration() -> VZKeyboardConfiguration {

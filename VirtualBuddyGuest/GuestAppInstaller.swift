@@ -8,6 +8,8 @@ final class GuestAppInstaller {
     private lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: String(describing: Self.self))
 
     func installIfNeeded() throws {
+        guard !UserDefaults.standard.bool(forKey: "DisableInstall") else { return }
+
         do {
             let needsUpdate = mountedGuestImageNeedsInstall
 
@@ -169,7 +171,7 @@ final class GuestAppInstaller {
         return GuestAppUpdateInstaller(installedBuild: installedBuild) { archive, build in
             let appURL = try await Self.stageUpdate(from: archive, expecting: build)
 
-            return { GuestAppInstaller().applyUpdate(stagedAt: appURL) }
+            return { try GuestAppInstaller().applyUpdate(stagedAt: appURL) }
         }
     }
 
@@ -204,26 +206,18 @@ final class GuestAppInstaller {
 
     /// Quits this app and launches the staged update, which then installs itself over this app because it's not running from the Applications directory.
     @MainActor
-    private func applyUpdate(stagedAt appURL: URL) {
+    private func applyUpdate(stagedAt appURL: URL) throws {
         logger.notice("🚀 Relaunching from update delivered by the host")
+
+        try NSApplication.shared.launchAfterTermination(at: appURL.path)
 
         if let imageBundle = Bundle(url: mountedImageAppURL), let imageHash = cdHash(for: imageBundle) {
             Self.supersededImageCDHash = imageHash.hexString
         }
 
-        do {
-            try NSApplication.shared.launchAfterTermination(at: appURL.path)
-
-            /// Unlike the relaunch that's done before the app has finished launching, this one lets the app say goodbye to the host.
-            ///
-            /// Terminating spins the run loop until the app delegate replies, which it does from a task on the main actor.
-            /// The main actor can't run that task while it's in the middle of another one, such as the task that delivered the update,
-            /// so termination has to be started by the run loop itself.
-            RunLoop.main.perform {
-                MainActor.assumeIsolated { NSApplication.shared.terminate(nil) }
-            }
-        } catch {
-            logger.error("Failed to relaunch from update delivered by the host: \(error, privacy: .public)")
+        /// Termination waits for the service delivering the update, so start it from the run loop.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated { NSApplication.shared.terminate(nil) }
         }
     }
 

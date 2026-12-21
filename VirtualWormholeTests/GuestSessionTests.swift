@@ -499,6 +499,43 @@ struct GuestSessionTests {
         await fixture.stop()
     }
 
+    @Test func disabledInstallerWarnsOnlyForKnownOutdatedGuests() async throws {
+        for build in [nil, TestGuestAppUpdates.hostBuild, TestGuestAppUpdates.guestBuild] {
+            let fixture = await SessionFixture.make()
+            let updates = TestGuestAppUpdates()
+            fixture.host.updates.source = updates.source()
+            fixture.guest.appBuild = build
+            try await fixture.connect()
+            let session = HostGuestSession(engine: fixture.host)
+            #expect(session.guestAppCannotBeUpdated == (build == TestGuestAppUpdates.guestBuild))
+            #expect(await fixture.guestConnection.guestAppUpdateQueries == 0)
+            await fixture.stop()
+        }
+    }
+
+    @Test func hostReportsAnUnavailableArchive() async throws {
+        let fixture = await SessionFixture.make()
+        fixture.host.updates.source = GuestAppUpdateSource(build: TestGuestAppUpdates.hostBuild) {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        fixture.guest.updates.installer = TestGuestAppUpdates().installer()
+        try await fixture.connect()
+        await fixture.guest.updates.drain()
+        #expect(HostGuestSession(engine: fixture.host).guestAppCannotBeUpdated)
+        await fixture.stop()
+    }
+
+    @Test func guestReportsFailureToLaunchStagedBuild() async throws {
+        let fixture = await SessionFixture.make()
+        fixture.host.updates.source = TestGuestAppUpdates().source()
+        fixture.guest.updates.installer = GuestAppUpdateInstaller(installedBuild: TestGuestAppUpdates.guestBuild) { _, _ in
+            { throw CocoaError(.executableNotLoadable) }
+        }
+        try await fixture.connect()
+        try await eventually { fixture.host.guestAppUpdateFailed }
+        await fixture.stop()
+    }
+
     @Test func hostKnowsWhenTheGuestAppCouldNotInstallTheUpdate() async throws {
         let fixture = await SessionFixture.make()
         let updates = TestGuestAppUpdates()
@@ -583,6 +620,7 @@ struct GuestSessionTests {
         await fixture.guest.updates.drain()
         #expect(await fixture.guestConnection.guestAppUpdateQueries == 2)
         #expect(updates.staged.count == 1 && updates.applied == 0)
+        #expect(HostGuestSession(engine: fixture.host).guestAppCannotBeUpdated)
         #expect(await fixture.hostConnection.sentFiles == 1)
         await fixture.stop()
     }
@@ -595,6 +633,8 @@ struct GuestSessionTests {
         let token = try #require(await fixture.guestConnection.token)
         let reply = try await fixture.guestConnection.request(GuestAppUpdateRequest(session: token, action: .download(cdHash: "other", transfer: UUID())), reply: GuestAppUpdateReply.self, timeout: .seconds(1))
         guard case .failure = reply else { Issue.record("Expected failure, got \(reply)"); return }
+        _ = try await fixture.guestConnection.request(GuestAppUpdateRequest(session: token, action: .failed(cdHash: "other", reason: "Previous offer")), reply: GuestAppUpdateReply.self, timeout: .seconds(1))
+        #expect(!fixture.host.guestAppUpdateFailed)
         #expect(updates.archivesCreated == 0)
         #expect(await fixture.hostConnection.sentFiles == 0)
         await fixture.stop()

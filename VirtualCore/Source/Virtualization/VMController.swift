@@ -193,8 +193,6 @@ public final class VMController: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
 
-    private let guestAppDiskImage: GuestAdditionsDiskImage
-
     /// Serializes everything that changes the virtual machine's lifecycle.
     private let lease = VMOperationLease()
     var hasPendingOperation: Bool { lease.isBusy || inFlightSave != nil || isRestoreCompletionPending }
@@ -210,7 +208,6 @@ public final class VMController: ObservableObject {
         self.name = vm.name
         self.virtualMachineModel = vm
         self.library = library
-        self.guestAppDiskImage = GuestAdditionsDiskImage.image(for: vm.configuration.guestAppDiskImageSource)
 
         virtualMachineModel.reloadMetadata()
         if virtualMachineModel.metadata.installImageURL != nil && !virtualMachineModel.metadata.installFinished {
@@ -489,7 +486,7 @@ public final class VMController: ObservableObject {
 
         state = .starting(nil)
 
-        await waitForGuestDiskImageReadyIfNeeded(presentingErrors: !unattended)
+        let guestImage = await waitForGuestDiskImageReadyIfNeeded(presentingErrors: !unattended)
 
         if virtualMachineModel.hasPendingDiskImageResizes {
             state = .resizingDisk("Checking disk images...")
@@ -517,6 +514,7 @@ public final class VMController: ObservableObject {
 
         do {
             let newInstance = try createInstance(isolateClipboard: isolateClipboard)
+            newInstance.guestAppDiskImage = guestImage
             self.instance = newInstance
 
             try await newInstance.startVM()
@@ -699,12 +697,14 @@ public final class VMController: ObservableObject {
     /// This is used to wait for the guest disk image to be ready before starting a virtual machine, which may occur
     /// if the user launches VirtualBuddy then quickly attempts to start up a machine right after installing an app update.
     ///
-    /// It will also alert the user in case guest disk image generation has failed so that they know there's something wrong/
-    private func waitForGuestDiskImageReadyIfNeeded(presentingErrors: Bool) async {
+    /// Returns the same installation used for the alert so a failed image can't be picked up by a separate lookup.
+    private func waitForGuestDiskImageReadyIfNeeded(presentingErrors: Bool) async -> GuestAdditionsDiskImage? {
         guard !VirtualBuddyManagedPreferences.guestAppDisabled,
            virtualMachineModel.configuration.guestAdditionsEnabled,
            virtualMachineModel.guestAppSupport != .unsupported
-        else { return }
+        else { return nil }
+
+        let guestAppDiskImage = GuestAdditionsDiskImage.image(for: virtualMachineModel.configuration.guestAppDiskImageSource)
 
         /// Lets the user know why startup is taking longer in case it ends up having to wait for the image.
         let progressObservation = guestAppDiskImage.$state
@@ -731,9 +731,10 @@ public final class VMController: ObservableObject {
         if case .installFailed(let error) = guestDiskState, presentingErrors {
             runGuestDiskImageErrorAlert(error: error)
         }
+        return guestAppDiskImage
     }
 
-    /// The failure is the same for every virtual machine until VirtualBuddy is relaunched, so it only interrupts the user once.
+    /// Interrupt the user only once per launch, even if more than one VM encounters a failure.
     /// After that, it's reported by the guest app status of each virtual machine that's affected.
     private static var hasPresentedGuestDiskImageErrorAlert = false
 
@@ -755,7 +756,7 @@ public final class VMController: ObservableObject {
 
         The virtual machine will start normally, but without the “Guest” disk, so VirtualBuddyGuest can’t be installed from it.
 
-        \(error.localizedDescription)
+        \(GuestAdditionsDiskImage.failureReason(error))
         """
 
         alert.addButton(withTitle: "Continue")
