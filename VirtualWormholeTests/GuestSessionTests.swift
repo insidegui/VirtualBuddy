@@ -383,6 +383,263 @@ struct GuestSessionTests {
         await second.stop()
     }
 
+    @Test func guestAppBuildOnlyReplacesDifferentBuildsThatAreNotOlderAndSupportTheSystem() {
+        let installed = GuestAppBuild(version: 454, cdHash: "AA", minimumSystemVersion: "13.0")
+        let sonoma = OperatingSystemVersion(majorVersion: 14, minorVersion: 5, patchVersion: 0)
+        #expect(installed.cdHash == "aa")
+        #expect(GuestAppBuild(version: 455, cdHash: "bb", minimumSystemVersion: "13.0").isUpdate(over: installed, on: sonoma))
+        #expect(GuestAppBuild(version: 454, cdHash: "bb", minimumSystemVersion: "14.5").isUpdate(over: installed, on: sonoma))
+        #expect(!GuestAppBuild(version: 455, cdHash: "aa", minimumSystemVersion: "13.0").isUpdate(over: installed, on: sonoma))
+        #expect(!GuestAppBuild(version: 453, cdHash: "bb", minimumSystemVersion: "13.0").isUpdate(over: installed, on: sonoma))
+        #expect(!GuestAppBuild(version: 455, cdHash: "bb", minimumSystemVersion: "14.5.1").isUpdate(over: installed, on: sonoma))
+        #expect(!GuestAppBuild(version: 455, cdHash: "bb", minimumSystemVersion: "15").isUpdate(over: installed, on: sonoma))
+        #expect(!GuestAppBuild(version: 455, cdHash: "bb", minimumSystemVersion: "").isUpdate(over: installed, on: sonoma))
+        #expect(!GuestAppBuild(version: 455, cdHash: "bb", minimumSystemVersion: "13.x").isUpdate(over: installed, on: sonoma))
+    }
+
+    @Test func outdatedGuestAppIsUpdatedOverTheConnection() async throws {
+        let fixture = await SessionFixture.make()
+        let updates = TestGuestAppUpdates()
+        fixture.host.updates.source = updates.source()
+        fixture.guest.updates.installer = updates.installer()
+        try await fixture.connect()
+        try await eventually { updates.applied == 1 }
+        #expect(updates.staged == [TestGuestAppUpdates.hostBuild])
+        #expect(updates.stagedContents == [TestGuestAppUpdates.archiveContents])
+        #expect(updates.archivesCreated == 1)
+        /// The archive downloaded by the guest doesn't outlive staging.
+        #expect(updates.stagedArchives.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+        /// An app that's still running after applying an update gets it again the next time it connects.
+        await fixture.disconnect()
+        try await eventually { !fixture.guest.isConnected }
+        await fixture.hostConnection.transition(.connected)
+        await fixture.guestConnection.transition(.connected)
+        try await eventually { updates.applied == 2 }
+        #expect(updates.staged.count == 2)
+        await fixture.stop()
+    }
+
+    @Test func guestAppThatIsCurrentOrNewerIsLeftAlone() async throws {
+        for installed in [TestGuestAppUpdates.hostBuild, GuestAppBuild(version: 500, cdHash: "cc", minimumSystemVersion: "13.0")] {
+            let fixture = await SessionFixture.make()
+            let updates = TestGuestAppUpdates()
+            fixture.host.updates.source = updates.source()
+            fixture.guest.updates.installer = updates.installer(installed: installed)
+            try await fixture.connect()
+            try await eventually { await fixture.guestConnection.guestAppUpdateQueries == 1 }
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(updates.archivesCreated == 0 && updates.staged.isEmpty && updates.applied == 0)
+            await fixture.stop()
+        }
+    }
+
+    @Test func guestAppUpdateRequiresHostCapabilityAndGuestInstaller() async throws {
+        let withoutSource = await SessionFixture.make()
+        let updates = TestGuestAppUpdates()
+        withoutSource.guest.updates.installer = updates.installer()
+        try await withoutSource.connect()
+        let withoutInstaller = await SessionFixture.make()
+        withoutInstaller.host.updates.source = updates.source()
+        try await withoutInstaller.connect()
+        await withoutSource.guest.updates.drain()
+        await withoutInstaller.guest.updates.drain()
+        #expect(!HostGuestSession(engine: withoutInstaller.host).guestAppCannotBeUpdated)
+        #expect(await withoutSource.guestConnection.guestAppUpdateQueries == 0)
+        #expect(await withoutInstaller.guestConnection.guestAppUpdateQueries == 0)
+        #expect(updates.archivesCreated == 0 && updates.staged.isEmpty)
+        /// A host that isn't offering a build ignores requests, as it does for any guest that doesn't follow its capabilities.
+        let token = try #require(await withoutSource.guestConnection.token)
+        await #expect(throws: VMBridgeError.self) {
+            _ = try await withoutSource.guestConnection.request(GuestAppUpdateRequest(session: token, action: .query), reply: GuestAppUpdateReply.self, timeout: .milliseconds(100))
+        }
+        await withoutSource.stop()
+        await withoutInstaller.stop()
+    }
+
+    @Test func hostKnowsWhenTheConnectedGuestAppPredatesUpdates() async throws {
+        let fixture = await SessionFixture.make()
+        let updates = TestGuestAppUpdates()
+        let session = HostGuestSession(engine: fixture.host)
+        #expect(!session.guestAppCannotBeUpdated)
+        fixture.host.updates.source = updates.source()
+        fixture.guest.updates.installer = updates.installer(installed: TestGuestAppUpdates.hostBuild)
+        try await fixture.connect()
+        #expect(!session.guestAppCannotBeUpdated)
+        /// A guest app from before updates were delivered over the connection doesn't announce the capability, or its build.
+        let capabilities: Set<String> = [TunnelGuestService.capability, DebugGuestService.capability]
+        _ = try await fixture.guestConnection.request(InitializeGuest(session: UUID(), capabilities: capabilities), reply: InitializeGuestReply.self, timeout: .seconds(1))
+        try await eventually { session.guestAppCannotBeUpdated }
+        #expect(session.guestAppBuild == nil)
+
+        /// A guest app that can't be updated but reports its build is only a problem when that build is outdated.
+        _ = try await fixture.guestConnection.request(InitializeGuest(session: UUID(), capabilities: capabilities, appBuild: TestGuestAppUpdates.hostBuild), reply: InitializeGuestReply.self, timeout: .seconds(1))
+        try await eventually { !session.guestAppCannotBeUpdated }
+        _ = try await fixture.guestConnection.request(InitializeGuest(session: UUID(), capabilities: capabilities, appBuild: TestGuestAppUpdates.guestBuild), reply: InitializeGuestReply.self, timeout: .seconds(1))
+        try await eventually { session.guestAppCannotBeUpdated }
+        #expect(session.guestAppBuild == TestGuestAppUpdates.guestBuild)
+
+        await fixture.disconnect()
+        try await eventually { !session.guestAppCannotBeUpdated }
+        #expect(session.guestAppBuild == nil)
+        await fixture.stop()
+
+        /// Nothing is reported by a host that isn't offering updates, such as for a virtual machine that uses a legacy guest app.
+        let withoutSource = await SessionFixture.make()
+        try await withoutSource.connect()
+        #expect(!HostGuestSession(engine: withoutSource.host).guestAppCannotBeUpdated)
+        await withoutSource.stop()
+    }
+
+    @Test func guestReportsItsBuildWhenItConnects() async throws {
+        let fixture = await SessionFixture.make()
+        let session = HostGuestSession(engine: fixture.host)
+        fixture.guest.appBuild = TestGuestAppUpdates.guestBuild
+        try await fixture.connect()
+        try await eventually { session.guestAppBuild == TestGuestAppUpdates.guestBuild }
+        await fixture.stop()
+    }
+
+    @Test func disabledInstallerWarnsOnlyForKnownOutdatedGuests() async throws {
+        for build in [nil, TestGuestAppUpdates.hostBuild, TestGuestAppUpdates.guestBuild] {
+            let fixture = await SessionFixture.make()
+            let updates = TestGuestAppUpdates()
+            fixture.host.updates.source = updates.source()
+            fixture.guest.appBuild = build
+            try await fixture.connect()
+            let session = HostGuestSession(engine: fixture.host)
+            #expect(session.guestAppCannotBeUpdated == (build == TestGuestAppUpdates.guestBuild))
+            #expect(await fixture.guestConnection.guestAppUpdateQueries == 0)
+            await fixture.stop()
+        }
+    }
+
+    @Test func hostReportsAnUnavailableArchive() async throws {
+        let fixture = await SessionFixture.make()
+        fixture.host.updates.source = GuestAppUpdateSource(build: TestGuestAppUpdates.hostBuild) {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        fixture.guest.updates.installer = TestGuestAppUpdates().installer()
+        try await fixture.connect()
+        await fixture.guest.updates.drain()
+        #expect(HostGuestSession(engine: fixture.host).guestAppCannotBeUpdated)
+        await fixture.stop()
+    }
+
+    @Test func guestReportsFailureToLaunchStagedBuild() async throws {
+        let fixture = await SessionFixture.make()
+        fixture.host.updates.source = TestGuestAppUpdates().source()
+        fixture.guest.updates.installer = GuestAppUpdateInstaller(installedBuild: TestGuestAppUpdates.guestBuild) { _, _ in
+            { throw CocoaError(.executableNotLoadable) }
+        }
+        try await fixture.connect()
+        try await eventually { fixture.host.guestAppUpdateFailed }
+        await fixture.stop()
+    }
+
+    @Test func hostKnowsWhenTheGuestAppCouldNotInstallTheUpdate() async throws {
+        let fixture = await SessionFixture.make()
+        let updates = TestGuestAppUpdates()
+        let session = HostGuestSession(engine: fixture.host)
+        updates.stagingError = CocoaError(.fileWriteOutOfSpace)
+        fixture.host.updates.source = updates.source()
+        fixture.guest.updates.installer = updates.installer()
+        try await fixture.connect()
+        await fixture.guest.updates.drain()
+        try await eventually { session.guestAppCannotBeUpdated }
+
+        /// The guest app tries again every time it connects, so a failure only describes the connection it happened in.
+        await fixture.disconnect()
+        try await eventually { !session.guestAppCannotBeUpdated }
+        updates.stagingError = nil
+        await fixture.hostConnection.transition(.connected)
+        await fixture.guestConnection.transition(.connected)
+        try await eventually { updates.applied == 1 }
+        #expect(!session.guestAppCannotBeUpdated)
+        await fixture.stop()
+    }
+
+    @Test func guestAppUpdateWaitsForDebuggingToEnd() async throws {
+        let fixture = await SessionFixture.make()
+        let updates = TestGuestAppUpdates()
+        var busy = true
+        fixture.host.updates.source = updates.source()
+        fixture.guest.updates.installer = updates.installer()
+        fixture.guest.updates.isBusy = { busy }
+        try await fixture.connect()
+        try await eventually { updates.staged.count == 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(updates.applied == 0)
+        busy = false
+        fixture.guest.updates.applyStagedUpdateIfIdle()
+        try await eventually { updates.applied == 1 }
+        /// The update is only applied once, however many times the app stops being busy.
+        fixture.guest.updates.applyStagedUpdateIfIdle()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(updates.applied == 1)
+        await fixture.stop()
+    }
+
+    @Test func guestAppUpdateRetriesTransientStagingFailuresOnReconnect() async throws {
+        let fixture = await SessionFixture.make()
+        let updates = TestGuestAppUpdates()
+        updates.stagingError = CocoaError(.fileWriteOutOfSpace)
+        fixture.host.updates.source = updates.source()
+        fixture.guest.updates.installer = updates.installer()
+        try await fixture.connect()
+        await fixture.guest.updates.drain()
+        #expect(updates.staged == [TestGuestAppUpdates.hostBuild])
+        #expect(updates.applied == 0)
+
+        await fixture.disconnect()
+        try await eventually { !fixture.guest.isConnected }
+        updates.stagingError = nil
+        await fixture.hostConnection.transition(.connected)
+        await fixture.guestConnection.transition(.connected)
+        try await eventually { fixture.guest.isConnected }
+        await fixture.guest.updates.drain()
+        #expect(updates.applied == 1)
+        #expect(await fixture.hostConnection.sentFiles == 2)
+        #expect(updates.stagedArchives.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+        await fixture.stop()
+    }
+
+    @Test func guestAppUpdateRejectedByValidationIsNotDownloadedAgain() async throws {
+        let fixture = await SessionFixture.make()
+        let updates = TestGuestAppUpdates()
+        updates.stagingError = GuestAppUpdateInstaller.Rejection("Unexpected build")
+        fixture.host.updates.source = updates.source()
+        fixture.guest.updates.installer = updates.installer()
+        try await fixture.connect()
+        await fixture.guest.updates.drain()
+        #expect(updates.staged.count == 1)
+        await fixture.disconnect()
+        try await eventually { !fixture.guest.isConnected }
+        await fixture.hostConnection.transition(.connected)
+        await fixture.guestConnection.transition(.connected)
+        try await eventually { fixture.guest.isConnected }
+        await fixture.guest.updates.drain()
+        #expect(await fixture.guestConnection.guestAppUpdateQueries == 2)
+        #expect(updates.staged.count == 1 && updates.applied == 0)
+        #expect(HostGuestSession(engine: fixture.host).guestAppCannotBeUpdated)
+        #expect(await fixture.hostConnection.sentFiles == 1)
+        await fixture.stop()
+    }
+
+    @Test func hostOnlySendsTheGuestAppBuildItAnnounced() async throws {
+        let fixture = await SessionFixture.make()
+        let updates = TestGuestAppUpdates()
+        fixture.host.updates.source = updates.source()
+        try await fixture.connect()
+        let token = try #require(await fixture.guestConnection.token)
+        let reply = try await fixture.guestConnection.request(GuestAppUpdateRequest(session: token, action: .download(cdHash: "other", transfer: UUID())), reply: GuestAppUpdateReply.self, timeout: .seconds(1))
+        guard case .failure = reply else { Issue.record("Expected failure, got \(reply)"); return }
+        _ = try await fixture.guestConnection.request(GuestAppUpdateRequest(session: token, action: .failed(cdHash: "other", reason: "Previous offer")), reply: GuestAppUpdateReply.self, timeout: .seconds(1))
+        #expect(!fixture.host.guestAppUpdateFailed)
+        #expect(updates.archivesCreated == 0)
+        #expect(await fixture.hostConnection.sentFiles == 0)
+        await fixture.stop()
+    }
+
     @Test func appearanceIsManualByDefaultAndNeverChangesTheHost() async throws {
         let fixture = await SessionFixture.make()
         fixture.hostFeatures.isDarkModeEnabled = true
@@ -973,6 +1230,51 @@ private func clipboard(_ text: String) -> [ClipboardItem] { [.init(type: "public
     }
 }
 
+@MainActor private final class TestGuestAppUpdates {
+    static let hostBuild = GuestAppBuild(version: 454, cdHash: "bb", minimumSystemVersion: "13.0")
+    static let guestBuild = GuestAppBuild(version: 453, cdHash: "aa", minimumSystemVersion: "13.0")
+    static let archiveContents = Data("guest app".utf8)
+
+    private var archives: [URL] = []
+    var archivesCreated: Int { archives.count }
+    private(set) var staged: [GuestAppBuild] = []
+    private(set) var stagedContents: [Data] = []
+    private(set) var stagedArchives: [URL] = []
+    private(set) var applied = 0
+    var stagingError: Error?
+
+    deinit {
+        for archive in archives { try? FileManager.default.removeItem(at: archive) }
+    }
+
+    func source() -> GuestAppUpdateSource {
+        GuestAppUpdateSource(build: Self.hostBuild) { [self] in
+            try await createArchive()
+        }
+    }
+
+    func installer(installed: GuestAppBuild = guestBuild) -> GuestAppUpdateInstaller {
+        GuestAppUpdateInstaller(installedBuild: installed, systemVersion: .init(majorVersion: 14, minorVersion: 0, patchVersion: 0)) { [self] archive, build in
+            try await stage(archive, build)
+            return { [self] in applied += 1 }
+        }
+    }
+
+    private func createArchive() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("VirtualBuddyTests-\(UUID().uuidString).zip")
+        try Self.archiveContents.write(to: url)
+        archives.append(url)
+        return url
+    }
+
+    private func stage(_ archive: URL, _ build: GuestAppBuild) throws {
+        staged.append(build)
+        stagedArchives.append(archive)
+        stagedContents.append(try Data(contentsOf: archive))
+        if let stagingError { throw stagingError }
+    }
+}
+
 @MainActor private final class SessionFixture {
     let hostConnection: TestConnection
     let guestConnection: TestConnection
@@ -1070,6 +1372,7 @@ private actor TestConnection: GuestConnection {
     private var transferDelay: Duration = .zero
     private var appearanceRequestDelay: Duration = .zero
     private(set) var sentAppearanceRequests: [Bool] = []
+    private(set) var guestAppUpdateQueries = 0
     private var blockPictures = false
     private var pictureWaiter: CheckedContinuation<Void, Error>?
     private(set) var token: UUID?
@@ -1100,6 +1403,7 @@ private actor TestConnection: GuestConnection {
             sentAppearanceRequests.append(command.isDarkModeEnabled)
             if appearanceRequestDelay > .zero { try await Task.sleep(for: appearanceRequestDelay) }
         }
+        if let update = message as? GuestAppUpdateRequest, case .query = update.action { guestAppUpdateQueries += 1 }
         guard let peer else { throw TestFailure.missingPeer }
         let response = TestReply()
         if let message = message as? InitializeGuest { token = message.session }

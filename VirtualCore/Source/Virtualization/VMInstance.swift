@@ -9,6 +9,7 @@ import Cocoa
 import Foundation
 import Virtualization
 import Combine
+import CryptoKit
 import OSLog
 import VirtualWormhole
 import VMBridge
@@ -48,6 +49,7 @@ public final class VMInstance: NSObject, ObservableObject {
 
     /// The guest additions image that's attached to the running virtual machine.
     private(set) var guestAdditionsMediaURL: URL?
+    var guestAppDiskImage: GuestAdditionsDiskImage?
 
     /// The model the virtual machine is running with.
     var effectiveModel: VBVirtualMachine { runtimeModel }
@@ -103,6 +105,16 @@ public final class VMInstance: NSObject, ObservableObject {
 
     /// Whether the guest app running in the virtual machine is currently connected to the host.
     @Published private(set) var isGuestAppConnected = false
+
+    /// What the user has to do something about for the guest app in the virtual machine to work or be up to date, if anything.
+    @Published private(set) var guestAppIssue: GuestAppIssue?
+
+    /// Whether the virtual machine was resumed from a saved session, in which case it's running with the guest disk image
+    /// that was attached when the session was saved, which may have an older guest app than the one that's embedded in VirtualBuddy.
+    private var isRestoredSession = false
+
+    /// Why the virtual machine was started without the guest disk image that it should've had, `nil` if that's not the case.
+    private var guestDiskImageFailure: String?
     private var guestRunTask: Task<Void, Never>?
     private var didHandleStop = false
 
@@ -189,9 +201,10 @@ public final class VMInstance: NSObject, ObservableObject {
     struct RuntimeConfiguration {
         let configuration: VZVirtualMachineConfiguration
         let guestAdditionsMediaURL: URL?
+        let attachmentFailure: String?
     }
 
-    static func makeRuntimeConfiguration(for model: VBVirtualMachine, installImageURL: URL?, restoration: SavedSessionRestoration?) async throws -> RuntimeConfiguration {
+    static func makeRuntimeConfiguration(for model: VBVirtualMachine, installImageURL: URL?, restoration: SavedSessionRestoration?, guestImage: GuestAdditionsDiskImage? = nil) async throws -> RuntimeConfiguration {
         let helper: VirtualMachineConfigurationHelper
         let platform: VZPlatformConfiguration
         let installDevice: [VZStorageDeviceConfiguration]
@@ -233,11 +246,23 @@ public final class VMInstance: NSObject, ObservableObject {
         }
 
         let bootDevice = try await helper.createBootBlockDevice()
-        let additionalBlockDevices = try await helper.createAdditionalBlockDevices()
+        var additionalBlockDevices = try await helper.createAdditionalBlockDevices()
+        var attachedImage: URL?
+        var attachmentFailure: String?
+        if let url = await helper.guestAdditionsMediaURL(preparedImage: guestImage) {
+            do {
+                additionalBlockDevices.append(try VZVirtioBlockDeviceConfiguration.guestAdditionsDisk(imageURL: url))
+                attachedImage = url
+            } catch {
+                // A restored VM requires exactly the storage devices it was saved with.
+                if restoration != nil { throw error }
+                attachmentFailure = error.localizedDescription
+            }
+        }
 
         c.storageDevices = installDevice + [bootDevice] + additionalBlockDevices
 
-        return RuntimeConfiguration(configuration: c, guestAdditionsMediaURL: await helper.guestAdditionsMediaURL())
+        return RuntimeConfiguration(configuration: c, guestAdditionsMediaURL: attachedImage, attachmentFailure: attachmentFailure)
     }
 
     private func createVirtualMachine(restoration: SavedSessionRestoration?) async throws {
@@ -257,7 +282,7 @@ public final class VMInstance: NSObject, ObservableObject {
         model.configuration = virtualMachineModel.configuration.forRun(restoring: restoration?.configuration,
                                                                        isolateClipboard: isolateClipboard)
 
-        let runtime = try await Self.makeRuntimeConfiguration(for: model, installImageURL: installImage, restoration: restoration)
+        let runtime = try await Self.makeRuntimeConfiguration(for: model, installImageURL: installImage, restoration: restoration, guestImage: guestAppDiskImage)
         let config = runtime.configuration
 
         do {
@@ -273,6 +298,10 @@ public final class VMInstance: NSObject, ObservableObject {
         runtimeModel = model
         initialDisplayDevices = model.configuration.hardware.displayDevices
         guestAdditionsMediaURL = runtime.guestAdditionsMediaURL
+        isRestoredSession = restoration != nil
+        guestDiskImageFailure = runtime.attachmentFailure ?? missingGuestDiskReason(for: model)
+        logGuestDiskImage()
+        updateGuestAppIssue(isConnected: false, cannotBeUpdated: false)
 
         networkAttachmentHelper?.stop()
 
@@ -305,6 +334,15 @@ public final class VMInstance: NSObject, ObservableObject {
             session.configureBetaProfiles { request in
                 try await BetaProfileStore.shared.handle(request)
             }
+        }
+        /// A guest that's using the embedded guest app is kept up to date over the connection,
+        /// which also reaches guests that are running with an outdated guest disk image.
+        if runtimeModel.configuration.systemType == .mac,
+           case .embedded = runtimeModel.configuration.guestAppDiskImageSource,
+           !VirtualBuddyManagedPreferences.guestAppDisabled,
+           let source = GuestAppUpdateSource.embedded
+        {
+            session.configureGuestAppUpdates(source)
         }
         let tunnelPolicy = ServiceTunnelPolicyMonitor()
         /// Tunnels the policy no longer allows are stopped, and ones it allows again are started, without restarting the virtual machine.
@@ -365,15 +403,83 @@ public final class VMInstance: NSObject, ObservableObject {
         observeGuestConnection(in: session)
     }
 
+    private func missingGuestDiskReason(for model: VBVirtualMachine) -> String? {
+        guard guestAdditionsMediaURL == nil,
+              model.configuration.systemType == .mac,
+              model.configuration.guestAdditionsEnabled,
+              model.guestAppSupport != .unsupported,
+              !VirtualBuddyManagedPreferences.guestAppDisabled
+        else { return nil }
+
+        if isRestoredSession { return "This session was saved without the “Guest” disk." }
+        if case .installFailed(let error) = guestAppDiskImage?.state {
+            return GuestAdditionsDiskImage.failureReason(error)
+        }
+
+        return "The guest disk image is missing."
+    }
+
+    /// Records which guest disk image the virtual machine is running with.
+    ///
+    /// The guest app updates itself from this image, so this is what tells whether an outdated guest app was given an outdated image.
+    private func logGuestDiskImage() {
+        guard let url = guestAdditionsMediaURL else {
+            if let guestDiskImageFailure {
+                logger.error("Guest disk image is not attached: \(guestDiskImageFailure, privacy: .public)")
+            } else {
+                logger.info("Guest disk image is not attached")
+            }
+            return
+        }
+
+        let origin = isRestoredSession ? "preserved by the saved session" : "current"
+        let logger = self.logger
+
+        /// Hashing the image is only done for the sake of the log, so it stays out of the way of starting the virtual machine.
+        Task.detached(priority: .utility) {
+            // The URL can still cache the modification date of an image we replaced at this path.
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let modified = (attributes?[.modificationDate] as? Date)?.formatted(.iso8601) ?? "unknown"
+            let digest = (try? Data(contentsOf: url, options: .mappedIfSafe)).map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() } ?? "unavailable"
+
+            logger.notice("Guest disk image attached (\(origin, privacy: .public)): \(url.path, privacy: .public), modified \(modified, privacy: .public), SHA-256 \(digest, privacy: .public)")
+        }
+    }
+
+    private func updateGuestAppIssue(isConnected: Bool, cannotBeUpdated: Bool) {
+        let issue = GuestAppIssue.resolve(
+            isConnected: isConnected,
+            cannotBeUpdated: cannotBeUpdated,
+            isRestoredSession: isRestoredSession,
+            diskImageFailure: guestDiskImageFailure
+        )
+
+        guard issue != guestAppIssue else { return }
+
+        switch issue {
+        case .needsRestartToUpdate:
+            logger.notice("The connected guest app is outdated and can't be updated over the connection. This session was restored with the guest disk image it was saved with, so the virtual machine has to be restarted to update it")
+        case .needsManualUpdate:
+            logger.notice("The connected guest app is outdated and can't be updated over the connection, even though the current guest disk image is attached. It has to be installed from the guest disk")
+        case .diskImageUnavailable, nil:
+            break
+        }
+
+        guestAppIssue = issue
+    }
+
     private func observeGuestConnection(in session: HostGuestSession) {
-        isGuestAppConnected = withObservationTracking {
-            session.isConnected
+        let (isConnected, cannotBeUpdated) = withObservationTracking {
+            (session.isConnected, session.guestAppCannotBeUpdated)
         } onChange: { [weak self, weak session] in
             Task { @MainActor in
                 guard let self, let session, self.guestSession === session else { return }
                 self.observeGuestConnection(in: session)
             }
         }
+
+        isGuestAppConnected = isConnected
+        updateGuestAppIssue(isConnected: isConnected, cannotBeUpdated: cannotBeUpdated)
     }
 
     func stopGuestCommunication() async {
@@ -383,6 +489,7 @@ public final class VMInstance: NSObject, ObservableObject {
         serviceTunnelSecurityMonitor = nil
         guestAppearance = nil
         isGuestAppConnected = false
+        updateGuestAppIssue(isConnected: false, cannotBeUpdated: false)
         guestRunTask?.cancel()
         await session?.stop()
         guestRunTask = nil

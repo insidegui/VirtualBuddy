@@ -1,11 +1,15 @@
 import Cocoa
 import OSLog
+import VirtualCore
+import VirtualWormhole
 
 final class GuestAppInstaller {
 
     private lazy var logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: String(describing: Self.self))
 
     func installIfNeeded() throws {
+        guard !UserDefaults.standard.bool(forKey: "DisableInstall") else { return }
+
         do {
             let needsUpdate = mountedGuestImageNeedsInstall
 
@@ -17,6 +21,10 @@ final class GuestAppInstaller {
 
             guard needsInstall else {
                 logger.debug("Install not needed: running from supported path and update not needed. Path: \(Bundle.main.bundleURL.deletingLastPathComponent().path, privacy: .public)")
+
+                /// Whatever was staged for an update delivered by the host has been installed by now.
+                try? FileManager.default.removeItem(at: Self.stagedUpdatesURL)
+
                 return
             }
 
@@ -72,6 +80,7 @@ final class GuestAppInstaller {
     /// 1 - The guest executable in the volume has a different CDHash from this process
     /// 2 - The guest in the volume has a `CFBundleVersion` that's **greater than or equal to** the `CFBundleVersion` of this process
     /// 3 - The guest in the volume supports the current macOS version
+    /// 4 - The host hasn't already replaced the guest in the volume by delivering an update over its connection to this app
     private var mountedGuestImageNeedsInstall: Bool {
         guard FileManager.default.fileExists(atPath: "/Volumes/Guest") else { return false }
 
@@ -99,9 +108,18 @@ final class GuestAppInstaller {
             return false
         }
 
+        let imageHash = cdHash(for: imageBundle)
+
+        /// The image stays the same for as long as the virtual machine is running, even after the host has delivered a newer build.
+        /// Without this, two builds with the same CFBundleVersion would keep replacing each other.
+        if let imageHash, imageHash.hexString == Self.supersededImageCDHash {
+            logger.debug("Image has been superseded by an update delivered by the host, ignoring")
+            return false
+        }
+
         /// Fail open when trying to read CDHashes fails. Reinstalling the same build is better than
         /// potentially skipping install of a different build just because this check has failed.
-        if let imageHash = cdHash(for: imageBundle),
+        if let imageHash,
            let currentHash = cdHash(for: .main)
         {
             guard currentHash != imageHash else {
@@ -141,24 +159,85 @@ final class GuestAppInstaller {
         }
     }
 
+    // MARK: - Updates Delivered by the Host
+
+    /// What allows the host to update this app over its connection, which is how the app gets updated when
+    /// the guest disk image is outdated, such as in a virtual machine that was restored from a saved session.
+    ///
+    /// Returns `nil` if installation is disabled or the build of this app can't be determined.
+    func makeUpdateInstaller() -> GuestAppUpdateInstaller? {
+        guard !UserDefaults.standard.bool(forKey: "DisableInstall"), let installedBuild = currentBuild else { return nil }
+
+        return GuestAppUpdateInstaller(installedBuild: installedBuild) { archive, build in
+            let appURL = try await Self.stageUpdate(from: archive, expecting: build)
+
+            return { try GuestAppInstaller().applyUpdate(stagedAt: appURL) }
+        }
+    }
+
+    /// The build of this app, which is reported to the host and compared against the build that it offers.
+    /// `nil` if it can't be determined, in which case the host can't update this app over its connection.
+    private(set) lazy var currentBuild: GuestAppBuild? = {
+        do {
+            return try GuestAppBuild(bundle: .main)
+        } catch {
+            logger.error("Updates from the host are unavailable because the current build couldn't be read: \(error, privacy: .public)")
+
+            return nil
+        }
+    }()
+
+    /// Where updates delivered by the host are unpacked, before being installed the same way as the app in the guest disk image.
+    private static let stagedUpdatesURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("VirtualBuddyGuestUpdate", isDirectory: true)
+
+    private static func stageUpdate(from archive: URL, expecting build: GuestAppBuild) async throws -> URL {
+        let directory = stagedUpdatesURL.appendingPathComponent(UUID().uuidString, isDirectory: true)
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        do {
+            return try await GuestAppArchive.extract(archive, expecting: build, into: directory).bundleURL
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    /// Quits this app and launches the staged update, which then installs itself over this app because it's not running from the Applications directory.
+    @MainActor
+    private func applyUpdate(stagedAt appURL: URL) throws {
+        logger.notice("🚀 Relaunching from update delivered by the host")
+
+        try NSApplication.shared.launchAfterTermination(at: appURL.path)
+
+        if let imageBundle = Bundle(url: mountedImageAppURL), let imageHash = cdHash(for: imageBundle) {
+            Self.supersededImageCDHash = imageHash.hexString
+        }
+
+        /// Termination waits for the service delivering the update, so start it from the run loop.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated { NSApplication.shared.terminate(nil) }
+        }
+    }
+
+    /// Shared by every build of the app regardless of its bundle identifier, so that a build
+    /// that gets installed by an update knows about the image that it has replaced.
+    private static let updateDefaults = UserDefaults(suiteName: "codes.rambo.VirtualBuddyGuest.Updates")
+
+    /// The CDHash of the app in the guest disk image that was mounted when the host last delivered an update.
+    private static var supersededImageCDHash: String? {
+        get { updateDefaults?.string(forKey: "SupersededImageCDHash") }
+        set { updateDefaults?.set(newValue, forKey: "SupersededImageCDHash") }
+    }
+
 }
 
 extension Bundle {
     var minimumOperatingSystemVersion: OperatingSystemVersion? {
         guard let string = infoDictionary?["LSMinimumSystemVersion"] as? String else { return nil }
 
-        let components = string.split(separator: ".", omittingEmptySubsequences: false)
-        guard (1...3).contains(components.count),
-              components.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return nil }
-
-        let numbers = components.compactMap { Int($0) }
-        guard numbers.count == components.count, let major = numbers.first, major > 0 else { return nil }
-
-        return OperatingSystemVersion(
-            majorVersion: major,
-            minorVersion: numbers.count > 1 ? numbers[1] : 0,
-            patchVersion: numbers.count > 2 ? numbers[2] : 0
-        )
+        return OperatingSystemVersion(versionString: string)
     }
 
     var bundleVersion: Int? {
@@ -168,8 +247,15 @@ extension Bundle {
 }
 
 extension NSApplication {
-    // Credit: Andy Kim (PFMoveApplication)
     func relaunch(at path: String) throws {
+        try launchAfterTermination(at: path)
+
+        exit(0)
+    }
+
+    /// Launches the app at the specified path as soon as this app is no longer running.
+    // Credit: Andy Kim (PFMoveApplication)
+    func launchAfterTermination(at path: String) throws {
         let pid = ProcessInfo.processInfo.processIdentifier
 
         let xattrScript = "/usr/bin/xattr -d -r com.apple.quarantine \(path)"
@@ -183,7 +269,5 @@ extension NSApplication {
         ]
 
         try proc.run()
-
-        exit(0)
     }
 }

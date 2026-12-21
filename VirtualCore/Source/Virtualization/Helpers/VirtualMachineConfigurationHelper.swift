@@ -14,7 +14,7 @@ protocol VirtualMachineConfigurationHelper {
     var vm: VBVirtualMachine { get }
     var restoration: SavedSessionRestoration? { get }
     /// The guest additions image that's attached to the virtual machine, if any.
-    func guestAdditionsMediaURL() async -> URL?
+    func guestAdditionsMediaURL(preparedImage: GuestAdditionsDiskImage?) async -> URL?
     func createInstallDevice(installImageURL: URL) throws -> VZStorageDeviceConfiguration
     func createBootLoader() throws -> VZBootLoader
     func createBootBlockDevice() async throws -> VZVirtioBlockDeviceConfiguration
@@ -48,7 +48,7 @@ extension VirtualMachineConfigurationHelper {
         restoration == nil ? vm : ExistingStorageDeviceContainer(bundleURL: vm.bundleURL, storageDevices: vm.storageDevices)
     }
 
-    func guestAdditionsMediaURL() async -> URL? { nil }
+    func guestAdditionsMediaURL(preparedImage: GuestAdditionsDiskImage?) async -> URL? { nil }
 
     func createBootBlockDevice() async throws -> VZVirtioBlockDeviceConfiguration {
         do {

@@ -38,6 +38,7 @@ public final class HostGuestSession {
         engine = GuestSessionEngine(connection: LiveGuestConnection(connection: connection), endpoint: .host,
                                     hostClipboard: clipboardSharingEnabled ? .shared : nil, providers: .live)
     }
+    init(engine: GuestSessionEngine) { self.engine = engine }
     @discardableResult public func start() -> Task<Void, Never> {
         let task = engine.start()
         self.task = task
@@ -71,6 +72,10 @@ public final class GuestHostSession {
     public func requestTunnel(_ rule: ServiceTunnel) async throws { try await engine.tunnels.propose(rule) }
     public func sendDesktopPicture() async throws { try await engine.sendDesktopPicture() }
     public func importDomain(with id: String) async throws { try await engine.importDomain(id) }
+    /// Allows the host to update the guest app the next time it connects.
+    public func configureAppUpdates(_ installer: GuestAppUpdateInstaller) { engine.updates.installer = installer }
+    /// Tells the host which build of the guest app this is, the next time it connects.
+    public func reportAppBuild(_ build: GuestAppBuild) { engine.appBuild = build }
 
     public func prepareForTermination() async {
         await withTaskGroup(of: Void.self) { group in
@@ -105,9 +110,16 @@ final class GuestSessionEngine {
     let debugging: DebugGuestService
     let appearance: AppearanceGuestService
     let betaEnrollment: BetaEnrollmentGuestService
+    let updates: GuestAppUpdateGuestService
     private var runTask: Task<Void, Never>?
 
     var isConnected: Bool { context.isConnected }
+    var guestCapabilities: Set<String> { context.guestCapabilities }
+    /// The build of the connected guest app, as known to the host.
+    var guestAppBuild: GuestAppBuild? { context.guestAppBuild }
+    var guestAppUpdateFailed: Bool { context.guestAppUpdateFailed }
+    /// Set on the guest to report which build of the guest app it is.
+    var appBuild: GuestAppBuild?
     var onDesktopPicture: ((GuestDesktopPicture) -> Void)? {
         get { pictures.onDesktopPicture }
         set { pictures.onDesktopPicture = newValue }
@@ -133,6 +145,10 @@ final class GuestSessionEngine {
         tunnels = TunnelGuestService(context: context)
         debugging = DebugGuestService(context: context)
         betaEnrollment = BetaEnrollmentGuestService(context: context)
+        updates = GuestAppUpdateGuestService(context: context)
+        /// Relaunching the guest app would end a debug session, so an update waits for it to finish.
+        updates.isBusy = { [unowned debugging] in debugging.isRunning }
+        debugging.onRunEnded = { [unowned updates] in updates.applyStagedUpdateIfIdle() }
         var services: [GuestService] = []
         // An isolated host never subscribes, polls or registers for the initial
         // snapshot or relay. The offer dispatcher rejects unhandled file purposes.
@@ -140,7 +156,7 @@ final class GuestSessionEngine {
         if endpoint == .guest || hostClipboard != nil {
             services.append(ClipboardGuestService(context: context, clipboard: providers.clipboard, hostClipboard: hostClipboard))
         }
-        self.services = services + [notifications, pictures, defaults, systemInformation, appearance, debugging, tunnels, betaEnrollment]
+        self.services = services + [notifications, pictures, defaults, systemInformation, appearance, debugging, tunnels, betaEnrollment, updates]
     }
 
     @discardableResult func start() -> Task<Void, Never> {
@@ -183,6 +199,9 @@ final class GuestSessionEngine {
         context.session = nil
         context.isConnected = false
         context.hostCapabilities = []
+        context.guestCapabilities = []
+        context.guestAppBuild = nil
+        context.guestAppUpdateFailed = false
         lifecycle.invalidate()
         for service in services { service.invalidate() }
     }
@@ -203,7 +222,14 @@ final class GuestSessionEngine {
         let token = UUID()
         context.session = token
         lifecycle.schedule { [self] in
-            let reply = try await context.connection.request(InitializeGuest(session: token, capabilities: [TunnelGuestService.capability, DebugGuestService.capability, DebugGuestService.provisioningCapability, DebugGuestService.preflightCapability]), reply: InitializeGuestReply.self, timeout: context.requestTimeout)
+            /// The host uses this to recognize guests that predate the update protocol. A current guest
+            /// still understands it when installation is disabled, but won't request an update.
+            var capabilities: Set<String> = [
+                TunnelGuestService.capability, DebugGuestService.capability, DebugGuestService.provisioningCapability,
+                DebugGuestService.preflightCapability, GuestAppUpdateGuestService.capability
+            ]
+            if updates.installer == nil { capabilities.insert(GuestAppUpdateGuestService.installationDisabled) }
+            let reply = try await context.connection.request(InitializeGuest(session: token, capabilities: capabilities, appBuild: appBuild), reply: InitializeGuestReply.self, timeout: context.requestTimeout)
             try context.requireSession(token)
             context.hostCapabilities = reply.capabilities ?? []
             activate(notifications: reply.notifications)
@@ -217,12 +243,19 @@ final class GuestSessionEngine {
         debugging.available = request.payload.capabilities?.contains(DebugGuestService.capability) == true
         debugging.supportsPreflight = request.payload.capabilities?.contains(DebugGuestService.preflightCapability) == true
         debugging.supportsProvisioning = request.payload.capabilities?.contains(DebugGuestService.provisioningCapability) == true
+        context.guestCapabilities = request.payload.capabilities ?? []
+        context.guestAppBuild = request.payload.appBuild
+        updates.logConnectedGuestAppBuild()
         let token = request.payload.session
         context.session = token
         lifecycle.schedule { [self] in
             let names = services.reduce(into: Set<String>()) { $0.formUnion($1.requestedNotifications) }
             var capabilities: Set<String> = [TunnelGuestService.capability, SystemInformationGuestService.capability, AppearanceGuestService.capability]
             if betaEnrollment.provider != nil { capabilities.insert(BetaEnrollmentGuestService.capability) }
+            if updates.source != nil {
+                capabilities.insert(GuestAppUpdateGuestService.capability)
+                capabilities.insert(GuestAppUpdateGuestService.failureReporting)
+            }
             try await request.reply(.init(notifications: names, capabilities: capabilities))
             try context.requireSession(token)
             activate(notifications: names)

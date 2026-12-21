@@ -53,6 +53,31 @@ public enum GuestAppConnectionStatus: Hashable, Sendable {
     }
 }
 
+/// Something about the guest app in a running virtual machine that the user has to do something about.
+public enum GuestAppIssue: Hashable, Sendable {
+    /// The guest app is outdated and can't update itself, in a virtual machine that was resumed from a saved session.
+    /// Such a virtual machine doesn't have the current guest disk image, which it gets by being shut down and started again.
+    case needsRestartToUpdate
+    /// The guest app is outdated and didn't update itself, even though the current guest disk image is attached.
+    /// It has to be installed from the guest disk by hand.
+    case needsManualUpdate
+    /// The guest disk image couldn't be prepared, so the virtual machine is running without it
+    /// and the guest app can't be installed or updated from it.
+    case diskImageUnavailable(reason: String)
+
+    static func resolve(isConnected: Bool, cannotBeUpdated: Bool, isRestoredSession: Bool, diskImageFailure: String?) -> Self? {
+        if cannotBeUpdated {
+            if isRestoredSession { return .needsRestartToUpdate }
+            if diskImageFailure == nil { return .needsManualUpdate }
+        }
+
+        /// A guest app that's connected and current has no use for the guest disk image.
+        if let diskImageFailure, cannotBeUpdated || !isConnected { return .diskImageUnavailable(reason: diskImageFailure) }
+
+        return nil
+    }
+}
+
 public extension VBMacConfiguration {
     @MainActor
     func allowsClipboardSharing(for guestVersion: SoftwareVersion?) -> Bool {

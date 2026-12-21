@@ -37,6 +37,25 @@ struct GuestWireCompatibilityTests {
         }
     }
 
+    @Test func guestAppUpdateMessageIdentifiersAndPayloads() throws {
+        try check(GuestAppUpdateRequest.self, id: "GuestAppUpdateRequest", json: #"{"session":"12345678-1234-1234-1234-123456789ABC","action":{"query":{}}}"#)
+        try check(GuestAppUpdateRequest.self, id: "GuestAppUpdateRequest", json: #"{"session":"12345678-1234-1234-1234-123456789ABC","action":{"download":{"cdHash":"0a0b","transfer":"12345678-1234-1234-1234-123456789ABC"}}}"#)
+        try check(GuestAppUpdateReply.self, id: "GuestAppUpdateReply", json: #"{"build":{"_0":{"version":454,"cdHash":"0a0b","minimumSystemVersion":"13.0"}}}"#)
+        try check(GuestAppUpdateRequest.self, id: "GuestAppUpdateRequest", json: #"{"session":"12345678-1234-1234-1234-123456789ABC","action":{"failed":{"cdHash":"0a0b","reason":"unavailable"}}}"#)
+        try check(InitializeGuest.self, id: "InitializeGuest", json: #"{"session":"12345678-1234-1234-1234-123456789ABC","appBuild":{"version":454,"cdHash":"0a0b","minimumSystemVersion":"13.0"}}"#)
+        try check(GuestAppUpdateReply.self, id: "GuestAppUpdateReply", json: #"{"sent":{}}"#)
+        try check(GuestAppUpdateReply.self, id: "GuestAppUpdateReply", json: #"{"acknowledged":{}}"#)
+        try check(GuestAppUpdateReply.self, id: "GuestAppUpdateReply", json: #"{"failure":{"_0":"unavailable"}}"#)
+        #expect(GuestAppUpdateGuestService.capability == "guestAppUpdate.v1")
+        #expect(GuestAppUpdateGuestService.installationDisabled == "guestAppUpdate.disabled")
+        #expect(GuestAppUpdateGuestService.failureReporting == "guestAppUpdate.failure.v1")
+
+        let metadata = TransferIdentity(session: token, operation: token, purpose: .guestAppUpdate).metadata
+        #expect(metadata.name == "guest-app.zip")
+        #expect(metadata.contentType == "public.zip-archive")
+        #expect(TransferIdentity(metadata)?.purpose == .guestAppUpdate)
+    }
+
     private func check<M: VMMessage>(_ type: M.Type, id: String, json: String) throws {
         #expect(M.messageID == id)
         let fixture = Data(json.utf8)
