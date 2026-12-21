@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+
+  <defs>
+    <linearGradient id="vt-case" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#ffce23"/><stop offset=".28" stop-color="#ff9901"/><stop offset=".61" stop-color="#fb4a07"/><stop offset=".92" stop-color="#ff9b24"/><stop offset="1" stop-color="#ffe15e"/>
+    </linearGradient>
+    <linearGradient id="vt-eye" x1=".2" x2=".22" y1="0" y2="1">
+      <stop stop-color="#080316"/><stop offset=".55" stop-color="#331126"/><stop offset="1" stop-color="#601524"/>
+    </linearGradient>
+    <linearGradient id="vt-shine" x1="0" x2=".05" y1="0" y2="1">
+      <stop stop-color="#ffffff" stop-opacity=".97"/><stop offset=".4" stop-color="#fff" stop-opacity=".67"/><stop offset=".97" stop-color="#fff" stop-opacity=".05"/>
+    </linearGradient>
+    <radialGradient id="vt-core" cx=".49" cy="1" r=".95">
+      <stop stop-color="#fffbc8"/><stop offset=".32" stop-color="#ffd630"/><stop offset="1" stop-color="#fe9800" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vt-ball" cx=".6" cy=".79" r=".85">
+      <stop stop-color="#fff788"/><stop offset=".53" stop-color="#ffb606"/><stop offset="1" stop-color="#ff6500"/>
+    </radialGradient>
+  </defs>
+  <rect x="9" y="8" width="110" height="111" rx="33" fill="#b93a00" stroke="#953900" stroke-width=".75"/>
+  <rect x="10" y="8" width="108" height="109" rx="32" fill="url(#vt-case)" stroke="#ffed6f" stroke-width="1.6"/>
+  <rect x="14" y="9" width="100" height="105" rx="30" fill="url(#vt-core)"/>
+  <rect x="23" y="24" width="82" height="43" rx="22" fill="url(#vt-eye)" stroke="#ffb947" stroke-width="2"/>
+  <circle cx="64" cy="45" r="15.4" fill="url(#vt-ball)"/>
+  <ellipse cx="64" cy="37" rx="9.3" ry="6" fill="url(#vt-shine)"/>
+  <path d="M37 85Q64 119 91 85" fill="none" stroke="#ffef79" stroke-width="9.2" stroke-linecap="round"/>
+  <path d="M37 83Q64 117 91 83" fill="none" stroke="url(#vt-eye)" stroke-width="8.6" stroke-linecap="round"/>
+  <path d="M16 40Q19 11 45 11H83Q108 11 112 37Q111 53 64 52Q16 53 16 40" fill="url(#vt-shine)"/>
+  <path d="M17 78Q15 109 47 112M110 61Q118 105 85 111" fill="none" stroke="#fffbc3" stroke-width="1.8" opacity=".78"/>
+</svg>
