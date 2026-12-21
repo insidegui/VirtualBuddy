@@ -156,6 +156,7 @@ extension VBCtl {
             abstract: "Record a silent MP4 to standard output or a file. Requires View access.",
             discussion: """
             Redirect standard output for a short clip or use --json for the movie and up to six timestamped JPEGs.
+            Recordings include the guest pointer when available. Use --hide-cursor to omit it.
             With --output, record at the guest resolution up to 4K. The command waits for completion and --json returns only metadata.
             Press Control-C to finish early and save the file, or run record-screen <vm> --stop from another terminal.
             """
@@ -167,6 +168,7 @@ extension VBCtl {
         var requestedFPS: Int?
         @Option(name: .shortAndLong, help: "Save a new MP4 at this path (up to 1 GiB).")
         var output: String?
+        @Flag(help: "Omit the guest mouse pointer from the recording.") var hideCursor = false
         @Flag(help: "Ask the active file recording to finish early.") var stop = false
         @OptionGroup var options: ControlOptions
         var duration: Int { requestedDuration ?? ScreenCaptureRequest.recordingDefaults.duration }
@@ -174,15 +176,15 @@ extension VBCtl {
 
         var command: ControlCommand {
             if stop { return .finishRecording(vm: machine.reference) }
-            if output != nil { return .recordToFile(vm: machine.reference, duration: duration, fps: fps) }
-            return .capture(vm: machine.reference, request: .record(duration: duration, fps: fps))
+            if output != nil { return .recordToFile(vm: machine.reference, duration: duration, fps: fps, showCursor: !hideCursor) }
+            return .capture(vm: machine.reference, request: .record(duration: duration, fps: fps), showCursor: !hideCursor)
         }
 
         func validate() throws {
             if options.timeout != nil { throw ValidationError("Use --duration to set the recording length.") }
             if stop {
-                guard output == nil, requestedDuration == nil, requestedFPS == nil else {
-                    throw ValidationError("Use --stop without --output, --duration or --fps.")
+                guard output == nil, requestedDuration == nil, requestedFPS == nil, !hideCursor else {
+                    throw ValidationError("Use --stop without --output, --duration, --fps or --hide-cursor.")
                 }
                 return
             }

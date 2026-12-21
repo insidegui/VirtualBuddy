@@ -625,7 +625,7 @@ extension VMInteractionService {
         }
     }
 
-    func recordToFile(_ recording: FileRecording, duration: Int, fps: Int, in context: VMOperationContext,
+    func recordToFile(_ recording: FileRecording, duration: Int, fps: Int, showCursor: Bool, in context: VMOperationContext,
                       started: () async -> Void) async throws -> ControlRecording {
         guard ControlRecording.durationRange.contains(duration), ControlRecording.frameRate.contains(fps) else {
             throw ControlError(.failure, "Invalid recording duration or frame rate.")
@@ -634,7 +634,8 @@ extension VMInteractionService {
         try requireScreenAccess(vm)
         guard #available(macOS 14.4, *) else { throw ControlError(.unsupported, "Screen capture requires macOS 14.4 or later.") }
         let session = try session(context, requiring: .view, operation: .recordScreen)
-        return try await withStream(context, session: session, activity: .recording, access: .view, fileFPS: fps) { stream in
+        return try await withStream(context, session: session, activity: .recording, access: .view,
+                                    fileFPS: fps, showCursor: showCursor) { stream in
             fileRecordings[vm.uuid] = recording
             defer {
                 recording.snapshots.cancel()
@@ -660,7 +661,7 @@ extension VMInteractionService {
         recording.finishRequested = true
     }
 
-    func capture(_ request: ScreenCaptureRequest, in context: VMOperationContext) async throws -> ScreenResult {
+    func capture(_ request: ScreenCaptureRequest, showCursor: Bool? = nil, in context: VMOperationContext) async throws -> ScreenResult {
         let vm = context.vm
         guard request.isValid else { throw ControlError(.failure, "Invalid duration or frame rate.") }
         try requireScreenAccess(vm)
@@ -691,7 +692,8 @@ extension VMInteractionService {
                 return samples
             }
         case .record(let duration, let fps):
-            let (frames, size) = try await withStream(context, session: session, activity: .recording, access: .view) { stream in
+            let (frames, size) = try await withStream(context, session: session, activity: .recording, access: .view,
+                                                      showCursor: showCursor) { stream in
                 let start = ContinuousClock.now
                 var frames = [StreamFrame]()
                 var byteCount = 0
@@ -716,7 +718,7 @@ extension VMInteractionService {
     @available(macOS 14.4, *)
     private func withStream<T>(_ context: VMOperationContext, session: VirtualMachineSessionUI,
                                activity: SecuritySettingsSession.ScreenCapture, access required: VMAccess,
-                               fileFPS: Int? = nil,
+                               fileFPS: Int? = nil, showCursor: Bool? = nil,
                                perform: (ScreenStream) async throws -> T) async throws -> T {
         let vm = context.vm
         guard case .running(let machine) = session.controller.state, let display = DisplayGeometry(session),
@@ -737,7 +739,11 @@ extension VMInteractionService {
             }
         }
         security.setActiveCapture(activity, for: identity)
-        defer { stream.stop() }
+        let cursor = showCursor.flatMap { RecordingCursor.install(in: session.displayView(), visible: $0) }
+        defer {
+            stream.stop()
+            cursor?.restore()
+        }
         try await stream.start()
         try context.checkAuthorization()
         let value = try await perform(stream)

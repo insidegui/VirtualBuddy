@@ -66,7 +66,7 @@ VirtualBuddy is opened in the background when it isn't running. Pass `--no-launc
 | `screenshot <vm> [--fingerprint]` | Writes a PNG to standard output. Use `--fingerprint` to get just a reference for `--since`. Requires macOS 14.4 or later and [View or Control](VMInput.md). |
 | `wait-for-screen <vm> [--condition interactive\|changed\|stable] [--since <fingerprint>] [--screenshot]` | [Waits for an interactive screen, a change, or a stable image](VMInput.md#wait-for-the-screen-in-scripts). Requires macOS 14.4 or later and [View or Control](VMInput.md). |
 | `observe-screen <vm> [--duration <seconds>] [--fps <rate>] [--recent]` | Returns up to 12 timestamped JPEGs in JSON. Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
-| `record-screen <vm> [--duration <seconds>] [--fps <rate>] [--output <path>]` | Writes a silent MP4 to standard output or [records a longer video to a file](#record-a-longer-video). Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
+| `record-screen <vm> [--duration <seconds>] [--fps <rate>] [--hide-cursor] [--output <path>]` | Writes a silent MP4 to standard output or [records a longer video to a file](#record-a-longer-video). Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
 | `record-screen <vm> --stop` | Asks the active file recording to finish early. Wait for the original command to finish saving. |
 | `input key\|type\|move\|click\|drag\|scroll <vm> …` | Sends keyboard or pointer input. Add [`--observe stable_after_change`](VMInput.md#check-input-and-capture-motion-in-scripts) to wait for the result. Requires Control. |
 | `mcp [--vm <uuid>] [--no-launch]` | Runs the [local MCP server](VMInput.md#connect-an-mcp-client) over stdio on macOS 15 or later. Has its own access switch. |
@@ -98,11 +98,13 @@ On macOS 27 or later, screen waits, screenshots, observations and recordings wor
 
 ### Record a longer video
 
+`record-screen` includes the guest pointer by default when the VM makes it available, even with the window minimized. Screenshots taken during recording can also show the pointer. Use `--hide-cursor` to omit it from the recording, including short clips and their preview frames.
+
 With `--output` (or `-o`), choose a new file and a duration of 1–1800 seconds. The default is 3 seconds at 30 fps. Use `--fps` to choose 1–60 frames per second. With `--json`, the result contains `startedAt`, `duration`, `fps`, `width`, `height` and `byteCount`. The video stays out of the JSON.
 
 ```sh
 vbctl record-screen Sequoia --duration 120 --output run.mp4 --json
-vbctl record-screen Sequoia --duration 15 --fps 60 -o animation.mp4
+vbctl record-screen Sequoia --duration 15 --fps 60 --hide-cursor -o animation.mp4
 ```
 
 The silent H.264 MP4 uses the guest display size, scaled down if needed to fit 3840 × 2160 pixels (2160 × 3840 in portrait). Dimensions are rounded to even pixels. Capture uses the VM window, so a small window can limit detail. For sharper text, [match the window to the display](#resize-the-vm-window) before recording.

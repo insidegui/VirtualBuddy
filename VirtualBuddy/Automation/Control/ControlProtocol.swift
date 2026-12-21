@@ -7,7 +7,7 @@ import VirtualWormhole
 /// Both ends are the same executable, so the types below only have to agree with themselves. The version is there
 /// for the one case where they don't: a tool from an updated app talking to a copy of the app that's still running.
 enum ControlProtocol {
-    static let version = 11
+    static let version = 12
 
     /// A file recorder can send ETX once after its request and still read the complete reply.
     static let finishRecordingByte: UInt8 = 0x03
@@ -71,8 +71,8 @@ enum ControlCommand: Codable, Sendable {
     case window(vm: String, resize: WindowResize?)
     case setWindowMinimized(vm: String, minimized: Bool)
     case input(vm: String, action: VMInput, observe: InputObservation? = nil, screenshot: Bool = false)
-    case capture(vm: String, request: ScreenCaptureRequest)
-    case recordToFile(vm: String, duration: Int, fps: Int)
+    case capture(vm: String, request: ScreenCaptureRequest, showCursor: Bool = true)
+    case recordToFile(vm: String, duration: Int, fps: Int, showCursor: Bool = true)
     case finishRecording(vm: String)
     case screenshot(vm: String, fingerprintOnly: Bool = false)
     case waitForScreen(vm: String, condition: AutomationRequest.ScreenCondition, screenshot: Bool)
@@ -105,8 +105,8 @@ enum ControlCommand: Codable, Sendable {
              .guestStatus(let vm, _), .guestInfo(let vm), .guestAppearance(let vm, _),
              .tunnelList(let vm), .tunnelAdd(let vm, _, _, _), .tunnelSetEnabled(let vm, _, _),
              .tunnelRemove(let vm, _), .tunnelDecline(let vm, _), .display(let vm, _), .window(let vm, _), .setWindowMinimized(let vm, _),
-             .input(let vm, _, _, _), .capture(let vm, _), .screenshot(let vm, _), .waitForScreen(let vm, _, _),
-             .recordToFile(let vm, _, _), .finishRecording(let vm),
+             .input(let vm, _, _, _), .capture(let vm, _, _), .screenshot(let vm, _), .waitForScreen(let vm, _, _),
+             .recordToFile(let vm, _, _, _), .finishRecording(let vm),
              .shareList(let vm), .shareAdd(let vm, _, _), .shareRemove(let vm, _), .networkStatus(let vm),
              .networkSnapshot(let vm, _), .networkReconnect(let vm), .networkBridge(let vm, _),
              .usbList(let vm), .usbSetAttached(let vm, _, _), .baseCreate(let vm, _), .reset(let vm): vm

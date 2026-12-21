@@ -30,8 +30,8 @@ final class ControlRequestHandler {
         case .start(let vm, let options) where options.waitsForScreen:
             target = vm
             required = .view
-        case .screenshot(let vm, _), .waitForScreen(let vm, _, _), .capture(let vm, _),
-             .recordToFile(let vm, _, _), .finishRecording(let vm):
+        case .screenshot(let vm, _), .waitForScreen(let vm, _, _), .capture(let vm, _, _),
+             .recordToFile(let vm, _, _, _), .finishRecording(let vm):
             target = vm
             required = .view
         default: return { true }
@@ -185,17 +185,18 @@ final class ControlRequestHandler {
             return .window(try interaction.window(resizingTo: resize, in: context(for: machine(vm))))
         case .setWindowMinimized(let vm, let minimized):
             return .window(try await interaction.setWindowMinimized(minimized, in: context(for: machine(vm))))
-        case .recordToFile(let reference, let duration, let fps):
+        case .recordToFile(let reference, let duration, let fps, let showCursor):
             let target = try machine(reference)
-            return .recording(try await interaction.recordToFile(recording ?? .init(), duration: duration, fps: fps, in: context(for: target)) {
+            return .recording(try await interaction.recordToFile(recording ?? .init(), duration: duration, fps: fps,
+                                                                showCursor: showCursor, in: context(for: target)) {
                 await report("Recording \(target.name.wrappedInSmartQuotes)…")
             })
         case .finishRecording(let reference):
             try interaction.finishRecording(in: context(for: machine(reference)))
             return .message("Requested the end of the recording. Wait for the recording command to finish writing the file.")
-        case .capture(let reference, let request):
+        case .capture(let reference, let request, let showCursor):
             let target = try machine(reference)
-            let result = try await interaction.capture(request, in: context(for: target))
+            let result = try await interaction.capture(request, showCursor: showCursor, in: context(for: target))
             return try screenPayload(result, for: target)
         case .input(let reference, let action, let observe, let screenshot):
             let target = try machine(reference)

@@ -235,6 +235,8 @@ vbctl observe-screen "$vm" --duration 2 --fps 3 > frames.json
 vbctl record-screen "$vm" --duration 3 --fps 10 > guest.mp4
 ```
 
+`vbctl record-screen` shows the guest pointer when available. Pass `--hide-cursor` to omit it from the movie and any preview frames.
+
 Every input command accepts `--observe changed`, `--observe stable`, or `--observe stable_after_change`. These use the [same conditions as MCP](#observe-and-record-the-screen) and print a fingerprint by default. Use `--timeout` to change the 5-second wait, `--quiet` for the exit status, or `--screenshot` for a PNG. A timeout exits with code 7. With `--json`, add `--frames 4` to include intermediate images.
 
 `observe-screen` returns JSON with base64 JPEGs in `media.frames[].jpeg`. For clips of up to 10 seconds, `record-screen --json` includes the selected images in the same format and a base64 movie in `media.mp4`. Redirect standard output for just the MP4. Use [`--output`](CommandLine.md#record-a-longer-video) to save up to 30 minutes to a file at up to 4K and 60 fps. File mode defaults to 30 fps, returns only metadata with `--json` and keeps no frames for `--recent`. Use screenshots for input coordinates.

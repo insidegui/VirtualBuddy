@@ -27,6 +27,8 @@ On macOS 27 and later, [DisplayGeometry](../../VirtualBuddy/Automation/Control/V
 
 During testing on macOS 27, a live ScreenCaptureKit stream stopped delivering frames in the Dock even though individual window screenshots continued to update. [ScreenStream](../../VirtualBuddy/Automation/Control/ScreenStream.swift) uses a live stream for ordinary windows and `SCScreenshotManager` for minimized ones. Both sources use the guest crop and exclude child windows. Observations and inline clips sample up to ten times per second into the same bounded JPEG timeline. A minimized session still needs an attached display.
 
+For `vbctl record-screen`, [RecordingCursor](../../VirtualBuddy/Automation/Control/RecordingCursor.swift) controls the guest pointer for the lifetime of the stream. Keep ScreenCaptureKit’s host pointer off. See [Capturing the guest cursor](GuestCursorCapture.md) for the private API checks, stale image workaround and verification steps.
+
 ## Save longer recordings
 
 The [file recording command](../CommandLine.md#record-a-longer-video) uses the same View checks, activity indication, capture slot and reservation as short clips. The original connection owns the recording until delivery. On SIGINT, `vbctl` sends one ETX byte on that connection and continues reading the movie. The server accepts this byte only for file recordings. It sets the same finish flag as `--stop` without resolving the VM again. Disconnecting or losing access still cancels the capture.
