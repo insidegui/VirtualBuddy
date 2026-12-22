@@ -162,7 +162,7 @@ final class ControlRequestHandler {
         case .guestInfo(let vm):
             let vm = try machine(vm)
             guard let info = guestInfo(from: automation.status(of: vm, interface: .commandLine)) else {
-                throw ControlError(.guestUnavailable, "\(vm.name.wrappedInSmartQuotes) hasn't reported anything about its system. That takes the VirtualBuddyGuest app running in the virtual machine.")
+                throw ControlError(.guestUnavailable, "No system report is available for \(vm.name.wrappedInSmartQuotes). Open VirtualBuddyGuest in the virtual machine.")
             }
             return .guestInfo(info)
         case .guestAppearance(let vm, let change):
@@ -193,7 +193,7 @@ final class ControlRequestHandler {
             })
         case .finishRecording(let reference):
             try interaction.finishRecording(in: context(for: machine(reference)))
-            return .message("Requested the end of the recording. Wait for the recording command to finish writing the file.")
+            return .message("Recording will stop shortly. Wait for the recording command to finish saving the file.")
         case .capture(let reference, let request, let showCursor):
             let target = try machine(reference)
             let result = try await interaction.capture(request, showCursor: showCursor, in: context(for: target))
@@ -391,16 +391,16 @@ final class ControlRequestHandler {
         case .disconnected:
             break
         case .disabled:
-            throw ControlError(.guestUnavailable, "The guest app is turned off in the settings of \(name).")
+            throw ControlError(.guestUnavailable, "VirtualBuddyGuest is off in the settings for \(name).")
         case .unknown, nil:
-            throw ControlError(.unsupported, "The guest system in \(name) can't run a version of VirtualBuddyGuest that connects to this Mac.")
+            throw ControlError(.unsupported, "The operating system in \(name) doesn’t support a version of VirtualBuddyGuest that can connect to this Mac.")
         }
 
         await report("Waiting for VirtualBuddyGuest in \(name)…")
 
         try await wait(
             timeout: timeout,
-            expiry: ControlError(.timedOut, "VirtualBuddyGuest in \(name) didn't connect in time. Log in to the virtual machine and make sure the app is running.")
+            expiry: ControlError(.timedOut, "VirtualBuddyGuest didn’t connect in time. Log in to \(name) and open VirtualBuddyGuest.")
         ) {
             guard controller.state.isRunning || controller.state.isPaused else {
                 throw ControlError(.invalidState, "\(name) stopped before VirtualBuddyGuest connected.")
@@ -447,10 +447,10 @@ final class ControlRequestHandler {
         let controller = try liveController(for: vm)
 
         guard controller.guestAppConnectionStatus == .connected else {
-            throw ControlError(.guestUnavailable, "VirtualBuddyGuest isn't connected in \(name). Log in to the virtual machine and make sure the app is running.")
+            throw ControlError(.guestUnavailable, "VirtualBuddyGuest isn’t connected. Log in to \(name) and open VirtualBuddyGuest.")
         }
         guard let state = controller.guestAppearance, let isDark = state.isDarkModeEnabled else {
-            throw ControlError(.unsupported, "The VirtualBuddyGuest app in \(name) doesn't report its appearance. Update it from the guest additions disk.")
+            throw ControlError(.unsupported, "To check the appearance of \(name), update VirtualBuddyGuest from the Guest disk.")
         }
 
         guard let change else { return appearance(of: controller) }
@@ -464,7 +464,7 @@ final class ControlRequestHandler {
         if controller.automaticallySyncGuestAppearance {
             // An appearance that follows the host would change right back.
             controller.automaticallySyncGuestAppearance = false
-            note = "\(name) no longer follows this Mac's appearance. Use `auto` to follow it again."
+            note = "\(name) no longer follows this Mac’s appearance. Use `auto` to resume syncing."
         }
 
         let target = switch change {
@@ -478,7 +478,7 @@ final class ControlRequestHandler {
 
             try await wait(
                 timeout: timeout ?? 15,
-                expiry: ControlError(.timedOut, "The guest in \(name) didn't change its appearance in time.")
+                expiry: ControlError(.timedOut, "\(name) didn’t change its appearance in time.")
             ) {
                 if let message = state.errorMessage { throw ControlError(.failure, message) }
                 return state.isDarkModeEnabled == target && !state.isUpdating
@@ -509,7 +509,7 @@ final class ControlRequestHandler {
         case .needsApproval(let tunnels):
             return ControlTunnels(
                 review: "needs-review",
-                detail: "These tunnels don't run until they're reviewed in the virtual machine's settings in VirtualBuddy.",
+                detail: "Review these tunnels in the virtual machine’s settings before using them.",
                 tunnels: described(tunnels),
                 pending: pending
             )
@@ -524,7 +524,7 @@ final class ControlRequestHandler {
         case .missing: return []
         case .approved(let tunnels): return tunnels
         case .needsApproval:
-            throw ControlError(.reviewRequired, "The service tunnels of \(vm.name.wrappedInSmartQuotes) have to be reviewed in its settings in VirtualBuddy before they can be changed.")
+            throw ControlError(.reviewRequired, "In VirtualBuddy, review the service tunnels for \(vm.name.wrappedInSmartQuotes) before changing them.")
         case .unavailable(let reason):
             throw ControlError(.failure, reason)
         }
@@ -548,13 +548,13 @@ final class ControlRequestHandler {
         let name = vm.name.wrappedInSmartQuotes
 
         guard let tunnel = ServiceTunnel(listen: listen, destination: destination) else {
-            throw ControlError(.failure, "A tunnel listens on one side and connects to the other, so one end has to be on the host and the other in the guest.")
+            throw ControlError(.failure, "Use one host address and one guest address.")
         }
         if let restriction = VirtualBuddyManagedPreferences.serviceTunnelPolicy().restriction(on: tunnel) {
             throw ControlError(.restrictedByOrganization, restriction.explanation)
         }
         guard tunnel.canAdd(to: model(of: vm).serviceTunnelSettings.reviewValue ?? []) else {
-            throw ControlError(.failure, "\(name) already has a tunnel that listens on \(listen), or has as many tunnels as it can.")
+            throw ControlError(.failure, "A tunnel in \(name) already listens on \(listen), or the virtual machine has reached its tunnel limit.")
         }
 
         let controller = automation.controller(for: vm)
@@ -571,7 +571,7 @@ final class ControlRequestHandler {
         case .added:
             return ControlTunnelChange(outcome: "added", tunnel: described)
         case .reviewRequired:
-            throw ControlError(.reviewRequired, "This tunnel has to be reviewed before it's used. Add it in the settings of \(name) in VirtualBuddy, or start the virtual machine with VirtualBuddyGuest running and add it again to review it there.")
+            throw ControlError(.reviewRequired, "This tunnel needs approval. Add it in the settings for \(name) in VirtualBuddy, or open VirtualBuddyGuest in the guest and try again.")
         case .awaitingReview:
             // Reviewing is done in the window that lists the requested tunnels, so it's put in front of the user.
             automation.sessionManager.session(for: vm)?.openLiveServiceTunnels()
@@ -580,14 +580,14 @@ final class ControlRequestHandler {
                 return ControlTunnelChange(outcome: "awaiting-review", tunnel: described)
             }
 
-            await report("Waiting for the tunnel to be reviewed in VirtualBuddy…")
+            await report("Waiting for approval in VirtualBuddy…")
 
             try await self.wait(
                 timeout: timeout,
-                expiry: ControlError(.timedOut, "The tunnel is still waiting to be reviewed in VirtualBuddy.")
+                expiry: ControlError(.timedOut, "This tunnel still needs approval in VirtualBuddy.")
             ) {
                 guard let state = controller.tunnelState, state.available else {
-                    throw ControlError(.guestUnavailable, "VirtualBuddyGuest disconnected from \(name) before the tunnel was reviewed, so the request is gone.")
+                    throw ControlError(.guestUnavailable, "VirtualBuddyGuest disconnected from \(name) before approval. Send the request again after it reconnects.")
                 }
                 if state.rules.contains(where: { $0.listensOnHost == tunnel.listensOnHost && $0.listener == tunnel.listener }) { return true }
                 guard state.requests.contains(where: { $0.id == tunnel.id }) else {
@@ -611,7 +611,7 @@ final class ControlRequestHandler {
             }
             let didEnable = try controller?.enableTunnelWithoutReview(tunnel.id) ?? vm.enableServiceTunnelWithoutReview(tunnel.id)
             guard didEnable else {
-                throw ControlError(.reviewRequired, "Turning this tunnel on has to be reviewed. Turn it on in the settings of \(vm.name.wrappedInSmartQuotes) in VirtualBuddy.")
+                throw ControlError(.reviewRequired, "This tunnel needs approval. Turn it on in the settings for \(vm.name.wrappedInSmartQuotes) in VirtualBuddy.")
             }
         } else {
             let change: (inout [ServiceTunnel]) -> Void = { tunnels in
@@ -652,7 +652,7 @@ final class ControlRequestHandler {
     private func sharesController(for vm: VBVirtualMachine) throws -> VMController {
         let controller = try liveController(for: vm)
         guard controller.canEditLiveSharedFolders else {
-            throw ControlError(.unsupported, "The shared folders of \(vm.name.wrappedInSmartQuotes) can't be changed while it's running. It has to start with shared folders available, and not be in the middle of something else.")
+            throw ControlError(.unsupported, "You can’t change shared folders in \(vm.name.wrappedInSmartQuotes) right now. Wait for other operations to finish. If shared folders weren’t available at startup, shut down the guest and check Sharing settings.")
         }
         return controller
     }
@@ -673,7 +673,7 @@ final class ControlRequestHandler {
         let target = URL(fileURLWithPath: path).standardizedFileURL.path
         var folders = controller.liveConfiguration.sharedFolders
         guard folders.contains(where: { $0.url.standardizedFileURL.path == target }) else {
-            throw ControlError(.notFound, "\(target) isn't shared with \(vm.name.wrappedInSmartQuotes).")
+            throw ControlError(.notFound, "\(target) isn’t shared with \(vm.name.wrappedInSmartQuotes).")
         }
         folders.removeAll { $0.url.standardizedFileURL.path == target }
         try controller.updateLiveSharedFolders(folders)
@@ -700,7 +700,7 @@ final class ControlRequestHandler {
     static func natDevice(in devices: [VMLiveNetwork.Device], mac: String?) throws -> Int {
         let matches = devices.indices.filter { mac == nil || devices[$0].macAddress == mac }
         if mac != nil && matches.isEmpty {
-            throw ControlError(.notFound, "No network adapter matches --mac. Check 'vbctl network status'.")
+            throw ControlError(.notFound, "No adapter matches --mac. Run `vbctl network status <vm>` to check the MAC address.")
         }
         let attached = matches.filter { devices[$0].isAttached }
         if !matches.isEmpty && attached.isEmpty {
@@ -737,16 +737,16 @@ final class ControlRequestHandler {
     private func changeBridge(of vm: VBVirtualMachine, to reference: String) throws -> ControlNetwork {
         let controller = try liveController(for: vm)
         guard controller.canChangeBridgeInterface else {
-            throw ControlError(.unsupported, "\(vm.name.wrappedInSmartQuotes) doesn't have a bridged network device.")
+            throw ControlError(.unsupported, "\(vm.name.wrappedInSmartQuotes) has no bridged network adapter.")
         }
         let interfaces = controller.availableBridgeInterfaces
         let matches = interfaces.filter { $0.id.caseInsensitiveCompare(reference) == .orderedSame }
         let named = matches.isEmpty ? interfaces.filter { $0.name.caseInsensitiveCompare(reference) == .orderedSame } : matches
         guard let interface = named.first else {
-            throw ControlError(.notFound, "This Mac doesn't have a network interface called \"\(reference)\" that can be bridged. Run `vbctl network status` to see the ones it has.")
+            throw ControlError(.notFound, "Can’t bridge to “\(reference)” on this Mac. Run `vbctl network status <vm>` to list available interfaces.")
         }
         guard named.count == 1 else {
-            throw ControlError(.ambiguous, "More than one network interface is called \"\(reference)\". Use its identifier, such as en0.")
+            throw ControlError(.ambiguous, "Several interfaces match “\(reference)”. Specify an identifier such as en0.")
         }
         try controller.changeBridgeInterface(to: interface.id)
         return network(of: vm)
@@ -768,15 +768,15 @@ final class ControlRequestHandler {
         }
         let controller = try liveController(for: vm)
         guard let usb = controller.usbDeviceController else {
-            throw ControlError(.unsupported, "\(vm.name.wrappedInSmartQuotes) can't have USB devices attached.")
+            throw ControlError(.unsupported, "\(vm.name.wrappedInSmartQuotes) doesn’t support USB passthrough.")
         }
 
         let matches = usb.devices.filter { ControlUSBDevice($0).matches(reference) }
         guard let device = matches.first else {
-            throw ControlError(.notFound, "There's no USB device matching \"\(reference)\". Run `vbctl usb list` to see the ones there are.")
+            throw ControlError(.notFound, "No USB device matches “\(reference)”. Run `vbctl usb list <vm>` to list available devices.")
         }
         guard matches.count == 1 else {
-            throw ControlError(.ambiguous, "More than one USB device matches \"\(reference)\". Use its identifier from `vbctl usb list`.")
+            throw ControlError(.ambiguous, "Several USB devices match “\(reference)”. Use the device ID from `vbctl usb list <vm>`.")
         }
 
         if device.isAttached != attached {
@@ -837,7 +837,7 @@ final class ControlRequestHandler {
 
     private func createBaseImage(from vm: VBVirtualMachine, named name: String?, report: Report) async throws -> ControlBaseImage {
         try requireBaseImageSupport()
-        try requireStopped(vm, "and it has to be shut down before a base image can be created from it")
+        try requireStopped(vm, "so shut it down before creating a base image")
 
         if let issue = library.baseImageCreationIssue(for: vm) {
             throw ControlError(.invalidState, issue)
@@ -869,10 +869,10 @@ final class ControlRequestHandler {
         let name = vm.name.wrappedInSmartQuotes
 
         guard let baseImageName = baseImageName(of: vm) else {
-            throw ControlError(.invalidState, "\(name) wasn't created from a base image, so there's nothing to reset it to.")
+            throw ControlError(.invalidState, "\(name) has no base image to reset to.")
         }
 
-        try requireStopped(vm, "and it has to be shut down before it can be reset")
+        try requireStopped(vm, "so shut it down before resetting it")
 
         try await baseImageOperation {
             try await library.resetToBaseImage(vm)

@@ -22,7 +22,7 @@ enum ControlProtocol {
     static func validateTimeout(_ value: Double?) throws {
         guard let value else { return }
         guard value.isFinite, value > 0, value <= maximumTimeout else {
-            throw ControlError(.failure, "Use a timeout greater than zero and up to \(Int(maximumTimeout)) seconds, or leave it out to wait indefinitely.")
+            throw ControlError(.failure, "Specify a timeout greater than 0 and no more than \(Int(maximumTimeout)) seconds. Omit it to wait indefinitely.")
         }
     }
 
@@ -461,12 +461,12 @@ extension ServiceTunnel {
         } else {
             let prefix = reference.uppercased()
             guard prefix.count >= 4 else {
-                throw ControlError(.notFound, "\"\(reference)\" isn't a tunnel. Use the end it listens on, such as host:8080, or at least four characters of its identifier.")
+                throw ControlError(.notFound, "“\(reference)” isn’t a tunnel address or ID. Use a listening address such as host:8080 or the first four or more characters of the tunnel ID.")
             }
             matches = tunnels.filter { $0.id.uuidString.hasPrefix(prefix) }
         }
-        guard let match = matches.first else { throw ControlError(.notFound, "There's no service tunnel matching \"\(reference)\".") }
-        guard matches.count == 1 else { throw ControlError(.ambiguous, "More than one service tunnel matches \"\(reference)\". Use more of its identifier.") }
+        guard let match = matches.first else { throw ControlError(.notFound, "No service tunnel matches “\(reference)”.") }
+        guard matches.count == 1 else { throw ControlError(.ambiguous, "Several tunnels match “\(reference)”. Use more characters from the tunnel ID.") }
         return match
     }
 }
@@ -485,11 +485,11 @@ enum VMReference {
         let matches = matches(for: reference, in: machines, name: name, uuid: uuid, path: path)
 
         guard let match = matches.first else {
-            throw ControlError(.notFound, "There's no virtual machine matching \"\(reference)\" in the library. Run `vbctl list` to see the ones there are.")
+            throw ControlError(.notFound, "No virtual machine matches “\(reference)”. Run `vbctl list` to check the library.")
         }
         guard matches.count == 1 else {
             let candidates = matches.map(path).sorted().joined(separator: "\n  ")
-            throw ControlError(.ambiguous, "More than one virtual machine matches \"\(reference)\". Use the path of the one you mean:\n  \(candidates)")
+            throw ControlError(.ambiguous, "Several virtual machines match “\(reference)”. Specify a bundle path.\n  \(candidates)")
         }
         return match
     }
@@ -536,11 +536,11 @@ enum BaseImageReference {
         let matches = VMReference.matches(for: reference, in: images, name: name, uuid: uuid, path: path)
 
         guard let match = matches.first else {
-            throw ControlError(.notFound, "There's no base image matching \"\(reference)\" in the library. Run `vbctl base list` to see the ones there are.")
+            throw ControlError(.notFound, "No base image matches “\(reference)”. Run `vbctl base list` to check the library.")
         }
         guard matches.count == 1 else {
             let candidates = matches.map(path).sorted().joined(separator: "\n  ")
-            throw ControlError(.ambiguous, "More than one base image matches \"\(reference)\". Use the path of the one you mean:\n  \(candidates)")
+            throw ControlError(.ambiguous, "Several base images match “\(reference)”. Specify a bundle path.\n  \(candidates)")
         }
         return match
     }

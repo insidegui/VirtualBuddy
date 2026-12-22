@@ -17,7 +17,7 @@ final class VMAutomationService {
 
     func virtualMachine(named name: String) throws -> VBVirtualMachine {
         guard let vm = library.virtualMachine(named: name) else {
-            throw Failure("Couldn't find a virtual machine with the name \(name.wrappedInSmartQuotes).")
+            throw Failure("Couldn’t find a virtual machine named \(name.wrappedInSmartQuotes).")
         }
         try library.reservations.requireAccess(to: vm)
         return vm
@@ -31,7 +31,7 @@ final class VMAutomationService {
                 throw ControlError(.notFound, "No virtual machine is booted. Start one with `vbctl start <vm>`.")
             }
             guard booted.count == 1 else {
-                throw ControlError(.ambiguous, "More than one virtual machine is booted. Run `vbctl list --running` and specify a name, UUID or bundle path.")
+                throw ControlError(.ambiguous, "More than one virtual machine is booted. Run `vbctl list --running` and specify a name, UUID, or bundle path.")
             }
             guard let vm = library.virtualMachines.first(where: { $0.id == id }) else {
                 throw ControlError(.notFound, "The booted virtual machine is no longer in the library.")
@@ -50,7 +50,7 @@ final class VMAutomationService {
     func controller(forVMNamed name: String) throws -> VMController {
         let vm = try virtualMachine(named: name)
         guard let controller = controller(for: vm) else {
-            throw Failure("Couldn't find active instance of virtual machine with the name \(name.wrappedInSmartQuotes).")
+            throw Failure("No virtual machine named \(name.wrappedInSmartQuotes) is active.")
         }
         return controller
     }
@@ -65,7 +65,7 @@ final class VMAutomationService {
         if let session = sessionManager.session(for: vm) { return session }
         sessionManager.launch(vm, library: library, options: nil, initiallyMinimized: initiallyMinimized)
         guard let session = sessionManager.session(for: vm) else {
-            throw Failure("Couldn't open the virtual machine \(vm.name.wrappedInSmartQuotes).")
+            throw Failure("Couldn’t open \(vm.name.wrappedInSmartQuotes).")
         }
         return session
     }
@@ -76,7 +76,7 @@ final class VMAutomationService {
 
         switch controller.state {
         case .idle, .stopped, .saved, .recoveryRequired:
-            throw Failure("Can't stop virtual machine \(name.wrappedInSmartQuotes) because it's not running.")
+            throw Failure("Can’t stop \(name.wrappedInSmartQuotes) because it isn’t running.")
         default:
             try await controller.stop()
         }
