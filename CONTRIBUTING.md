@@ -32,7 +32,7 @@ Whilst I want feature requests and suggestions to be as ambitious as possible, k
 
 **Important: pull requests that only contain refactoring of existing code without fixing any bugs, improving performance, or implementing a new feature will not be accepted.**
 
-Don't forget to read the [LLM Usage Policy](./LLM_POLICY.md) before opening a pull request. In general, pull requests that have been created by an AI agent will be rejected, especially if the pull request description itself is clearly AI-generated.
+You're welcome to use coding agents as described in the [LLM Usage Policy](./LLM_POLICY.md). Keep pull requests small and self-contained. Before opening or updating a pull request, read the entire diff and test every change yourself. Open the pull request yourself and write the title, description, and all comments in your own words without using LLM-generated text.
 
 ### I. Ask before you code
 

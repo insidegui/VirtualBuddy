@@ -1,99 +1,35 @@
 # LLM Usage Policy
 
-This is a policy for how LLMs can (and can't) be used in the development of VirtualBuddy.
-It’s based on the policy [adopted by the Rust project](https://github.com/rust-lang/rust-forge/blob/master/src/policies/llm-usage.md).
+I use coding agents to help me develop VirtualBuddy, and you're welcome to use them too. That includes writing new code, tests, as well as updating what's already there. Documentation can be written with the help of agents, but I expect you to use it as a guide to rewrite it in your own words.
 
-## Overview
+**I hold all contributions to an extremely high standard, regardless of how much or how little help you get from a coding agent.** You are the one responsible for everything you submit. Contributions that add significant maintenance overhead will be rejected.
 
-Using LLMs while contributing to VirtualBuddy is conditionally allowed, when done with care.
-LLMs are not a substitute for thought, and I do not allow them to be used in ways that risk losing our shared social and technical understanding of the project.
+Fully automated pull requests with LLM-generated descriptions are not allowed. Take the time to write the pull request description yourself and explain the changes in your own words.
 
-The policy's guidelines are roughly as follows:
+## Keep pull requests small and self-contained
 
-1 - It's fine to use LLMs to answer questions, analyze, distill, refine, check, suggest, review. But not to **create**.
-2 - LLMs work best when used as a tool to write *better*, not *faster*.
+A pull request should address a single problem and include what’s needed to review and test the changes. Unrelated cleanup, formatting changes, or refactoring should be left out. Pull requests that only reformat or refactor code will be rejected. If your agent gets excited and fixes an unrelated bug along the way, submit that as a separate pull request.
 
-## Rules
+## Review and test the changes yourself
 
-### Legend
+Before opening a pull request or pushing an update, **read the entire diff and personally test everything you or your agent has changed**.
 
-- ✅ Allowed.
-- ❌ Banned.
-- ⚠️ Allowed with caveats. Must disclose that an LLM was used.
-- ℹ️ Adds additional detail to the policy. These bullets are normative.
+- Make sure you understand what each change does and can explain why it's needed. Remove anything you can't justify.
+- Run the relevant tests yourself and manuall test the affected workflows in VirtualBuddy. For a bug fix, reproduce the problem first, then repeat the same steps with your fix in place.
+- For documentation changes, check the links and follow any instructions added or changed.
 
-### Summary
+An agent can help you with review and testing, but an agent’s report that the build succeeded or the tests passed is never enough on its own.
 
-- ✅ Allowed: Private use.
-- ❌ Banned: LLM-created comments, docs, or diagnostics. Replacing human judgement with LLM judgement. Requiring people to use an LLM to contribute.
-- ⚠️ Conditionally allowed: Trivial changes, machine translation.
+## Take extra care with UI changes
 
-### Non-exhaustive policy
+In my experience, today's coding agents are particularly bad at designing user interfaces for macOS. Changes are expected to maintain consistency with the look and feel of the rest of VirtualBuddy. Look at how the app handles similar interactions and reuse existing UI components wherever they fit instead of reimplementing things from scratch.
 
-This policy does not aim to be exhaustive.
+If your contribution changes UI, **you must manually test it yourself on every version of macOS that VirtualBuddy supports**. Try the affected workflows on different display sizes, check how components react to windows being resized, and how layouts adapt to different content.
 
-If you have a use of LLMs in mind that isn't on this list, talk about it in the discussions, and judge it in the spirit of this overview:
+VirtualBuddy can’t run macOS virtual machines when the app itself is being run inside a virtual machine, but you can still run the app in a virtual machine with a different version of macOS to test UI components.
 
-- Using an LLM for your own personal use is likely allowed ✅
-- Showing LLM output to another human without solicitation is likely banned ❌
-- Making a decision that affects others based on LLM output requires disclosure ⚠️
+## Write your own pull requests and comments
 
-### ✅ Allowed
+Open the pull request yourself. Explain what changed, why, and how you tested it, in your own words.
 
-The following are allowed:
-
-- ✅ Any use of an LLM where **you are the only one who sees the output**. For example:
-  - Asking an LLM questions about the existing codebase.
-  - Asking an LLM to summarize comments on a discussion or pull request.
-    - ℹ️ This does not allow reposting the summary publicly. This only includes your own personal use.
-  - Asking an LLM to privately review your code or prose.
-  - Writing tools for your own personal use using an LLM.
-  - Using an LLM to generate possible solutions to an issue, learning from them, and then writing something from scratch in your own style.
-
-### ❌ Banned
-
-The following are banned:
-
-- ❌ Comments from a personal user account that are originally created by an LLM.
-  - ℹ️ This also applies to pull request descriptions and posts/comments in discussions.
-  - ℹ️ This does not apply if the LLM content is clearly quoted and marked; you can post that. However, the content of the comment must stand on its own even without the LLM content; it's not a substitute for your own words.
-  - ℹ️ See also "machine-translation" in ⚠️ below.
-- ❌ Documentation that is originally created by an LLM.
-  - ℹ️ This includes non-trivial source comments, such as doc-comments, safety comments, or multiple paragraphs of non-doc-comments.
-  - ℹ️ This does not include "trivial" changes (see ⚠️ below).
-- ❌ Treating an LLM review as a sufficient condition to merge a change.
-  LLM reviews **must** be advisory-only.
-  - ℹ️ An LLM review does not substitute for self-review. Authors are expected to review their own code before posting and after each change.
-
-### ⚠️ Allowed with caveats
-
-These uses are allowed on a case-by-case basis, under the rules below.
-If you are a new contributor, you should expect to be scrutinized more heavily than existing contributors, since you haven't yet established trust with your reviewers.
-
-All uses under "⚠️ Allowed with caveats" **must** disclose that an LLM was used.
-
-- ⚠️ Using machine-translation (e.g. Google Translate) from your native language without posting your original message is allowed but discouraged.
-  Doing so can introduce new miscommunications that weren't there originally, and prevents someone who speaks the language from providing a better translation.
-  - ℹ️ Posting both your original message and the translated version is always ok, but you must still disclose that machine-translation was used.
-- ⚠️ "Trivial" code or prose changes.
-  - ℹ️ Changes are trivial if there is no other way to write them, or the other ways to write them are nearly identical. For example, the following are all trivial:
-    - Typo fixes
-    - Markdown links
-    - Changing a word to a synonym
-    - Type signatures for a trait implementation
-  - ℹ️ Be cautious about PRs that consist solely of trivial changes.
-- ⚠️ Using an LLM to discover bugs, as long as you personally verify the bug.
-  - ℹ️ This also includes reviewers who use LLMs to discover flaws in unmerged code.
-  - ℹ️ See also "Comments from a personal user account" under ❌ above.
-
-## Appendix
-
-### Responsibility
-
-Your contributions are your responsibility; you cannot place any blame on an LLM.
-
-### The meaning of "originally created by an LLM"
-
-This document uses the phrase "originally created by an LLM" to mean "text that was generated by an LLM (and then possibly edited by a human)". No amount of editing can change how it was originally created; the origin sets the initial style, and that style is very hard to change once it's set.
-
-This policy makes no distinction between LLM output that comes from a chat interface and output that comes from editor auto-completion. In most cases the output is "trivial" (see above under ⚠️), but regardless, it is not treated specially by this policy.
+**Write your own pull request titles and descriptions, discussion posts, and all comments and replies.** Don't have an agent post on your behalf. Don't use LLM-generated text for these messages.
