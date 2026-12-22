@@ -1,97 +1,86 @@
 # Managed preferences
 
-VirtualBuddy supports administrator policies delivered through MDM-managed preferences. The production preference domain is `codes.rambo.VirtualBuddy`.
+Use a mobile device management (MDM) configuration profile to restrict VirtualBuddy on managed Macs. Put the settings in a custom settings payload for the preference domain `codes.rambo.VirtualBuddy`. For a custom build, use its bundle identifier.
 
-Open **Settings → Virtualization → Managed Preferences…** for the reference generated from the app's preference declarations. This view can export Markdown documentation and a ProfileManifests-compatible plist. The exported manifest describes the preferences to management tools; it is not an installable configuration profile.
+In VirtualBuddy, choose **VirtualBuddy > Settings**, click **Virtualization**, then click **Managed Preferences**. You can export the app’s reference as Markdown or save a ProfileManifests-compatible property list for your management tool. The manifest describes the available preferences.
+
+All `Disable…` keys take a property-list Boolean. Set a key to `true` to apply the restriction. A missing key, `false`, or a value of the wrong type (including a string or integer) leaves that restriction off. VirtualBuddy keeps the user’s saved settings while a restriction applies. [Service tunnel lists](#restrict-service-tunnels) and the [minimum review level](#require-service-tunnels-to-be-reviewed) handle invalid values differently.
 
 ## Disable shared folders
-
-Deploy the following setting in a custom settings payload for the VirtualBuddy preference domain:
 
 ```xml
 <key>DisableSharedFolders</key>
 <true/>
 ```
 
-`DisableSharedFolders` is a Boolean, defaulting to `false`. When enabled:
+This setting applies to all macOS and Linux virtual machines (VMs). It locks the shared folder controls and blocks attempts to add or change folders, including while a VM is running.
 
-- Shared folder controls are disabled with an organization policy message.
-- Attempts to add a folder or edit live folder mappings are rejected.
-- Existing mappings are ignored when constructing a VM's runtime configuration, including when a saved session is resumed. The saved VM configuration is preserved. Shared folders are live resources, so a saved session doesn't preserve or roll back their contents.
-- When VirtualBuddy observes a preference change, it disconnects the host folder share from existing VM instances. Policy is also checked before and after starting or resuming a VM.
+When the policy takes effect, VirtualBuddy disconnects shared folders from running VMs. It also checks the policy before and after each start or resume. Saved folder mappings stay intact. Removing the restriction restores sharing.
 
-This applies globally to macOS and Linux VMs. Rosetta for Linux remains available because its separate share exposes Apple's translation runtime rather than user-selected host folders. Clipboard sharing, USB passthrough, and networking are separate features and are not controlled by this preference.
+Rosetta for Linux uses a separate share for Apple’s translation software and stays available. Clipboard sharing, USB passthrough, and networking have separate settings.
 
-After removing the restriction, the current session’s folder mappings are shared again automatically. Missing, false, and incorrectly typed values use the default unrestricted behavior. Deploy a property-list Boolean, not a string or integer.
-
-Policy enforcement messages appear in Console under the `codes.rambo.VirtualCore` subsystem. Configuration and folder-addition messages use the `ManagedPreferences` category; live disconnections use the VM's `VMInstance` category.
+To check enforcement in Console, filter for the `codes.rambo.VirtualCore` subsystem. The `ManagedPreferences` category covers configuration and attempts to add folders. The `VMInstance` category covers disconnections in running VMs.
 
 ## Disable developer features
-
-To prevent users from enabling developer features, deploy this Boolean in the `codes.rambo.VirtualBuddy` preference domain:
 
 ```xml
 <key>DisableDeveloperFeatures</key>
 <true/>
 ```
 
-The profile locks **Settings → Developer → Enable Developer Features** off, including on Macs with Xcode installed. VirtualBuddy hides **Set Up Xcode Debugging…** and rejects new debug runs from existing schemes. Attached debugging sessions can finish, and users can still delete cached symbols in the Developer tab. Removing the restriction restores the user's saved choice.
+This locks **Enable developer features** off in Developer settings, even on Macs with Xcode installed. VirtualBuddy hides **Set Up Xcode Debugging** and blocks new runs from existing schemes. Attached sessions can finish, and users can still delete cached symbols.
 
 ## Disable command-line access
-
-To prevent the [`vbctl` command-line tool](CommandLine.md) from controlling VirtualBuddy, deploy this Boolean in the `codes.rambo.VirtualBuddy` preference domain:
 
 ```xml
 <key>DisableCommandLineAccess</key>
 <true/>
 ```
 
-The profile locks both **Allow vbctl to control VirtualBuddy** and **Allow MCP access** off in Settings → Security. VirtualBuddy closes both sockets and cancels outstanding requests. Actions already delivered to a VM may have taken effect. Deep links are unaffected. Removing the restriction restores the user's saved choices and permissions.
+This setting blocks [`vbctl`](CommandLine.md) and locks both **Allow vbctl to control VirtualBuddy** and **Allow MCP access** off in Security settings. VirtualBuddy closes both sockets and cancels outstanding requests. Actions already sent to a VM may still take effect. Deep links still work.
 
 ## Disable MCP access
-
-To restrict the [built-in MCP server](VMInput.md) independently, deploy this Boolean in the same domain.
 
 ```xml
 <key>DisableMCPAccess</key>
 <true/>
 ```
 
-This locks **Allow MCP access** off and disconnects MCP clients. It leaves ordinary command-line access unchanged, including any VM permissions used by CLI scripts. Both preferences can only restrict access. Neither grants access to a VM.
+Use this key to disconnect [MCP clients](VMInput.md) and lock **Allow MCP access** off while leaving command-line access and script permissions unchanged.
 
 ## Restrict service tunnels
 
-[Service tunnels](ServiceTunnels.md) forward loopback TCP ports and Unix sockets between the host and a macOS guest. A profile can turn the feature off, turn off parts of it, or limit the host ports and socket paths it can use. All of these preferences go in the `codes.rambo.VirtualBuddy` preference domain and can be combined.
-
-To turn the feature off entirely:
+[Service tunnels](ServiceTunnels.md) forward loopback TCP ports and Unix sockets between the host Mac and a macOS guest. To block all tunnels, use this setting.
 
 ```xml
 <key>DisableServiceTunnels</key>
 <true/>
 ```
 
-To restrict part of it, use any of these Booleans instead. Each defaults to `false`.
+For narrower restrictions, combine the keys that apply to your deployment.
 
-| Preference | Restriction |
+| Boolean preference | What it blocks |
 | --- | --- |
-| `DisableServiceTunnelsToHostServices` | Virtual machines can't reach services on the host. This is the direction that gives a virtual machine access to something on the Mac. |
-| `DisableServiceTunnelsToGuestServices` | The host can't reach services in virtual machines. |
-| `DisableServiceTunnelUnixSockets` | Tunnels can't have a Unix socket on either side. |
-| `DisableServiceTunnelTCPPorts` | Tunnels can't have a TCP port on either side. |
-| `DisableServiceTunnelRequests` | Virtual machines can't ask for tunnels. Tunnels can still be added in the virtual machine's settings on the host. |
+| `DisableServiceTunnelsToHostServices` | Connections from VMs to services on the host. |
+| `DisableServiceTunnelsToGuestServices` | Connections from the host to services in VMs. |
+| `DisableServiceTunnelUnixSockets` | Tunnels with a Unix socket at either end. |
+| `DisableServiceTunnelTCPPorts` | Tunnels with a TCP port at either end. |
+| `DisableServiceTunnelRequests` | Requests from guests. Users can still add tunnels in VM settings on the host. |
 
-Four lists control which ports and socket paths **on the host** tunnels can use. They apply in both directions: to the address a tunnel listens on, and to the host service a virtual machine reaches. Ports and paths inside virtual machines aren't restricted.
+To restrict individual ports or sockets, supply arrays of **host** addresses. The lists cover both host services and addresses where the host listens for connections. They don’t restrict addresses inside guests.
 
-| Preference | Entries |
+| Preference | Effect |
 | --- | --- |
-| `ServiceTunnelAllowedHostPorts` | When present, only these host ports can be used. An empty list allows none. |
-| `ServiceTunnelDeniedHostPorts` | These host ports can't be used. |
-| `ServiceTunnelAllowedHostSocketPaths` | When present, only these host socket paths can be used. An empty list allows none. |
-| `ServiceTunnelDeniedHostSocketPaths` | These host socket paths can't be used. |
+| `ServiceTunnelAllowedHostPorts` | Allows only the listed TCP ports. |
+| `ServiceTunnelDeniedHostPorts` | Blocks the listed TCP ports. |
+| `ServiceTunnelAllowedHostSocketPaths` | Allows only the listed socket paths. |
+| `ServiceTunnelDeniedHostSocketPaths` | Blocks the listed socket paths. |
 
-A port entry is a port (`8080`) or a range (`8000-8099`). A path entry is the full path of a socket, or the path of a folder followed by a slash for everything inside it. A leading `~` stands for the home folder of the user running VirtualBuddy, so one profile works for every account. Paths are compared after following links, so `/tmp/agent.sock` and `/private/tmp/agent.sock` are the same path to the policy. An entry in a denied list takes precedence over the allowed list.
+Enter a port as a string or integer (`8080`) and a range as a string (`8000-8099`). Use a socket’s full path, or end a folder path with a slash to include everything in the folder. A leading `~` means the home folder of the person running VirtualBuddy. VirtualBuddy resolves symbolic links before comparing paths, so `/tmp/agent.sock` and `/private/tmp/agent.sock` match the same rule.
 
-For example, to let virtual machines reach only a database and a range of development ports on the host, while keeping every tunnel away from the user's SSH folder:
+A denied entry takes precedence over an allowed entry. Omitting a list imposes no restriction. An empty allowed list blocks every address of that type. If the value isn’t an array or any entry is invalid, VirtualBuddy blocks all host ports or all host socket paths, depending on the list.
+
+This example limits host TCP ports to `5432` and `8000` through `8099` and blocks access to sockets in the user’s SSH folder.
 
 ```xml
 <key>ServiceTunnelAllowedHostPorts</key>
@@ -105,88 +94,70 @@ For example, to let virtual machines reach only a database and a range of develo
 </array>
 ```
 
-When a restriction applies:
+VirtualBuddy stops blocked tunnels and closes their connections as soon as it detects a policy change. They appear as **Blocked** in VM settings and keep their approvals. When the restriction ends, eligible tunnels restart without restarting the VM.
 
-- Tunnels it doesn't allow don't start. They stay saved and approved, are marked as blocked in the virtual machine's settings, and start again when the restriction is removed.
-- New tunnels it doesn't allow can't be added in settings, and requests for them from a virtual machine are rejected without being shown. The virtual machine is told only that the organization doesn't allow the tunnel.
-- When VirtualBuddy observes a preference change, it stops running tunnels that are no longer allowed and closes their connections, and starts the ones that are allowed again. Virtual machines don't need to be restarted.
-
-The lists fail closed. A value that isn't an array, or an entry that isn't a port, a range or an absolute path, allows nothing in an allowed list and denies everything in a denied list. Integers are accepted for ports. The Booleans behave like the other restrictions: missing and incorrectly typed values mean unrestricted.
+Users can’t add a blocked tunnel in settings. VirtualBuddy rejects requests for blocked tunnels without displaying them and tells the guest only that the organization doesn’t allow the tunnel.
 
 ### Require service tunnels to be reviewed
 
-Users can choose how much of a virtual machine's service tunnels they review before the tunnels run, in **Settings → Security → Tunnel review**. `ServiceTunnelMinimumReviewLevel` is a string that sets the least review they can choose:
+`ServiceTunnelMinimumReviewLevel` sets the least restrictive choice available under **Tunnel review** in Security settings. Users can always choose stricter review.
 
-| Value | Review |
+| String | Minimum review |
 | --- | --- |
-| `EveryChange` | Every tunnel a virtual machine requests, and every saved tunnel that wasn't approved for that virtual machine on the host. This is what VirtualBuddy does until a user chooses otherwise. |
-| `NewTunnels` | A tunnel is reviewed the first time its host port or socket is used. After that it's allowed for any virtual machine without review. |
-| `Never` | No review. Same as leaving the preference out. |
+| `EveryChange` | Review each guest request and each saved tunnel without approval for that VM on this Mac. This is VirtualBuddy’s default. |
+| `NewTunnels` | Approve a host port or socket once per direction. Any VM can then use it in that direction. |
+| `Never` | Let users skip review. This has the same effect as omitting the key. |
 
 ```xml
 <key>ServiceTunnelMinimumReviewLevel</key>
 <string>EveryChange</string>
 ```
 
-Levels with less review can't be selected, and a lower level a user saved earlier stops applying without being changed. Tunnels that were running without the required review stop until a user reviews them, including in running virtual machines. The preference only ever adds review: any value that isn't one of the three strings requires every change to be reviewed.
+VirtualBuddy ignores a saved choice below the minimum and stops tunnels that now need approval until someone reviews them. An unrecognized value requires review of every change.
 
-## Verification
+## Device and account restrictions
 
-Apart from the service tunnel lists and review level described above, all managed preferences are Booleans, with a default of `false`. Missing or incorrectly typed values fall back to that default. Saved settings are preserved while a policy overrides their effective behavior.
-
-| Preference | Restriction |
+| Boolean preference | Effect |
 | --- | --- |
-| `DisableSharedFolders` | Blocks user-selected host folder shares; Rosetta remains available. |
-| `DisableGuestApp` | Omits VirtualBuddy's guest app installer disk on the next VM start. Does not uninstall or stop an already installed guest app, or disable its communication features. |
-| `DisableUSBPassthrough` | Blocks automatic and manual host accessory attachment; detaches existing passthrough devices when a policy change is observed. Emulated USB devices are unaffected. |
-| `DisableBridgedNetworking` | Leaves bridged adapters disconnected, including on startup and automatic reconnection. NAT remains available and can be explicitly selected by the user. |
-| `DisableMicrophoneInput` | Supplies silence instead of host microphone input when constructing the VM. Sound output is unaffected. |
-| `DisableProvisioningRemoteLogin` | Prevents VirtualBuddy from enabling remote login (SSH) during macOS guest provisioning. |
-| `DisableProvisioningAutomaticLogin` | Prevents VirtualBuddy from enabling automatic login during macOS guest provisioning. |
-| `DisableDeveloperFeatures` | Locks developer features off and blocks Xcode debugging setup and new debug runs. |
-| `DisableCommandLineAccess` | Locks command-line and MCP access off. |
-| `DisableMCPAccess` | Locks MCP access off independently of ordinary command-line access. |
-| `DisableServiceTunnels` and the other service tunnel preferences | Stops service tunnels, or the part of the feature each one names, as described under [Restrict service tunnels](#restrict-service-tunnels). |
-| `ServiceTunnelMinimumReviewLevel` | Sets the least review of service tunnels users can choose, as described under [Require service tunnels to be reviewed](#require-service-tunnels-to-be-reviewed). |
+| `DisableGuestApp` | Omits the Guest installer disk at startup. Installed copies of VirtualBuddyGuest can still run and communicate with the host. |
+| `DisableUSBPassthrough` | Blocks automatic and manual attachment and disconnects attached host devices. Emulated USB devices still work. |
+| `DisableBridgedNetworking` | Disconnects bridged adapters and prevents reconnection. Users can select NAT. |
+| `DisableMicrophoneInput` | Supplies silence at startup. Sound output still works. |
+| `DisableProvisioningRemoteLogin` | Prevents VirtualBuddy from turning on Remote Login (SSH) when creating a macOS guest account. |
+| `DisableProvisioningAutomaticLogin` | Prevents VirtualBuddy from turning on automatic login when creating a macOS guest account. |
 
-The provisioning restrictions apply when VirtualBuddy creates a macOS guest account. They do not modify existing guest settings or prevent someone from changing those settings inside the guest. Saved provisioning selections are preserved and become available again if the restriction is removed before provisioning.
+The account restrictions leave existing accounts alone. Users can still change login settings inside the guest. If you remove the restriction before VirtualBuddy creates the account, it uses the saved selection.
 
-Shut down and start VMs to apply guest-app and microphone restrictions. Virtualization does not expose a public runtime switch for microphone input, so a running VM keeps its current audio configuration until shutdown. Resuming a saved session of a VM configured with microphone input is denied while restricted. Discard the saved session, which loses its running state, and cold-start the VM instead. A saved session also needs the guest app installer disk it was saved with: if the policy now omits that disk, resuming is blocked with an explanation.
+Shut down and start the VM to apply Guest disk and microphone restrictions. A running VM keeps its audio configuration until shutdown. You can’t resume a session that needs a disk or microphone the policy now blocks. To start under the new policy, discard the saved session. **You’ll lose any unsaved work in that session.**
 
-USB detachment failures are logged and shown on the device in the USB menu, where manual detachment remains available. Remove the profile and restart VMs to restore all saved feature selections.
+If VirtualBuddy can’t disconnect a USB device, it logs the failure and displays it in the USB Devices menu. You can disconnect the device there manually. To restore all saved selections, remove the profile and restart the VMs.
 
 ### Generate a signed test profile
 
-From the repository root, run:
+Run this command from the repository root.
 
 ```sh
 ./Scripts/generate_restricted_profile.swift /tmp/VirtualBuddy-Restricted.mobileconfig
 ```
 
-The script forces all restrictions to `true` using a system-scoped [managed-preferences payload](https://developer.apple.com/documentation/devicemanagement/managedpreferences). It selects the first trusted, currently valid signing identity from the local keychain search list, signs with SHA-256 CMS, and verifies the signature and payload before writing. Identities need both a certificate and its private key. Private keys remain in the keychain; macOS may request permission to use the selected key. If an identity cannot sign, the script tries the next valid one, and fails if none can sign. Existing output files are not overwritten.
+The script sets all Boolean restrictions to `true` in a systemwide [managed preferences payload](https://developer.apple.com/documentation/devicemanagement/managedpreferences). It signs the profile with SHA-256 CMS and verifies the signature and payload before writing a new file.
 
-For a build with a different bundle identifier:
+The script tries valid, trusted signing identities in keychain search order until one succeeds. Each needs a certificate and its private key. macOS may ask for permission to use it. If no identity can sign the profile, the script stops.
 
-```sh
-./Scripts/generate_restricted_profile.swift --domain your.bundle.identifier /tmp/VirtualBuddy-Restricted.mobileconfig
-```
-
-The script creates the profile without installing it. Install it manually through System Settings or MDM, then remove it after testing. The certificate must also be trusted on the test Mac for the profile to be shown as verified. Keep the script's restriction list in sync when adding managed features.
+Install the profile in System Settings or through MDM, then remove it after testing. For the profile to appear as verified, the test Mac must trust the certificate.
 
 ### Local defaults
 
-For local development, the reader also accepts ordinary defaults in the running app's preference domain. For the production bundle identifier:
+To test locally, set a default in the running app’s preference domain. For the production build, use this command.
 
 ```sh
 defaults write codes.rambo.VirtualBuddy DisableSharedFolders -bool true
 ```
 
-Remove this local override after checking the behavior:
+Remove the override after testing.
 
 ```sh
 defaults delete codes.rambo.VirtualBuddy DisableSharedFolders
 ```
 
-An MDM-forced value takes precedence over user defaults. Builds with a custom bundle identifier read that build's own defaults domain.
-
-For an MDM deployment, verify on an enrolled Mac with an existing shared folder: check disabled controls, a cold VM start, resuming a saved session, and applying the policy while the guest has the share mounted. Remove the policy and restart the VM to confirm its saved mappings are available again.
+An MDM-enforced value takes precedence over local defaults.
