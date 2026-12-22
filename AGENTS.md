@@ -3,5 +3,6 @@
 - Always write production-quality code, hacks and shortcuts are not allowed unless explicitly requested 
 - Private API usage is allowed in this project when necessary since it is a Mac app that's not distributed in the App Store, but avoid it if at all possible
 - Some files in the project have the traditional Xcode copyright header comment, but any new files you create should have no file header comment
+- Follow [COPYWRITING.md](COPYWRITING.md) when writing or reviewing UI copy or documentation. Use the `write-apple-platform-copy` skill if available. After changing documentation, remind the developer in your final reply to review and polish it in their own words.
 - Keep guides for VirtualBuddy users, including developers and administrators, directly in `Documentation/`. Reserve `Documentation/Development/` for research, design plans, implementation notes, and maintenance guides for people developing VirtualBuddy itself.
 - **NEVER** try to use the Computer Use skill as a workaround for a broken MCP integration; ask the user to fix the integration before continuing
