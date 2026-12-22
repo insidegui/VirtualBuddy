@@ -25,7 +25,7 @@ struct GuestDashboard: View {
                 Button {
                     actions.showWindow(.betaUpdates)
                 } label: {
-                    GuestDashboardRowLabel(title: "macOS Beta Updates…", subtitle: Text("Check for beta profiles"), systemImage: "gear.badge") {
+                    GuestDashboardRowLabel(title: "macOS Beta Updates", subtitle: Text("Check for beta profiles"), systemImage: "gear.badge") {
                         Image(systemName: "chevron.forward")
                     }
                 }
@@ -64,7 +64,7 @@ struct GuestDashboard: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("VirtualBuddy Guest")
+                Text("VirtualBuddyGuest")
                     .font(.headline)
 
                 HStack(spacing: 5) {
@@ -98,7 +98,7 @@ struct GuestDashboard: View {
 
     private var sharedFoldersSubtitle: Text {
         if let error = sharedFolders.error {
-            Text("Failed to mount: \(error.localizedDescription)")
+            Text("Couldn’t mount shared folders. \(error.localizedDescription)")
                 .foregroundStyle(.red)
         } else {
             Text("Show in Finder")
@@ -145,7 +145,7 @@ struct GuestDashboard: View {
         Button {
             actions.showWindow(.defaultsImport)
         } label: {
-            GuestDashboardRowLabel(title: "Defaults Import", subtitle: Text("Import app preferences from the host"), systemImage: "square.and.arrow.down") {
+            GuestDashboardRowLabel(title: "Import Settings", subtitle: Text("Import app preferences from the host"), systemImage: "square.and.arrow.down") {
                 Image(systemName: "chevron.forward")
             }
         }
@@ -158,7 +158,7 @@ struct GuestDashboard: View {
     private var launchAtLoginToggle: some View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle(isOn: launchAtLoginBinding) {
-                Text("Launch at Login")
+                Text("Open at Login")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
@@ -199,7 +199,7 @@ struct GuestDashboard: View {
             NSApp.terminate(nil)
         } label: {
             HStack {
-                Text("Quit VirtualBuddy Guest")
+                Text("Quit VirtualBuddyGuest")
 
                 Spacer()
 

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import ServiceManagement
+import VirtualCore
 import OSLog
 
 @MainActor
@@ -22,6 +23,10 @@ final class GuestLaunchAtLoginManager {
     }
 
     func setLaunchAtLoginEnabled(_ enabled: Bool) async throws {
+        #if DEBUG
+        guard !ProcessInfo.isSwiftUIPreview else { return }
+        #endif
+
         logger.debug("Set launch at login enabled: \(enabled, privacy: .public)")
 
         defer { refresh() }
@@ -64,6 +69,10 @@ final class GuestLaunchAtLoginManager {
 
 private extension GuestLaunchAtLoginManager {
     func unregisterLegacyLoginItemIfNeeded() {
+        #if DEBUG
+        guard !ProcessInfo.isSwiftUIPreview else { return }
+        #endif
+
         /// Try to unregister regardless of the helper status since it's possible for it to not report enabled but still show up in System Settings.
         do {
             try SMAppService.legacyGuestHelper.unregister()
