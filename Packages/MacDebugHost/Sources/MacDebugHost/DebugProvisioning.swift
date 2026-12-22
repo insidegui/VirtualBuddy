@@ -84,7 +84,7 @@ private actor ProvisioningRun {
         let profiles = try EmbeddedProfiles.find(in: product)
         guard !profiles.isEmpty else { return product }
         guard try DebugCodeSignature(product).entitlements["com.apple.security.get-task-allow"] as? Bool == true else {
-            throw MacDebugError("Build a Debug app with com.apple.security.get-task-allow before provisioning it for debugging.")
+            throw MacDebugError("Build the app with the Debug configuration and the com.apple.security.get-task-allow entitlement, then try again.")
         }
         udid = try await identify()
         guard udid.wholeMatch(of: /^[A-Fa-f0-9-]{16,64}$/) != nil else {
@@ -157,7 +157,7 @@ private actor ProvisioningRun {
                 let before = targets.filter { $0.selected == nil }.count
                 try select(from: files)
                 detail = targets.filter { $0.selected == nil }.count == before
-                    ? "The selected profiles must include the destination’s provisioning UDID and match the app’s identifier, signing certificate and entitlements." : nil
+                    ? "Choose profiles that include the destination’s provisioning UDID and match the app’s identifier, signing certificate, and entitlements." : nil
             }
         }
     }
@@ -213,7 +213,7 @@ private actor ProvisioningRun {
             try Task.checkCancellation()
             let output = (try? String(contentsOf: logURL, encoding: .utf8)) ?? ""
             let reason = output.components(separatedBy: .newlines).first { $0.localizedCaseInsensitiveContains("error:") }
-            throw MacDebugError(reason ?? "Xcode could not export development profiles. Check the signing account in Xcode Settings, and that xcode-select points to Xcode.")
+            throw MacDebugError(reason ?? "Xcode couldn’t export development profiles. Check your account in Xcode settings and make sure xcode-select points to Xcode.")
         }
         try select(from: EmbeddedProfiles.find(in: output))
     }

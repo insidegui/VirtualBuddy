@@ -43,20 +43,20 @@ public enum DebugHostCommand {
             while stream == nil {
                 stream = try? DebugSocket.unix(url, listening: false)
                 if stream == nil {
-                    guard !host.isTerminated else { throw MacDebugError("Open the app that created this scheme and try again.") }
-                    // The app closes its socket while Xcode debugging is turned off.
+                    guard !host.isTerminated else { throw MacDebugError("Open VirtualBuddy and try again.") }
+                    // VirtualBuddy closes its socket when developer features are off.
                     guard ContinuousClock.now < deadline else {
-                        throw MacDebugError("The app that created this scheme is not accepting debug runs. Make sure Xcode debugging is enabled in its settings, then run again.")
+                        throw MacDebugError("VirtualBuddy isn’t accepting debug runs. In VirtualBuddy Settings > Developer, make sure “Enable developer features” is on, then try again.")
                     }
                     try await Task.sleep(for: .milliseconds(100))
                 }
             }
             guard let stream else { throw POSIXError(.ENOTCONN) }
-            // The reply tells Xcode's debugger where to connect, so it must come from this app.
+            // The reply tells Xcode's debugger where to connect, so it must come from VirtualBuddy.
             do {
                 try stream.requirePeer(.currentApplication())
             } catch {
-                throw MacDebugError("Could not verify the app that answered this Run action. Quit and reopen it, then run again.")
+                throw MacDebugError("Couldn’t verify VirtualBuddy’s identity. Quit and reopen VirtualBuddy, then try again.")
             }
             try await stream.send(build)
             let reply = try await stream.receive(DebugBuildReply.self)

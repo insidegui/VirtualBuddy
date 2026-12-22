@@ -283,7 +283,7 @@ public struct DebugScheme {
         let script = """
             # MacDebug \(destination.uuidString) \(id.uuidString) \(targetID)
             helper=$(/usr/bin/readlink \(Self.shellQuote(configuration.helperLink.path))) || {
-                echo "The app that created this scheme is not set up for Xcode debugging. Open it, then run again." >&2
+                echo "Xcode couldn’t find VirtualBuddy’s debug helper. Open VirtualBuddy and try again." >&2
                 exit 1
             }
             exec "$helper" prepare \(id.uuidString)
