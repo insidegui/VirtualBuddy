@@ -5,7 +5,7 @@
       "icon" : "checkmark.seal",
       "id" : "regular",
       "name" : "Release",
-      "note" : "Public, stable releases."
+      "note" : "Stable releases."
     },
         {
             "icon": "checkmark.seal",
@@ -17,7 +17,7 @@
       "icon" : "wrench.and.screwdriver",
       "id" : "daily",
       "name" : "Daily",
-      "note" : "Daily builds meant for testing."
+      "note" : "Daily builds for testing."
     }
   ],
   "features" : [

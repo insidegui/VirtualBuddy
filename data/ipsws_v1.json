@@ -4,24 +4,24 @@
     {
       "id": "regular",
       "name": "Release",
-      "note": "Public, stable releases.",
+      "note": "Stable releases.",
       "icon": "checkmark.seal"
     },
     {
       "id": "devbeta",
       "name": "Developer Beta",
-      "note": "Betas meant for developer testing.",
+      "note": "Beta releases for developers.",
       "icon": "wrench.and.screwdriver",
       "authentication": {
         "name": "Developer Portal",
         "url": "https://developer.apple.com/download",
-        "note": "Perform the authentication using the web view that will be opened. Your credentials will be sent directly to Apple and will not be stored locally or on any servers."
+        "note": "Sign in to Apple in the window that opens. Your sign-in information goes directly to Apple. VirtualBuddy doesn’t store it on your Mac or its servers."
       }
     },
     {
       "id": "pubbeta",
       "name": "Public Beta",
-      "note": "Betas meant for customer testing.",
+      "note": "Public beta releases.",
       "icon": "sun.and.horizon"
     },
     {
@@ -32,7 +32,7 @@
       "authentication": {
         "name": "AppleSeed Portal",
         "url": "https://appleseed.apple.com/",
-        "note": "Perform the authentication using the web view that will be opened. Your credentials will be sent directly to Apple and will not be stored locally or on any servers."
+        "note": "Sign in to Apple in the window that opens. Your sign-in information goes directly to Apple. VirtualBuddy doesn’t store it on your Mac or its servers."
       }
     }
   ],
