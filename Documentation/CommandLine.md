@@ -58,13 +58,13 @@ If VirtualBuddy is not running, `vbctl` opens it in the background. Use `--no-la
 | `tunnel enable\|disable\|remove <vm> <tunnel>`               | Identifies the tunnel by its listening address (`host:8080`) or the start of its ID and changes or removes it. |
 | `tunnel decline <vm> <tunnel>`                               | Declines a tunnel that’s waiting for review.                 |
 | `display <vm> [--size <w>x<h>] [--ppi <n>] [--auto-resize on\|off]` | Shows or changes the display.                                |
-| `window <vm> [--size <w>x<h>\|--match-display\|--point-accurate\|--fit-screen\|--minimize\|--restore]` | [Shows or resizes the open VM window](#resize-the-vm-window) in host points, or [minimizes and restores it](#work-with-a-minimized-vm). |
+| `window <vm> [--size <w>x<h>\|--match-display\|--point-accurate\|--fit-screen\|--minimize\|--restore]` | [Shows or resizes the open VM window](#resize-the-window) in host points, or [minimizes and restores it](#work-with-a-minimized-vm). |
 | `screenshot <vm> [--fingerprint]`                            | Writes a PNG to standard output. Use `--fingerprint` to get just a reference for `--since`. Requires macOS 14.4 or later and [View or Control](VMInput.md). |
-| `wait-for-screen <vm> [--condition interactive\|changed\|stable] [--since <fingerprint>] [--screenshot]` | [Waits for an interactive screen, a change, or a stable image](VMInput.md#wait-for-the-screen-in-scripts). Requires macOS 14.4 or later and [View or Control](VMInput.md). |
-| `observe-screen <vm> [--duration <seconds>] [--fps <rate>] [--recent]` | Returns up to 12 timestamped JPEGs in JSON. Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
-| `record-screen <vm> [--duration <seconds>] [--fps <rate>] [--hide-cursor] [--output <path>]` | Writes a silent MP4 to standard output or [records a longer video to a file](#record-a-longer-video). Requires [View or Control](VMInput.md#observe-and-record-the-screen). |
+| `wait-for-screen <vm> [--condition interactive\|changed\|stable] [--since <fingerprint>] [--screenshot]` | [Waits for an interactive screen, a change, or a stable image](#wait-for-the-screen-in-scripts). Requires macOS 14.4 or later and [View or Control](VMInput.md). |
+| `observe-screen <vm> [--duration <seconds>] [--fps <rate>] [--recent]` | Returns up to 12 timestamped JPEGs in JSON. Requires [View or Control](VMInput.md#choose-who-can-do-what). |
+| `record-screen <vm> [--duration <seconds>] [--fps <rate>] [--hide-cursor] [--output <path>]` | Writes a silent MP4 to standard output or [records a longer video to a file](#record-a-longer-video). Requires [View or Control](VMInput.md#choose-who-can-do-what). |
 | `record-screen <vm> --stop`                                  | Asks the active file recording to finish early. Wait for the original command to finish saving. |
-| `input key\|type\|move\|click\|drag\|scroll <vm> …`          | Sends keyboard or pointer input. Add [`--observe stable_after_change`](VMInput.md#check-input-and-capture-motion-in-scripts) to wait for the result. Requires Control. |
+| `input key\|type\|move\|click\|drag\|scroll <vm> …`          | Sends keyboard or pointer input. Add [`--observe stable_after_change`](#check-input-and-capture-motion-in-scripts) to wait for the result. Requires Control. |
 | `mcp [--vm <uuid>] [--no-launch]`                            | Runs the [local MCP server](VMInput.md#connect-an-mcp-client) over stdio. Requires macOS 15 or later and **Allow MCP access**. |
 | `share list\|add\|remove <vm> [<path>] [--read-only]`        | Manages shared folders.                                      |
 | `network status\|reconnect <vm>`, `network bridge <vm> <interface>` | Manages the network.                                         |
@@ -90,7 +90,7 @@ Add [`--minimized`](#work-with-a-minimized-vm) to start in the Dock or [`--no-cl
 
 - `--wait-for-guest` waits for VirtualBuddyGuest to connect.
 - `--wait-for display` returns when the first frame is available.
-- [`--wait-for interactive`](VMInput.md#wait-for-the-screen-in-scripts) waits for a usable screen.
+- [`--wait-for interactive`](#wait-for-the-screen-in-scripts) waits for a usable screen.
 
 ### Work with a minimized VM
 
@@ -117,7 +117,7 @@ vbctl record-screen Sequoia --duration 120 --output run.mp4 --json
 vbctl record-screen Sequoia --duration 15 --fps 60 --hide-cursor -o animation.mp4
 ```
 
-VirtualBuddy records a silent H.264 movie at the guest’s resolution, scaled down to fit 3840 × 2160 pixels (2160 × 3840 in portrait) and rounded to even dimensions. A small window can limit detail. For sharper text, [match the window to the display](#resize-the-vm-window) before recording.
+VirtualBuddy records a silent H.264 movie at the guest’s resolution, scaled down to fit 3840 × 2160 pixels (2160 × 3840 in portrait) and rounded to even dimensions. A small window can limit detail. For sharper text, [match the window to the display](#resize-the-window) before recording.
 
 Longer recordings may use lower quality compression as VirtualBuddy tries to keep video recordings to under 1 GB. The command exits with a failure code if the encoder exceeds that limit. This feature is meant to be used by automation scripts or agents when using a virtual machine for testing apps. To get high-quality screen recordings for marketing or other purposes, use native screen recording running in the guest.
 
@@ -318,6 +318,71 @@ Set `--timeout <seconds>` to limit how long a command waits, up to 86,400 second
 | 64 | The command was written incorrectly. |
 
 If a startup option conflicts with a saved session, the command fails and explains how to proceed. It won’t wait for you to respond to a dialog.
+
+#### Wait for the screen in scripts
+
+Screen waits require [View or Control permission](VMInput.md#choose-who-can-do-what).
+
+Use `start --wait-for interactive` to wait until the screen appears ready for input. The guest may still ask you to log in. Plain `start` returns when the virtual machine runs. Use `--wait-for display` for the first frame, which may be black, or `--wait-for-guest` to wait specifically for VirtualBuddyGuest to connect.
+
+This script opens Spotlight and saves a screenshot after the animation finishes. It assumes a macOS guest with automatic login and **Control** permission.
+
+```sh
+set -e
+vm="macOS 27"
+ctl=/Applications/VirtualBuddy.app/Contents/MacOS/vbctl
+before=$("$ctl" start "$vm" --wait-for interactive)
+"$ctl" input key "$vm" command+space
+"$ctl" wait-for-screen "$vm" --since "$before" --timeout 5 --quiet
+"$ctl" wait-for-screen "$vm" --condition stable --screenshot > spotlight.png
+```
+
+For a running virtual machine, use `vbctl wait-for-screen <vm>` with these options.
+
+| Option | When the command returns |
+| --- | --- |
+| `--condition interactive` (default) | When the screen appears ready for input. |
+| `--condition changed` | When the screen differs visibly from the first frame captured during the wait. |
+| `--since <fingerprint>` | When the screen differs visibly from an earlier frame, even if it changed before the wait began. Implies `--condition changed`. |
+| `--condition stable` | After about a second without significant changes. |
+
+Screen waits print a fingerprint on success. To capture one before sending input, use `before=$("$ctl" screenshot "$vm" --fingerprint)`. Fingerprints are valid for the last eight frames returned by `vbctl` on the same live display for up to five minutes. Resizing the display invalidates fingerprints.
+
+Use `--quiet` for just the exit status or `--screenshot` for a full-resolution PNG. With `--json`, you get the fingerprint, dimensions, readiness, and timeout status, plus a Base64 `png` if requested.
+
+Screen waits default to 60 seconds. Set `--timeout` to a positive number of seconds up to 90, including fractions. On timeout, `vbctl` exits with code 7 and leaves the virtual machine running. You still get the requested JSON with `timedOut: true` or the final PNG if available. Only one screen wait can run per virtual machine at a time across `vbctl` and MCP clients.
+
+#### Check input and capture motion in scripts
+
+```sh
+vbctl input key "$vm" command+space --observe stable_after_change --screenshot > spotlight.png
+vbctl observe-screen "$vm" --recent --duration 1 --fps 5 > replay.json
+vbctl observe-screen "$vm" --duration 2 --fps 3 > frames.json
+vbctl record-screen "$vm" --duration 3 --fps 10 > guest.mp4
+```
+
+`vbctl record-screen` shows the guest pointer when available. Pass `--hide-cursor` to omit it from the movie and any preview frames.
+
+Every input command accepts `--observe changed`, `--observe stable`, or `--observe stable_after_change`. These options wait for a visible change, about a second without significant changes, or both in that order. Use `--timeout` to change the 5-second wait, `--quiet` for the exit status, or `--screenshot` for a PNG. A timeout exits with code 7. With `--json`, add `--frames <number>` to include intermediate images.
+
+`observe-screen` returns JSON with Base64 JPEGs in `media.frames[].jpeg`. For clips of up to 10 seconds, `record-screen --json` includes the selected images in the same format and a Base64 movie in `media.mp4`. Redirect standard output for just the MP4. Use [`--output`](#record-a-longer-video) to save up to 30 minutes to a file at up to 4K and 60 fps. File mode defaults to 30 fps, returns only metadata with `--json` and keeps no frames for `--recent`.
+
+#### Keys and text
+
+With the Finder active in the guest, this script opens Go to Folder, waits for the dialog, enters a path, then presses Return.
+
+```sh
+before=$("$ctl" screenshot "$vm" --fingerprint)
+"$ctl" input key "$vm" command+shift+g
+"$ctl" wait-for-screen "$vm" --since "$before" --timeout 5 --quiet || exit $?
+printf '%s' '/Applications/Utilities/' | "$ctl" input type "$vm"
+"$ctl" input key "$vm" return
+```
+
+- Combine `command`, `option`, `control` and `shift` with a letter, digit, punctuation key, arrow (`up`, `down`, `left`, `right`), `return`, `space`, `tab`, `escape`, `delete`, `forwarddelete`, `home`, `end`, `pageup`, `pagedown` or `f1` through `f12`. Use `shift+=` for plus.
+- `input type` accepts a text argument or standard input, including any final newline. Use `printf` to avoid an unintended Return. Each request accepts up to 4096 bytes of printable US ASCII, tabs and line breaks. The whole string is checked before typing. Physical key positions assume a US layout. The guest’s input source and Caps Lock determine the characters you get.
+
+A successful input command means VirtualBuddy sent the events. Check a fresh screenshot to confirm the result. Send one gesture at a time and avoid simultaneous manual input. If you cancel a command or it times out, the guest may already have received part of the text.
 
 ## Security
 
