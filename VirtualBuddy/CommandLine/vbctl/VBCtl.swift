@@ -10,11 +10,10 @@ struct VBCtl: AsyncParsableCommand {
         commandName: "vbctl",
         abstract: "Control VirtualBuddy and its virtual machines.",
         discussion: """
-        Enable command-line access (or MCP access for 'vbctl mcp') in VirtualBuddy Settings → Security. VirtualBuddy is opened in the \
-        background when it isn't running.
+        In VirtualBuddy, turn on command-line access in Settings > Security. For 'vbctl mcp', turn on MCP access instead.
+        If VirtualBuddy isn’t running, vbctl opens it in the background.
 
-        Use a virtual machine's name, UUID or bundle path. When exactly one virtual machine is booted, \
-        you can use 'booted' instead, as in `vbctl status booted`.
+        Specify a virtual machine by name, UUID, or bundle path. If only one VM is booted, try `vbctl status booted`.
 
         Exit codes: 1 failure, 3 command-line access unavailable, 4 not found or ambiguous, 5 wrong state, \
         6 guest app unavailable or feature unsupported, 7 timed out, 8 needs review or restricted by your organization, \
@@ -35,13 +34,13 @@ struct ControlOptions: ParsableArguments {
     @Flag(name: .long, help: "Print the result as JSON.")
     var json = false
 
-    @Flag(name: .shortAndLong, help: "Don't print progress or confirmations.")
+    @Flag(name: .shortAndLong, help: "Omit progress and confirmations.")
     var quiet = false
 
-    @Option(name: .long, help: ArgumentHelp("Give up waiting after this many seconds.", valueName: "seconds"))
+    @Option(name: .long, help: ArgumentHelp("Maximum wait in seconds.", valueName: "seconds"))
     var timeout: Double?
 
-    @Flag(name: .long, help: "Fail instead of opening VirtualBuddy when it isn't running.")
+    @Flag(name: .long, help: "Fail if VirtualBuddy isn’t running.")
     var noLaunch = false
 
     @Option(help: ArgumentHelp("Reservation ID. Overrides VBCTL_RESERVATION.", valueName: "id"))
@@ -113,7 +112,7 @@ struct ControlOptions: ParsableArguments {
 }
 
 struct MachineArgument: ParsableArguments {
-    static let help = "The virtual machine's name, UUID or bundle path, or 'booted' if exactly one VM is booted."
+    static let help = "VM name, UUID, or bundle path. Use 'booted' if only one VM is booted."
 
     @Argument(help: ArgumentHelp(Self.help, valueName: "vm"))
     var machine: String
@@ -130,7 +129,7 @@ extension ControlAppearanceChange: ExpressibleByArgument { }
 extension WindowResize.Preset: EnumerableFlag {
     static func help(for value: Self) -> ArgumentHelp? {
         switch value {
-        case .matchDisplay: "Match the configured display resolution in backing pixels (Pixel Accurate)."
+        case .matchDisplay: "Match the configured resolution in display pixels (Pixel Accurate)."
         case .pointAccurate: "Use one host point per configured display pixel."
         case .fitScreen: "Fit the configured display's proportions to the available screen."
         }
@@ -168,7 +167,7 @@ extension VBCtl {
     }
 
     struct Status: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Show the status of VirtualBuddy, or of a virtual machine.")
+        static let configuration = CommandConfiguration(abstract: "Show the status of VirtualBuddy or a virtual machine.")
 
         @Argument(help: ArgumentHelp("\(MachineArgument.help) Shows the app's status when left out.", valueName: "vm"))
         var machine: String?
@@ -202,7 +201,7 @@ extension VBCtl {
     struct Start: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Start a virtual machine.",
-            discussion: "Restores a saved session or resumes a paused virtual machine. Returns once running unless you request a wait.",
+            discussion: "Resumes a saved or paused session. Returns when the VM is running unless you specify a wait.",
             aliases: ["boot"]
         )
 
@@ -217,16 +216,16 @@ extension VBCtl {
         @Flag(name: .long, help: "Start from the install device.")
         var installDevice = false
 
-        @Flag(name: .long, help: "Delete the saved state instead of continuing from it.")
+        @Flag(name: .long, help: "Discard the saved session and any unsaved work.")
         var discardSavedState = false
 
-        @Flag(name: .long, help: "Keep the macOS guest’s clipboard separate for this run, including restores. Requires a new start if the VM is already sharing.")
+        @Flag(name: .long, help: "Keep the macOS guest’s Clipboard separate for this session, including when resuming. If sharing is already on in a running VM, shut it down first.")
         var noClipboard = false
 
         @Flag(help: "Start with the VM window in the Dock. Minimized screen capture requires macOS 27 or later.")
         var minimized = false
 
-        @Flag(name: .long, help: "Wait until the VirtualBuddyGuest app in the virtual machine has connected.")
+        @Flag(name: .long, help: "Wait for VirtualBuddyGuest to connect.")
         var waitForGuest = false
 
         @Option(help: "Return status when running (default), or wait for a screen and print its fingerprint. Screen waits require View access.")
@@ -236,7 +235,7 @@ extension VBCtl {
         @OptionGroup var options: ControlOptions
 
         func validate() throws {
-            if recovery && dfu { throw ValidationError("A virtual machine can start in recovery mode or in DFU mode, not both.") }
+            if recovery && dfu { throw ValidationError("Choose either recovery mode or DFU mode.") }
             if waitFor != .running {
                 guard !dfu && !waitForGuest else { throw ValidationError("Choose a screen wait without --dfu or --wait-for-guest.") }
                 try screen.validateOutput(options)
@@ -267,15 +266,15 @@ extension VBCtl {
         static let configuration = CommandConfiguration(
             abstract: "Shut down a virtual machine.",
             discussion: """
-            The guest can refuse to shut down. Use --yes only on a trusted, unlocked macOS guest with an English desktop. \
-            VirtualBuddy looks for the new power dialog and clicks Shut Down once. This requires Control permission. \
-            Save prompts and other dialogs are left alone.
+            The guest can decline shutdown. Use --yes only with a trusted, unlocked macOS guest using an English desktop.
+            With Control permission, VirtualBuddy clicks Shut Down once in the macOS shutdown dialog.
+            It leaves save prompts and other dialogs open.
             """
         )
 
         @OptionGroup var machine: MachineArgument
 
-        @Flag(name: .long, help: "Stop immediately, without giving the guest a chance to shut down. This can lose data.")
+        @Flag(name: .long, help: "Stop immediately. You may lose unsaved work.")
         var force = false
 
         @Flag(name: .long, help: "Wait until the virtual machine has shut down.")
@@ -316,7 +315,7 @@ extension VBCtl {
     struct Save: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Save a virtual machine's state and stop it.",
-            discussion: "The next start continues from where it was saved."
+            discussion: "The next time you start the VM, it resumes this session."
         )
 
         @OptionGroup var machine: MachineArgument
@@ -331,7 +330,7 @@ extension VBCtl {
 extension VBCtl {
     struct Guest: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Use features of the VirtualBuddyGuest app in a virtual machine.",
+            abstract: "Use VirtualBuddyGuest features.",
             subcommands: [GuestStatus.self, GuestInfo.self, GuestAppearance.self]
         )
     }
@@ -339,7 +338,7 @@ extension VBCtl {
     struct GuestStatus: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "status",
-            abstract: "Show whether the VirtualBuddyGuest app is connected."
+            abstract: "Check whether VirtualBuddyGuest is connected."
         )
 
         @OptionGroup var machine: MachineArgument
@@ -355,7 +354,7 @@ extension VBCtl {
     struct GuestInfo: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "info",
-            abstract: "Show what the guest last reported about its system."
+            abstract: "Show the latest system report from the guest."
         )
 
         @OptionGroup var machine: MachineArgument
@@ -367,13 +366,13 @@ extension VBCtl {
     struct GuestAppearance: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "appearance",
-            abstract: "Show or change whether the guest uses dark mode.",
-            discussion: "`auto` makes the guest follow this Mac's appearance. Choosing an appearance stops it from doing that."
+            abstract: "Check or change the guest’s appearance.",
+            discussion: "Use `auto` to follow this Mac’s appearance. Choosing an appearance stops automatic syncing."
         )
 
         @OptionGroup var machine: MachineArgument
 
-        @Argument(help: "The appearance to change to. Shows the current one when left out.")
+        @Argument(help: "Omit the appearance to check the current setting.")
         var appearance: ControlAppearanceChange?
 
         @OptionGroup var options: ControlOptions
@@ -389,11 +388,11 @@ extension VBCtl {
         static let configuration = CommandConfiguration(
             abstract: "Manage service tunnels between this Mac and a virtual machine.",
             discussion: """
-            An end of a tunnel is written as the side it's on and a TCP port or Unix socket path: host:8080, \
-            guest:tcp6:8080, host:/tmp/service.sock. Ports are on the loopback interface.
+            Prefix each TCP port or Unix socket path with host: or guest:. Examples include host:8080, guest:tcp6:8080, and host:/tmp/service.sock.
+            TCP ports use the loopback interface.
 
-            Tunnels are subject to the review chosen in VirtualBuddy Settings → Security. A tunnel that has to be \
-            reviewed is never approved from the command line: it waits in VirtualBuddy, and the command exits with code 8.
+            The Tunnel review setting in VirtualBuddy applies to these commands. Approve requests in VirtualBuddy.
+            If a tunnel needs review, the command exits with code 8 unless you use --wait to wait for a decision.
             """,
             subcommands: [TunnelList.self, TunnelAdd.self, TunnelEnable.self, TunnelDisable.self, TunnelRemove.self, TunnelDecline.self]
         )
@@ -402,7 +401,7 @@ extension VBCtl {
     struct TunnelList: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "list",
-            abstract: "List a virtual machine's tunnels, and the ones waiting for review.",
+            abstract: "List service tunnels and pending requests.",
             aliases: ["ls"]
         )
 
@@ -415,7 +414,7 @@ extension VBCtl {
     struct TunnelAdd: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "add",
-            abstract: "Add a tunnel that listens on one side and connects to a service on the other.",
+            abstract: "Forward a local port or socket between this Mac and the guest.",
             discussion: """
             vbctl tunnel add Sequoia host:8080 guest:80 lets this Mac reach the guest's port 80 at localhost:8080.
             vbctl tunnel add Sequoia guest:5432 host:5432 lets the guest reach a database running on this Mac.
@@ -427,17 +426,17 @@ extension VBCtl {
         @Argument(help: ArgumentHelp("Where the tunnel listens.", valueName: "listen"))
         var listen: TunnelSide
 
-        @Argument(help: ArgumentHelp("The service the tunnel connects to, on the other side.", valueName: "destination"))
+        @Argument(help: ArgumentHelp("Address of the service at the other end.", valueName: "destination"))
         var destination: TunnelSide
 
-        @Flag(name: .long, help: "Wait until the tunnel has been reviewed in VirtualBuddy, if it has to be.")
+        @Flag(name: .long, help: "Wait for approval in VirtualBuddy if required.")
         var wait = false
 
         @OptionGroup var options: ControlOptions
 
         func validate() throws {
             if listen.onHost == destination.onHost {
-                throw ValidationError("One end of the tunnel has to be on the host and the other in the guest.")
+                throw ValidationError("Use one host address and one guest address.")
             }
         }
 
@@ -447,7 +446,7 @@ extension VBCtl {
     }
 
     struct TunnelReference: ParsableArguments {
-        @Argument(help: ArgumentHelp("The end the tunnel listens on, such as host:8080, or the start of its ID.", valueName: "tunnel"))
+        @Argument(help: ArgumentHelp("Listening address, such as host:8080, or the start of the tunnel ID.", valueName: "tunnel"))
         var tunnel: String
     }
 
@@ -498,7 +497,7 @@ extension VBCtl {
     struct Display: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Show or change the display of a virtual machine.",
-            discussion: "Changes apply to the running virtual machine right away, and are saved with it."
+            discussion: "Changes take effect immediately and persist across restarts."
         )
 
         @OptionGroup var machine: MachineArgument
@@ -598,7 +597,7 @@ extension VBCtl {
         @OptionGroup var machine: MachineArgument
         @OptionGroup var folder: FolderArgument
 
-        @Flag(name: .long, help: "Don't let the guest change the folder's contents.")
+        @Flag(name: .long, help: "Give the guest read-only access.")
         var readOnly = false
 
         @OptionGroup var options: ControlOptions
@@ -626,7 +625,7 @@ extension VBCtl {
     struct NetworkStatus: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "status",
-            abstract: "Show the network devices, and the host interfaces a bridged device can use."
+            abstract: "List network devices and host interfaces available for bridging."
         )
 
         @OptionGroup var machine: MachineArgument
@@ -647,7 +646,7 @@ extension VBCtl {
     struct NetworkBridge: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "bridge",
-            abstract: "Bridge the virtual machine's network device onto another host interface."
+            abstract: "Connect the bridged adapter to a different host interface."
         )
 
         @OptionGroup var machine: MachineArgument
@@ -708,12 +707,11 @@ extension VBCtl {
 extension VBCtl {
     struct Base: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Manage base images, which virtual machines are created from without copying their disk.",
+            abstract: "Manage base images for macOS virtual machines.",
             discussion: """
-            A base image is a sealed copy of a virtual machine's disk. Every virtual machine created from it shares that \
-            disk and only stores what it changes, so creating one is immediate and takes up little space.
+            Virtual machines created from a base image share a read-only copy of the boot disk and store their changes separately.
 
-            Creating base images, and virtual machines from them, requires macOS 27 or later.
+            Creating a base image or a virtual machine from one requires macOS 27 or later.
             """,
             subcommands: [BaseList.self, BaseCreate.self]
         )
@@ -732,15 +730,15 @@ extension VBCtl {
             commandName: "create",
             abstract: "Create a base image from a virtual machine.",
             discussion: """
-            The virtual machine has to be a macOS guest that's shut down, without a saved state. It's left as it is.
+            Shut down the macOS guest first. If it has a saved session, resume it before shutting down.
 
-            Every virtual machine created from the base image starts out with the same accounts, apps and settings.
+            The original VM stays unchanged. New VMs inherit its accounts, apps, and settings.
             """
         )
 
         @OptionGroup var machine: MachineArgument
 
-        @Option(name: .long, help: "The name of the base image. The virtual machine's name is used when left out.")
+        @Option(name: .long, help: "Base image name. Defaults to the VM name.")
         var name: String?
 
         @OptionGroup var options: ControlOptions
@@ -752,9 +750,9 @@ extension VBCtl {
         static let configuration = CommandConfiguration(
             abstract: "Create a virtual machine from a base image.",
             discussion: """
-            The new virtual machine has its own identity and shares the disk of the base image, storing only what it changes.
+            The new VM has its own identity. It shares the base disk and stores its changes separately.
 
-            vbctl create "CI Runner" --base Sequoia --start creates a virtual machine and starts it.
+            vbctl create "CI Runner" --base Sequoia --start
             """
         )
 
@@ -774,10 +772,9 @@ extension VBCtl {
 
     struct Reset: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Reset a virtual machine to the base image it was created from.",
+            abstract: "Reset a virtual machine to its base image.",
             discussion: """
-            Deletes everything the virtual machine has changed since it was created, including its saved state. \
-            This can't be undone. The virtual machine has to be shut down.
+            Shut down the VM first. Resetting permanently deletes its boot disk changes and saved session.
             """
         )
 

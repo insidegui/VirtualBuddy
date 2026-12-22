@@ -5,11 +5,11 @@ extension VBCtl {
     struct NetworkIP: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "ip",
-            abstract: "Print a running NAT guest's DHCP IPv4 address without contacting the guest."
+            abstract: "Print the DHCP IPv4 address of a running NAT guest without contacting it."
         )
 
         @OptionGroup var target: NetworkTarget
-        @Flag(help: "Wait for a lease for up to 60 seconds, or the time given by --timeout.")
+        @Flag(help: "Wait up to 60 seconds for a lease. Use --timeout to change the limit.")
         var wait = false
 
         func run() async throws { try await target.resolve(wait: wait, port: nil) }
@@ -18,7 +18,7 @@ extension VBCtl {
     struct NetworkWaitForSSH: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             commandName: "wait-for-ssh",
-            abstract: "Wait for a NAT guest to send an SSH-2 identification and print its IPv4 address.",
+            abstract: "Print the guest’s IPv4 address when its SSH server sends an SSH-2 identification.",
             discussion: "Waits up to 60 seconds by default, including DHCP discovery. Does not authenticate or check host keys."
         )
 

@@ -178,7 +178,7 @@ import Combine
 
             let alert = NSAlert()
             alert.messageText = "Quit VirtualBuddy?"
-            alert.informativeText = "VirtualBuddy is currently \(firstValidAssertion.reason). This will be cancelled if you quit the app."
+            alert.informativeText = "VirtualBuddy is \(firstValidAssertion.reason). Quitting now cancels this operation."
 
             let button = alert.addButton(withTitle: "Quit")
             button.hasDestructiveAction = true

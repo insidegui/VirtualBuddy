@@ -30,8 +30,8 @@ extension VBCtl {
         static let configuration = CommandConfiguration(
             abstract: "Wait for a virtual machine’s screen to become interactive, change, or settle.",
             discussion: """
-            Requires View access. Prints a fingerprint for use with --since. By default, waits up to 60 seconds \
-            for an interactive screen. Use --timeout to wait up to 90 seconds. Exits with code 7 on timeout.
+            View or Control permission is required. Use the returned fingerprint with --since.
+            The default wait is 60 seconds. Set --timeout to wait up to 90 seconds. A timeout returns exit code 7.
             """
         )
 
@@ -77,7 +77,7 @@ extension VBCtl {
     struct Screenshot: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Write a PNG screenshot of the running virtual machine to standard output.",
-            discussion: "Redirect output to a file or use --json to get a base64-encoded PNG."
+            discussion: "Redirect output to a file or use --json to get a Base64-encoded PNG."
         )
 
         @OptionGroup var machine: MachineArgument
@@ -139,7 +139,7 @@ extension VBCtl {
         @OptionGroup var machine: MachineArgument
         @Option(help: "Number of seconds to observe (1–5).") var duration = ScreenCaptureRequest.observationDefaults.duration
         @Option(help: "Frames per second (1–10).") var fps = ScreenCaptureRequest.observationDefaults.fps
-        @Flag(help: "Read the last capture from the past five seconds without starting a new one.") var recent = false
+        @Flag(help: "Review frames from the previous capture within five seconds.") var recent = false
         @OptionGroup var options: ControlOptions
         var request: ScreenCaptureRequest { .observe(duration: duration, fps: fps, recent: recent) }
 
@@ -157,19 +157,19 @@ extension VBCtl {
             discussion: """
             Redirect standard output for a short clip or use --json for the movie and up to six timestamped JPEGs.
             Recordings include the guest pointer when available. Use --hide-cursor to omit it.
-            With --output, record at the guest resolution up to 4K. The command waits for completion and --json returns only metadata.
+            With --output, save a file at the guest resolution up to 4K. The command waits for the file to finish saving. Use --json for metadata.
             Press Control-C to finish early and save the file, or run record-screen <vm> --stop from another terminal.
             """
         )
         @OptionGroup var machine: MachineArgument
-        @Option(name: .customLong("duration"), help: "Seconds to record (default 3, up to 10 or 1800 with --output).")
+        @Option(name: .customLong("duration"), help: "Duration in seconds (default 3). Maximum 10, or 1800 with --output.")
         var requestedDuration: Int?
-        @Option(name: .customLong("fps"), help: "Frames per second (1–60, default 30 with --output, otherwise 1–10, default 10).")
+        @Option(name: .customLong("fps"), help: "Frames per second. Files support 1–60 (default 30). Clips support 1–10 (default 10).")
         var requestedFPS: Int?
         @Option(name: .shortAndLong, help: "Save a new MP4 at this path (up to 1 GiB).")
         var output: String?
         @Flag(help: "Omit the guest mouse pointer from the recording.") var hideCursor = false
-        @Flag(help: "Ask the active file recording to finish early.") var stop = false
+        @Flag(help: "Finish the current file recording early.") var stop = false
         @OptionGroup var options: ControlOptions
         var duration: Int { requestedDuration ?? ScreenCaptureRequest.recordingDefaults.duration }
         var fps: Int { requestedFPS ?? (output == nil ? ScreenCaptureRequest.recordingDefaults.fps : ControlRecording.defaultFPS) }

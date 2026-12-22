@@ -133,7 +133,7 @@ final class ControlServer {
         do {
             return try await socket.receive(ControlRequest.self, within: .seconds(10))
         } catch is DecodingError {
-            throw ControlError(.incompatibleVersion, "This copy of VirtualBuddy doesn't understand the command. Quit and reopen VirtualBuddy, then try again.")
+            throw ControlError(.incompatibleVersion, "This version of VirtualBuddy doesn’t recognize the command. Quit and reopen VirtualBuddy, then try again.")
         }
     }
 }
