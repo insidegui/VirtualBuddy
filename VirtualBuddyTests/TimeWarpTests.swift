@@ -64,16 +64,68 @@ struct TimeWarpTests {
         #expect(trip.phase == .idle)
     }
 
+    @Test func gameInterruptsTheVisibleOneBitGuestAndRestartsTheGuidedReturn() {
+        var trip = TimeWarp()
+        trip.advance(manually: false, reduceMotion: false)
+        for _ in 0..<2 {
+            trip.tick(trip.duration)
+            trip.startGame()
+            #expect(trip.phase == .lingering)
+            trip.tick(trip.duration)
+        }
+        #expect(trip.era == .monochrome)
+        #expect(!trip.canPlay)
+        trip.tick(0.5)
+        for phase in [TimeWarp.Phase.entering, .lingering, .pointing, .closing] {
+            #expect(trip.phase == phase)
+            var interrupted = trip
+            interrupted.startGame()
+            interrupted.tick(60)
+            #expect(interrupted.phase == .playing)
+            #expect(!interrupted.canNavigate)
+            interrupted.finishGame(reduceMotion: false)
+            #expect(interrupted.phase == .pointing)
+            #expect(interrupted.guidedReturn)
+            interrupted.tick(interrupted.duration)
+            #expect(interrupted.phase == .closing)
+            interrupted.tick(12)
+            #expect(interrupted.phase == .idle)
+            #expect(interrupted.era == .present)
+            trip.tick(trip.duration - trip.elapsed)
+        }
+    }
+
+    @Test func reducedMotionCanPlayAndExitWithoutAnimating() {
+        var trip = TimeWarp()
+        for _ in 0..<3 { trip.advance(manually: true, reduceMotion: true) }
+        trip.startGame()
+        #expect(trip.phase == .playing)
+        trip.finishGame(reduceMotion: true)
+        #expect(trip.phase == .idle)
+        #expect(trip.era == .present)
+    }
+
     @MainActor
-    @Test func hoverExcludesTransparentIconMarginsAndSurroundingArtwork() throws {
-        for era in [TimeWarp.Era.present, .aqua] {
-            let portal = TimeWarpButton(era: era, kind: .portal)
-            portal.frame = era.artworkFrame
-            let icon = try #require(era.iconRect(in: portal.bounds))
-            #expect(portal.containsIcon(at: NSPoint(x: icon.midX, y: icon.midY)))
-            #expect(!portal.containsIcon(at: NSPoint(x: icon.minX + 1, y: icon.minY + 1)))
-            #expect(!portal.containsIcon(at: NSPoint(x: icon.midX, y: icon.minY + 1)))
-            #expect(!portal.containsIcon(at: NSPoint(x: icon.maxX + 10, y: icon.midY)))
+    @Test func clickAndHoverTargetsMatchTheIconInEveryEra() {
+        for era in TimeWarp.Era.allCases {
+            let pane = TimeWarpPane(era: era, bundle: .main)
+            pane.isCurrent = true
+            let portal = pane.portal
+            let icon = era.iconRect(in: portal.bounds)
+            let center = NSPoint(x: icon.midX, y: icon.midY)
+            #expect(portal.containsIcon(at: center))
+            #expect(portal.hitTest(portal.convert(center, to: pane)) === portal)
+            var misses = [NSPoint(x: icon.minX + 1, y: icon.minY + 1),
+                          NSPoint(x: icon.maxX + 10, y: icon.midY)]
+            if era == .present || era == .aqua {
+                misses.append(NSPoint(x: icon.midX, y: icon.minY + 1))
+            }
+            for point in misses {
+                #expect(!portal.containsIcon(at: point))
+                #expect(portal.hitTest(portal.convert(point, to: pane)) == nil)
+            }
+            pane.isCurrent = false
+            #expect(portal.hitTest(portal.convert(center, to: pane)) == nil)
         }
     }
 

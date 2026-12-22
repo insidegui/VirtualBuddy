@@ -1,4 +1,5 @@
 import AppKit
+import Metal
 import VirtualCore
 
 @MainActor
@@ -48,6 +49,14 @@ public final class AboutWindowController: NSWindowController, NSWindowDelegate {
         content.updatePlayback()
     }
 
+    public func windowDidBecomeKey(_ notification: Notification) {
+        if content.timeline.phase == .playing { content.updatePlayback() }
+    }
+
+    public func windowDidResignKey(_ notification: Notification) {
+        if content.timeline.phase == .playing { content.updatePlayback() }
+    }
+
     public func windowWillClose(_ notification: Notification) {
         window?.delegate = nil
         content.stop()
@@ -64,8 +73,23 @@ public final class AboutWindowController: NSWindowController, NSWindowDelegate {
 }
 
 private final class TimeWarpWindow: NSWindow {
+    // Intercept plain Space before a focused button can consume it. Leave system
+    // shortcuts and Space in every other era to the normal responder chain.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.charactersIgnoringModifiers == " ",
+           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           let content = contentView as? TimeWarpView,
+           content.timeline.canPlay || content.timeline.phase == .playing {
+            if !event.isARepeat { content.handleSpace() }
+            return
+        }
+        super.sendEvent(event)
+    }
+
     override func cancelOperation(_ sender: Any?) {
-        if let content = contentView as? TimeWarpView, content.timeline.era != .present || content.timeline.isAnimating {
+        if let content = contentView as? TimeWarpView, content.timeline.phase == .playing {
+            content.closeGuest()
+        } else if let content = contentView as? TimeWarpView, content.timeline.era != .present || content.timeline.isAnimating {
             content.reset()
         } else {
             performClose(sender)
@@ -78,6 +102,12 @@ final class TimeWarpView: NSView {
     private let panes = TimeWarp.Era.allCases.map { TimeWarpPane(era: $0, bundle: .main) }
     private let wormhole = WormholeView(frame: TimeWarp.Era.present.frame)
     private let cursor = TimeWarpPixelImage(image: NSImage(resource: .timeWarpCursor))
+    private var game: DesktopDashView? {
+        didSet {
+            oldValue?.stop()
+            panes[TimeWarp.Era.monochrome.rawValue].setGame(game)
+        }
+    }
     private let build = Bundle.main.vbBuild
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval?
@@ -122,22 +152,44 @@ final class TimeWarpView: NSView {
     }
 
     func advance(manually: Bool) {
+        guard game == nil else { return }
         timeline.advance(manually: manually, reduceMotion: reduceMotion)
         updatePlayback()
     }
 
+    func handleSpace() {
+        if let game {
+            if game.phase != .running { lastTimestamp = nil }
+            game.jump()
+            configureClock()
+        } else if timeline.canPlay, let device = MTLCreateSystemDefaultDevice() {
+            let view = DesktopDashView(device: device)
+            timeline.startGame()
+            game = view
+            view.onFailure = { [weak self] in self?.closeGuest() }
+            updatePlayback()
+        }
+    }
+
     @objc func closeGuest() {
-        timeline.closeGuest(reduceMotion: reduceMotion)
+        if game != nil {
+            game = nil
+            timeline.finishGame(reduceMotion: reduceMotion)
+        } else {
+            timeline.closeGuest(reduceMotion: reduceMotion)
+        }
         updatePlayback()
     }
 
     func reset() {
+        if game != nil { game = nil }
         timeline = TimeWarp()
         updatePlayback()
     }
 
     func stop() {
         stopped = true
+        game?.stop()
         displayLink?.invalidate()
         displayLink = nil
     }
@@ -160,6 +212,13 @@ final class TimeWarpView: NSView {
     }
 
     private func configureClock() {
+        if let game {
+            let waiting = game.phase == .ready
+            displayLink?.isPaused = window?.isKeyWindow != true || game.phase == .crashed || (waiting && reduceMotion)
+            let rate: Float = waiting ? 15 : 60
+            displayLink?.preferredFrameRateRange = CAFrameRateRange(minimum: min(24, rate), maximum: rate, preferred: rate)
+            return
+        }
         let idle = timeline.phase == .idle
         displayLink?.isPaused = reduceMotion || (idle && (timeline.era != .present || !wormhole.isReady))
         let rate: Float = timeline.isAnimating ? 60 : 30
@@ -169,6 +228,11 @@ final class TimeWarpView: NSView {
     @objc private func step(_ link: CADisplayLink) {
         let delta = max(0, link.timestamp - (lastTimestamp ?? link.timestamp))
         lastTimestamp = link.timestamp
+        if let game {
+            game.step(delta)
+            if game.phase == .crashed { configureClock() }
+            return
+        }
         let phase = timeline.phase
         if timeline.era == .present { idleTime += delta }
         timeline.tick(delta)
@@ -190,7 +254,7 @@ final class TimeWarpView: NSView {
         let entering = timeline.phase == .entering
         let closing = timeline.phase == .closing
         let returning = timeline.phase == .homecoming
-        let arrival = entering ? smooth((timeline.elapsed - 0.305) / 0.6) : 1
+        let arrival = entering ? smooth((timeline.elapsed - TimeWarp.guestRevealDelay) / 0.6) : 1
         let departure = closing ? smooth(timeline.progress) : 0
         let welcome = returning && wormhole.isReady ? smooth((timeline.progress - 0.65) / 0.35) : 1
         let dive = entering ? smooth(timeline.elapsed / 0.79) : 0
@@ -198,7 +262,7 @@ final class TimeWarpView: NSView {
         for pane in panes {
             let active = pane === current
             pane.isHidden = pane.era.rawValue > timeline.era.rawValue
-            pane.isCurrent = active && timeline.canNavigate
+            pane.isCurrent = active && (timeline.canNavigate || game != nil)
             pane.closeButton.cursorPressed = false
 
             let scale = active ? 0.035 + 0.965 * arrival - 0.925 * departure : 1
@@ -219,6 +283,7 @@ final class TimeWarpView: NSView {
             wormhole.render(time: idleTime, dive: dive,
                             homecoming: hidingHost ? 0 : returning ? timeline.progress : 1, build: build)
         }
+        game?.step(0)
         positionCursor(on: current)
     }
 

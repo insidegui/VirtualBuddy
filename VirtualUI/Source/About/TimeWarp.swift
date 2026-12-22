@@ -13,6 +13,7 @@ struct TimeWarp {
         case idle
         case entering
         case lingering
+        case playing
         case pointing
         case closing
         case homecoming
@@ -27,9 +28,20 @@ struct TimeWarp {
     var canNavigate: Bool { phase == .idle || phase == .lingering }
     var isAnimating: Bool { !canNavigate }
 
+    var canPlay: Bool {
+        guard era == .monochrome else { return false }
+        switch phase {
+        case .entering: return elapsed > Self.guestRevealDelay
+        case .idle, .lingering, .pointing, .closing: return true
+        case .homecoming, .playing: return false
+        }
+    }
+
+    static let guestRevealDelay = 0.305
+
     var duration: TimeInterval {
         switch phase {
-        case .idle: .infinity
+        case .idle, .playing: .infinity
         case .entering: 0.905
         case .lingering: 2.4
         case .pointing: era == .monochrome ? 1.314 : 0.324
@@ -39,6 +51,21 @@ struct TimeWarp {
     }
 
     var progress: CGFloat { elapsed / duration }
+
+    mutating func startGame() {
+        guard canPlay else { return }
+        transition(to: .playing)
+    }
+
+    mutating func finishGame(reduceMotion: Bool) {
+        guard phase == .playing else { return }
+        if reduceMotion {
+            self = TimeWarp()
+        } else {
+            guidedReturn = true
+            transition(to: .pointing)
+        }
+    }
 
     mutating func advance(manually: Bool, reduceMotion: Bool) {
         guard canNavigate else { return }
@@ -68,12 +95,12 @@ struct TimeWarp {
     }
 
     mutating func tick(_ seconds: TimeInterval) {
-        guard phase != .idle else { return }
+        guard phase != .idle, phase != .playing else { return }
         elapsed += seconds
         while elapsed >= duration {
             let remainder = elapsed - duration
             switch phase {
-            case .idle: return
+            case .idle, .playing: return
             case .entering:
                 transition(to: automatic ? .lingering : .idle)
             case .lingering:
