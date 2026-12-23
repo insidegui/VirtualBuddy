@@ -181,7 +181,7 @@ public extension VBVirtualMachine {
         switch serviceTunnelSettings(setting: setting, security: security) {
         case .missing: approved = []
         case .approved(let tunnels): approved = tunnels
-        case .needsApproval: throw Failure("This virtual machine's service tunnels have to be reviewed in VirtualBuddy before they can be changed.")
+        case .needsApproval: throw Failure("Review this virtual machine’s service tunnels in VirtualBuddy before changing them.")
         case .unavailable(let reason): throw Failure(reason)
         }
         var reduced = approved
@@ -191,7 +191,7 @@ public extension VBVirtualMachine {
             approved.contains { $0.id == tunnel.id && $0.listensOnHost == tunnel.listensOnHost && $0.listener == tunnel.listener
                 && $0.destination == tunnel.destination && ($0.isEnabled || !tunnel.isEnabled) }
         }
-        guard isReduction else { throw Failure("Service tunnels can only be turned off or removed without a review.") }
+        guard isReduction else { throw Failure("Without approval, you can only turn off or remove service tunnels.") }
         guard reduced != approved else { return }
         try approveServiceTunnels(reduced, setting: setting, security: security)
     }

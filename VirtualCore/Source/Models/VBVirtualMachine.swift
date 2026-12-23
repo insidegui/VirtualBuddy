@@ -182,7 +182,7 @@ public extension VBVirtualMachine {
 
     struct BundleAlreadyExistsError: LocalizedError {
         public var errorDescription: String? {
-            "Another virtual machine is already using this name. Please choose a different name."
+            "Another virtual machine uses this name. Choose a different name."
         }
 
         public init() { }

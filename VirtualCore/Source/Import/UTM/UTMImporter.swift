@@ -15,7 +15,7 @@ struct UTMImporter: VMImporter {
 
     @discardableResult
     func importVirtualMachine(from path: FilePath, into library: VMLibraryController) async throws -> VBVirtualMachine {
-        let errorPrefix = "This \(appName) virtual machine has a configuration that’s not supported by VirtualBuddy."
+        let errorPrefix = "VirtualBuddy doesn’t support this \(appName) virtual machine’s configuration."
 
         let configPath = path + "config.plist"
         try configPath.isFile.require("\(errorPrefix) Missing a config.plist file.")
@@ -33,21 +33,21 @@ struct UTMImporter: VMImporter {
 
         let isMac = config.system.boot.operatingSystem != .linux
 
-        try isMac.require("VirtualBuddy can only import Mac virtual machines from \(appName).")
+        try isMac.require("VirtualBuddy can only import macOS virtual machines from \(appName).")
 
         let drives = config.drives
-        try (!drives.isEmpty).require("\(errorPrefix) No storage devices available. Needs at least a boot drive.")
+        try (!drives.isEmpty).require("\(errorPrefix) No boot disk was found.")
 
         var model = try createBundle(forImportedVMPath: path, library: library)
 
         func createStorageDevice(for drive: UTMAppleConfigurationDrive, isBootDrive: Bool) throws -> VBStorageDevice {
-            let imageName = try drive.imageName.require("\(errorPrefix) Boot drive is missing an image name.")
+            let imageName = try drive.imageName.require("\(errorPrefix) The boot disk image has no name.")
 
             let imageSource = dataPath + imageName
 
             logger.debug("Image source is \(imageSource)")
 
-            try imageSource.isFile.require("\(errorPrefix) Storage device image not found at \(imageSource.string.quoted).")
+            try imageSource.isFile.require("\(errorPrefix) Couldn’t find the disk image at \(imageSource.string.quoted).")
 
             var image = if isBootDrive {
                 VBManagedDiskImage.managedBootImage
@@ -71,12 +71,12 @@ struct UTMImporter: VMImporter {
         if isMac {
             logger.debug("Detected Mac platform, gathering platform data files")
 
-            let platform = try config.system.macPlatform.require("\(errorPrefix) Mac virtual machine is missing a Mac platform configuration.")
+            let platform = try config.system.macPlatform.require("\(errorPrefix) The virtual machine is missing its Mac platform configuration.")
 
             let auxStorageName = platform.auxiliaryStoragePath ?? "AuxiliaryStorage"
             let auxStorageSource = dataPath + FilePath(auxStorageName)
 
-            try auxStorageSource.isFile.require("\(errorPrefix) Mac platform file \(auxStorageName.quoted) was not found in \(dataPath.lastComponent.quoted) directory.")
+            try auxStorageSource.isFile.require("\(errorPrefix) Couldn’t find the Mac platform file \(auxStorageName.quoted) in \(dataPath.lastComponent.quoted).")
 
             try auxStorageSource.copy(FilePath(model.auxiliaryStorageURL))
 

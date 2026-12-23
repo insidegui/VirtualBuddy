@@ -20,7 +20,7 @@ public extension VBStorageDeviceContainer {
     var bootDevice: VBStorageDevice {
         get throws {
             guard let device = storageDevices.first(where: { $0.isBootVolume }) else {
-                throw Failure("The virtual machine lacks a bootable storage device.")
+                throw Failure("This virtual machine has no startup disk.")
             }
 
             return device
@@ -37,7 +37,7 @@ public extension VBStorageDeviceContainer {
             case .linkedImage(let linked):
                 return linked.overlay
             case .customImage:
-                throw Failure("The boot device must use a disk image managed by VirtualBuddy")
+                throw Failure("The boot disk must use a disk image that VirtualBuddy manages.")
             }
         }
     }
