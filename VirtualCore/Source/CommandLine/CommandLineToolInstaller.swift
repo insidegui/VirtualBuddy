@@ -19,9 +19,7 @@ public struct CommandLineToolInstaller: Sendable {
         /// A command that links the tool, for the user to run in Terminal.
         public let command: String
 
-        public var errorDescription: String? {
-            "None of the folders in your PATH can be written to without an administrator password."
-        }
+        public var errorDescription: String? { "VirtualBuddy can’t write to any of the folders in your PATH." }
     }
 
     /// The tool inside the app bundle, which is what the link points to.
