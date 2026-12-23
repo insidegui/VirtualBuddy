@@ -52,11 +52,11 @@ extension VBVirtualMachine {
             hardwareModel = hw
         } else {
             guard let image = restoreImage else {
-                throw Failure("Hardware model data doesn't exist, but a restore image was not provided to create the initial data.")
+                throw Failure("Hardware model data doesn’t exist and a restore image is not available for creating it.")
             }
 
             guard let hw = image.mostFeaturefulSupportedConfiguration?.hardwareModel else {
-                throw Failure("Failed to obtain hardware model from restore image")
+                throw Failure("Couldn’t read the hardware model from the restore image.")
             }
 
             hardwareModel = hw
@@ -65,7 +65,7 @@ extension VBVirtualMachine {
         }
 
         guard hardwareModel.isSupported else {
-            throw Failure("The hardware model is not supported on the current host")
+            throw Failure("This Mac doesn’t support the virtual machine’s hardware model.")
         }
 
         return hardwareModel

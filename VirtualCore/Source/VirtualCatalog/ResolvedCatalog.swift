@@ -346,9 +346,9 @@ public extension ResolvedRequirementSet {
         requiredAppUpdate = requirements.minVersionApp.flatMap { environment.appVersion < $0 ? $0 : nil }
 
         if let requiredAppUpdate {
-            var message = "Requires VirtualBuddy \(requiredAppUpdate.shortDescription) or later."
+            var message = "Update to VirtualBuddy \(requiredAppUpdate.shortDescription) or later."
             if environment.hostVersion < requirements.minVersionHost {
-                message += "\n\nRequires a Mac on macOS \(requirements.minVersionHost.shortDescription) or later."
+                message += "\n\nYour Mac also needs macOS \(requirements.minVersionHost.shortDescription) or later."
             }
             status = .unsupported(title: "VirtualBuddy Update Required", message: message)
             return
@@ -382,16 +382,16 @@ extension ResolvedFeatureStatus {
     }
 
     static func unsupportedHost(_ requirements: RequirementSet) -> Self {
-        .unsupported(title: "Requires macOS \(requirements.minVersionHost.shortDescription) or later on this Mac",
-                     message: "Update macOS on this Mac to install this version.")
+        .unsupported(title: "macOS Update Required",
+                     message: "Update this Mac to macOS \(requirements.minVersionHost.shortDescription) or later to install this version.")
     }
 
     static func unsupportedHost(_ minVersionHost: SoftwareVersion, detail: String? = nil) -> Self {
-        .unsupported("Requires a Mac on macOS \(minVersionHost.shortDescription) or later.", detail)
+        .unsupported("Requires macOS \(minVersionHost.shortDescription) or later on your Mac.", detail)
     }
 
     static func unsupportedGuest(_ feature: VirtualizationFeature) -> Self {
-        .unsupported("Requires virtual machine running macOS \(feature.minVersionHost.shortDescription) or later.", feature.detail)
+        .unsupported("Requires macOS \(feature.minVersionGuest.shortDescription) or later in the virtual machine.", feature.detail)
     }
 
     static func unsupportedGuestPlatform(_ feature: VirtualizationFeature, platform: CatalogGuestPlatform) -> Self {
@@ -405,11 +405,9 @@ extension ResolvedFeatureStatus {
     static let defaultDeviceSupportUpdateNeededTitle = "Device Support Update Required"
 
     static let defaultDeviceSupportUpdateNeededInstructions = """
-    This version of macOS requires device support files which are not currently installed on your system.
+    Your Mac needs additional device support files to install this version of macOS.
     
-    It's likely that this is a beta for a major macOS version and your Mac is not running the corresponding macOS beta.
-    
-    Device support files can be obtained by installing the Xcode beta, they are sometimes made available separately in the Apple Developer portal.
+    Install a compatible Xcode beta or check Apple Developer Downloads for a separate device support update.
     """
 }
 
@@ -501,11 +499,11 @@ public extension ResolvedVirtualizationFeature {
             switch platform {
             case .mac:
                 if minVersionHost == minVersionGuest {
-                    "Supported. Requires macOS \(minVersionHost.shortDescription) or later."
+                    "Requires macOS \(minVersionHost.shortDescription) or later on your Mac and in the virtual machine."
                 } else {
-                    "Supported. Requires host on macOS \(minVersionHost.shortDescription) or later and guest on macOS \(minVersionGuest.shortDescription) or later."
+                    "Requires macOS \(minVersionHost.shortDescription) or later on your Mac and macOS \(minVersionGuest.shortDescription) or later in the virtual machine."
                 }
-            case .linux: "Supported. Requires host on macOS \(minVersionHost.shortDescription) or later."
+            case .linux: "Requires macOS \(minVersionHost.shortDescription) or later on your Mac."
             default: "Supported."
             }
         case .warning(_, let message), .unsupported(_, let message):

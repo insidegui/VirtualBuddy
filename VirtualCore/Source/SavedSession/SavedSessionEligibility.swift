@@ -15,19 +15,19 @@ public struct SavedSessionEligibility: Hashable, Sendable {
         public var explanation: String {
             switch self {
             case .unsupportedGuest:
-                "Saving the session is only available for macOS virtual machines."
+                "Only macOS virtual machines support saved sessions."
             case .installationIncomplete:
-                "Saving the session isn't available until the operating system has been installed."
+                "Finish installing the operating system before saving a session."
             case .externalDiskImage(let name):
-                "The disk image \"\(name)\" is stored outside of the virtual machine. Copy it into the virtual machine in its settings to be able to save its session."
+                "A disk image is stored outside the virtual machine. To save the session, open the virtual machine’s storage settings and copy “\(name)” into the virtual machine."
             case .volumeDoesNotSupportCloning:
-                "The volume where this virtual machine is stored doesn't support file cloning, which is required to save its session."
+                "To save sessions, move this virtual machine to a volume that supports file cloning."
             case .specialBootMode(let mode):
-                "Saving the session isn't available when starting up in \(mode)."
+                "You can’t save a session when starting up in \(mode)."
             case .usbDeviceAttached:
-                "Saving the session isn't available while a USB device is attached to the virtual machine. Detach it to save the session."
+                "Detach USB devices before saving this session."
             case .runtimeConfigurationUnsupported(let reason):
-                "This virtual machine's configuration doesn't support saving its session. \(reason)"
+                "This configuration doesn’t support saved sessions. \(reason)"
             }
         }
     }

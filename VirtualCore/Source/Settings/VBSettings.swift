@@ -89,10 +89,10 @@ public struct VBSettings: Hashable, Sendable {
         preferences: ManagedPreferenceReader<VirtualBuddyManagedPreferences> = VirtualBuddyManagedPreferences.schema.reader()
     ) throws {
         guard !preferences.value(for: .disableDeveloperFeatures, default: false) else {
-            throw Failure("Developer features are disabled by your organization.")
+            throw Failure("Your organization has turned off developer features.")
         }
         guard developerFeaturesEnabled else {
-            throw Failure("To use Xcode debugging, enable Developer Features in VirtualBuddy Settings → Developer.")
+            throw Failure("To debug apps with Xcode, open VirtualBuddy Settings > Developer and turn on “Enable developer features.”")
         }
     }
 

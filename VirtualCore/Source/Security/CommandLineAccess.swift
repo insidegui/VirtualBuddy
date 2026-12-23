@@ -19,8 +19,8 @@ public enum CommandLineAccess {
     }
 
     public static func requireEnabled() throws {
-        guard !isDisabledByOrganization else { throw Failure("Command-line access is disabled by your organization.") }
-        guard isEnabled else { throw Failure("Command-line access is turned off. Enable it in VirtualBuddy Settings → Security.") }
+        guard !isDisabledByOrganization else { throw Failure("Your organization has turned off command-line access.") }
+        guard isEnabled else { throw Failure("In VirtualBuddy, open Settings > Security and turn on “Allow vbctl to control VirtualBuddy.”") }
     }
 }
 

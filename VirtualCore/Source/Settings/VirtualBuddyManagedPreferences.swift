@@ -54,44 +54,44 @@ public enum VirtualBuddyManagedPreferences: ManagedPreferencesNamespace {
 
 public extension ManagedPreference where Namespace == VirtualBuddyManagedPreferences, Value == Bool {
     static let disableDeveloperFeatures = Self("DisableDeveloperFeatures", title: "Disable Developer Features", default: false) {
-        Summary("Prevents users from enabling developer features or starting Xcode debug runs in virtual machines.")
-        DefaultBehavior("When absent or false, VirtualBuddy uses the user's Developer Features setting. Invalid values fall back to false.")
-        Behavior("Locks the Developer Features switch off, hides Xcode debugging setup, and blocks new debug runs from existing schemes.")
-        Behavior("Users can still delete cached symbols. Removing the restriction restores the user's saved setting.")
+        Summary("Blocks Xcode debugging in virtual machines.")
+        DefaultBehavior("If the value is missing, false, or invalid, the user’s developer settings apply.")
+        Behavior("Locks “Enable developer features” off, hides “Set Up Xcode Debugging,” and prevents new runs from existing schemes.")
+        Behavior("Users can finish active sessions and delete cached symbols. Removing the restriction restores their saved setting.")
         Options {
             Option(true, "Disable developer features.")
-            Option(false, "Allow users to choose whether to enable developer features.")
+            Option(false, "Let users choose whether to turn on developer features.")
         }
     }
 
     static let disableMCPAccess = Self("DisableMCPAccess", title: "Disable MCP Access", default: false) {
         Summary("Prevents the VirtualBuddy MCP server from accessing virtual machines.")
-        DefaultBehavior("When absent or false, the user's MCP setting applies unless command-line access is restricted.")
-        Behavior("Turns off MCP access and closes all MCP connections. Saved permissions and command-line access stay in effect.")
+        DefaultBehavior("The user’s MCP setting applies unless the organization also blocks command-line access.")
+        Behavior("Disconnects MCP clients. Users keep their saved permissions and command-line access.")
         Options {
             Option(true, "Disable MCP access.")
-            Option(false, "Allow users to choose whether to enable MCP access.")
+            Option(false, "Let users choose whether to allow MCP access.")
         }
     }
 
     static let disableCommandLineAccess = Self("DisableCommandLineAccess", title: "Disable Command-Line Access", default: false) {
         Summary("Prevents the vbctl command-line tool from controlling VirtualBuddy.")
-        Discussion("Command-line access lets vbctl, which is part of the VirtualBuddy app, start and stop virtual machines, change the settings of running virtual machines and use guest features. Users turn it on in VirtualBuddy's Security settings.")
-        DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the saved command-line setting, which defaults to off.")
-        Behavior("Turns off command-line and MCP access and closes both sockets. VirtualBuddy rejects further requests from running commands.")
-        Behavior("Deep links are unaffected. Removing the restriction restores the user's saved setting.")
+        Discussion("Users can turn on vbctl in Security settings to start and stop virtual machines, change settings while a guest is running, and use guest features.")
+        DefaultBehavior("VirtualBuddy uses the saved command-line setting, which is off by default.")
+        Behavior("Blocks both command-line and MCP access. VirtualBuddy closes both sockets and rejects further requests from running commands.")
+        Behavior("Deep links still work. Removing the restriction restores the user’s settings.")
         Options {
             Option(true, "Disable command-line access.")
-            Option(false, "Allow users to choose whether to enable command-line access.")
+            Option(false, "Let users choose whether to allow command-line access.")
         }
         Example(true, "Keep vbctl from controlling VirtualBuddy on managed Macs.")
     }
 
     static let disableProvisioningRemoteLogin = Self("DisableProvisioningRemoteLogin", title: "Disable Provisioning Remote Login", default: false) {
-        Summary("Prevents VirtualBuddy from enabling remote login (SSH) during macOS guest provisioning.")
-        DefaultBehavior("The saved provisioning setting is used when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Disables the provisioning control and prevents remote login from being enabled during provisioning. The saved selection is preserved.")
-        Behavior("Does not change remote login in an existing guest or prevent it from being enabled inside the guest.")
+        Summary("Prevents VirtualBuddy from turning on Remote Login (SSH) when it creates a macOS account.")
+        DefaultBehavior("If the value is missing, false, or invalid, VirtualBuddy uses the saved account settings.")
+        Behavior("Locks the Remote Login option off and keeps the saved selection.")
+        Behavior("Users can still change Remote Login in the guest. Existing accounts keep their settings.")
         Options {
             Option(true, "Disable remote login during provisioning.")
             Option(false, "Allow remote login during provisioning.")
@@ -99,10 +99,10 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
     }
 
     static let disableProvisioningAutomaticLogin = Self("DisableProvisioningAutomaticLogin", title: "Disable Provisioning Automatic Login", default: false) {
-        Summary("Prevents VirtualBuddy from enabling automatic login during macOS guest provisioning.")
-        DefaultBehavior("The saved provisioning setting is used when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Disables the provisioning control and prevents automatic login from being enabled during provisioning. The saved selection is preserved.")
-        Behavior("Does not change automatic login in an existing guest or prevent it from being enabled inside the guest.")
+        Summary("Prevents VirtualBuddy from turning on automatic login when it creates a macOS account.")
+        DefaultBehavior("If the value is missing, false, or invalid, VirtualBuddy uses the saved account settings.")
+        Behavior("Locks the automatic login option off and keeps the saved selection.")
+        Behavior("Users can still change automatic login in the guest. Existing accounts keep their settings.")
         Options {
             Option(true, "Disable automatic login during provisioning.")
             Option(false, "Allow automatic login during provisioning.")
@@ -111,12 +111,12 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
 
     static let disableSharedFolders = Self("DisableSharedFolders", title: "Disable Shared Folders", default: false) {
         Summary("Disables host folder sharing for all virtual machines.")
-        Discussion("Deploy this Boolean in the VirtualBuddy preference domain using an MDM configuration profile. It applies to macOS and Linux guests, including existing virtual machines.")
+        Discussion("Use an MDM configuration profile to apply this setting to new and existing macOS and Linux guests.")
         DefaultBehavior("Shared folders are available when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Disables shared folder controls and rejects attempts to edit live folder mappings.")
-        Behavior("Ignores saved folder mappings at startup and restore without deleting them.")
+        Behavior("Locks sharing controls and blocks changes to shared folders in running guests.")
+        Behavior("Skips saved folders when a virtual machine starts or resumes. The folder list stays intact.")
         Behavior("Disconnects shared folders from running virtual machines. Removing the restriction restores sharing for the current session.")
-        Behavior("Rosetta for Linux is unaffected: its separate share exposes Apple's translation runtime, not user-selected host folders.")
+        Behavior("Rosetta for Linux still works because it uses a separate share for Apple’s translation software.")
         Options {
             Option(true, "Shared folders are unavailable.")
             Option(false, "Shared folders are available.")
@@ -125,62 +125,62 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
     }
 
     static let disableGuestApp = Self("DisableGuestApp", title: "Disable Guest App Mounting", default: false) {
-        Summary("Prevents VirtualBuddy from mounting its guest app installer disk.")
+        Summary("Prevents VirtualBuddy from mounting the Guest disk.")
         DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the virtual machine’s settings.")
-        Behavior("Locks the guest app setting and skips mounting the installer when starting or restoring a macOS virtual machine.")
-        Behavior("Installed copies of VirtualBuddyGuest, guest communication, and Clipboard sharing are unaffected.")
-        Behavior("The installer stays mounted until you shut down the virtual machine and start it again.")
+        Behavior("Locks the Guest App setting. Users can’t resume a session saved with the disk attached.")
+        Behavior("Installed copies of VirtualBuddyGuest can still communicate with the host and share the Clipboard.")
+        Behavior("If the disk is already mounted, shut down the virtual machine and start it again to remove it.")
         Options {
-            Option(true, "Apply the restriction.")
-            Option(false, "Allow the feature.")
+            Option(true, "Block the Guest disk.")
+            Option(false, "Use the virtual machine’s Guest App setting.")
         }
-        Example(true, "Restrict this feature on managed Macs.")
+        Example(true, "Prevent installation from the Guest disk on managed Macs.")
     }
 
     static let disableUSBPassthrough = Self("DisableUSBPassthrough", title: "Disable USB Passthrough", default: false) {
         Summary("Prevents virtual machines from using USB accessories connected to your Mac.")
         DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the virtual machine’s settings.")
-        Behavior("Disables USB passthrough controls and blocks automatic and manual attachment. Saved device selections are preserved.")
-        Behavior("When a policy change is observed, attached passthrough devices are detached. Detachment failures are logged and shown in the USB menu.")
-        Behavior("Emulated USB devices, including virtual keyboards and storage, are unaffected.")
+        Behavior("Blocks automatic and manual attachment and keeps the saved device list.")
+        Behavior("VirtualBuddy disconnects attached accessories when the policy takes effect. It logs any failures and shows them in the USB Devices menu.")
+        Behavior("Emulated devices such as virtual keyboards and storage still work.")
         Options {
-            Option(true, "Apply the restriction.")
-            Option(false, "Allow the feature.")
+            Option(true, "Block USB passthrough.")
+            Option(false, "Allow USB passthrough.")
         }
-        Example(true, "Restrict this feature on managed Macs.")
+        Example(true, "Keep USB accessories connected to the host.")
     }
 
     static let disableBridgedNetworking = Self("DisableBridgedNetworking", title: "Disable Bridged Networking", default: false) {
         Summary("Prevents virtual machines from bridging to your Mac’s network interfaces.")
         DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the virtual machine’s settings.")
-        Behavior("Saved bridged adapters start disconnected. Their configuration is preserved; users can explicitly select NAT or disable networking.")
-        Behavior("When a policy change is observed, active bridged adapters are disconnected. Interface changes and automatic reconnection cannot bypass the restriction.")
-        Behavior("NAT is unaffected. After removing the restriction, restart the virtual machine to restore bridged connections.")
+        Behavior("Bridged adapters stay disconnected. Users can select NAT or turn off networking when a bridge is unavailable.")
+        Behavior("VirtualBuddy disconnects active bridges and blocks automatic reconnection, even if the network interface changes.")
+        Behavior("After removing the restriction, restart the virtual machine to restore bridged connections.")
         Options {
-            Option(true, "Apply the restriction.")
-            Option(false, "Allow the feature.")
+            Option(true, "Block bridged networking.")
+            Option(false, "Allow bridged networking.")
         }
-        Example(true, "Restrict this feature on managed Macs.")
+        Example(true, "Prevent guests from connecting directly to the host’s network.")
     }
 
     static let disableMicrophoneInput = Self("DisableMicrophoneInput", title: "Disable Microphone Input", default: false) {
         Summary("Blocks microphone input from your Mac.")
         DefaultBehavior("If absent, false, or invalid, VirtualBuddy uses the virtual machine’s settings.")
-        Behavior("Locks input controls and replaces microphone audio with silence at startup. Sound output and saved settings are unaffected.")
+        Behavior("Locks input controls and supplies silence at startup. Sound output and saved settings stay the same.")
         Behavior("Shut down and start the virtual machine to apply this restriction. You can’t resume a saved session that uses your Mac’s microphone.")
         Options {
-            Option(true, "Apply the restriction.")
-            Option(false, "Allow the feature.")
+            Option(true, "Block microphone input.")
+            Option(false, "Allow microphone input.")
         }
-        Example(true, "Restrict this feature on managed Macs.")
+        Example(true, "Prevent guests from recording audio from the Mac’s microphone.")
     }
 
     static let disableServiceTunnels = Self("DisableServiceTunnels", title: "Disable Service Tunnels", default: false) {
         Summary("Disables service tunnels between this Mac and all virtual machines.")
-        Discussion("Service tunnels forward loopback TCP ports and Unix sockets between the host and a macOS guest. Use the other service tunnel preferences instead of this one to restrict only part of the feature.")
+        Discussion("Tunnels forward local TCP ports and Unix sockets between this Mac and a macOS guest. To restrict specific connections, use the other service tunnel preferences.")
         DefaultBehavior("Service tunnels are available when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Saved tunnels don't start, and requests from virtual machines are rejected. Tunnels remain saved so they can be used after the restriction is removed.")
-        Behavior("When a policy change is observed, running tunnels are stopped and their connections closed. When the restriction is removed, saved tunnels start again.")
+        Behavior("VirtualBuddy rejects guest requests and keeps saved tunnels off.")
+        Behavior("Applying the policy stops active tunnels and closes their connections. Removing it restarts saved tunnels.")
         Options {
             Option(true, "Service tunnels are unavailable.")
             Option(false, "Service tunnels are available.")
@@ -190,9 +190,9 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
 
     static let disableServiceTunnelsToHostServices = Self("DisableServiceTunnelsToHostServices", title: "Disable Service Tunnels to Host Services", default: false) {
         Summary("Prevents virtual machines from reaching services on this Mac through service tunnels.")
-        Discussion("This is the direction in which a virtual machine gains access to something on the host, such as a local database, a development server or an agent socket.")
+        Discussion("For example, a guest can’t use a tunnel to connect to a local database on the host.")
         DefaultBehavior("Tunnels to host services are available when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Tunnels whose service runs on the host don't start and can't be requested by virtual machines. Tunnels to services in virtual machines are unaffected.")
+        Behavior("VirtualBuddy blocks saved tunnels and new requests in this direction. Tunnels to guest services can still run.")
         Options {
             Option(true, "Virtual machines can't reach host services through tunnels.")
             Option(false, "Allow tunnels to host services.")
@@ -202,9 +202,9 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
 
     static let disableServiceTunnelsToGuestServices = Self("DisableServiceTunnelsToGuestServices", title: "Disable Service Tunnels to Guest Services", default: false) {
         Summary("Prevents this Mac from reaching services in virtual machines through service tunnels.")
-        Discussion("In this direction the tunnel listens on a loopback port or socket path on the host, and apps on the host that connect to it reach a service in the virtual machine.")
+        Discussion("A tunnel to a guest service listens on a loopback port or socket on this Mac.")
         DefaultBehavior("Tunnels to guest services are available when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Tunnels whose service runs in the virtual machine don't start and can't be requested by virtual machines. Tunnels to host services are unaffected.")
+        Behavior("VirtualBuddy blocks saved tunnels and new requests in this direction. Tunnels to host services can still run.")
         Options {
             Option(true, "This Mac can't reach guest services through tunnels.")
             Option(false, "Allow tunnels to guest services.")
@@ -214,7 +214,7 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
     static let disableServiceTunnelUnixSockets = Self("DisableServiceTunnelUnixSockets", title: "Disable Unix Sockets in Service Tunnels", default: false) {
         Summary("Prevents service tunnels from using Unix sockets.")
         DefaultBehavior("Unix sockets are available when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Tunnels with a Unix socket on either side don't start and can't be requested by virtual machines. Tunnels between TCP ports are unaffected.")
+        Behavior("Blocks saved tunnels and new requests that use a Unix socket at either end. Tunnels between TCP ports can still run.")
         Options {
             Option(true, "Tunnels can't use Unix sockets.")
             Option(false, "Allow Unix sockets.")
@@ -224,7 +224,7 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
     static let disableServiceTunnelTCPPorts = Self("DisableServiceTunnelTCPPorts", title: "Disable TCP Ports in Service Tunnels", default: false) {
         Summary("Prevents service tunnels from using TCP ports.")
         DefaultBehavior("TCP ports are available when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Tunnels with a TCP port on either side don't start and can't be requested by virtual machines. Tunnels between Unix sockets are unaffected.")
+        Behavior("Blocks saved tunnels and new requests that use a TCP port at either end. Tunnels between Unix sockets can still run.")
         Options {
             Option(true, "Tunnels can't use TCP ports.")
             Option(false, "Allow TCP ports.")
@@ -233,8 +233,8 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
 
     static let disableServiceTunnelRequests = Self("DisableServiceTunnelRequests", title: "Disable Service Tunnel Requests", default: false) {
         Summary("Prevents virtual machines from asking for service tunnels.")
-        DefaultBehavior("Virtual machines can request tunnels, which a user on this Mac has to allow, when this preference is absent or false. Invalid values fall back to false.")
-        Behavior("Requests from VirtualBuddyGuest are rejected and never shown. Tunnels can still be added in the virtual machine's settings on this Mac.")
+        DefaultBehavior("By default, guests can request tunnels. The host’s review settings determine which requests need approval.")
+        Behavior("VirtualBuddy rejects requests without displaying them. Users can still add tunnels in the virtual machine’s settings on this Mac.")
         Options {
             Option(true, "Virtual machines can't request tunnels.")
             Option(false, "Allow virtual machines to request tunnels.")
@@ -244,56 +244,56 @@ public extension ManagedPreference where Namespace == VirtualBuddyManagedPrefere
 
 public extension ManagedPreference where Namespace == VirtualBuddyManagedPreferences, Value == [String] {
     static let serviceTunnelAllowedHostPorts = Self("ServiceTunnelAllowedHostPorts", as: [String].self, title: "Allowed Host Ports for Service Tunnels") {
-        Summary("Limits the TCP ports on this Mac that service tunnels can use to the listed ones.")
-        Discussion("Each entry is a port such as \"8080\" or a range such as \"8000-8099\". The list applies to ports on this Mac in both directions: the port a tunnel listens on, and the port of a host service a virtual machine reaches. Ports inside virtual machines aren't restricted.")
-        DefaultBehavior("Every host port can be used when this preference is absent.")
-        Behavior("Tunnels using a host port that isn't listed don't start and can't be requested by virtual machines. An empty list allows no host port.")
-        Behavior("A port that's also in ServiceTunnelDeniedHostPorts is not allowed.")
-        Note("A value that isn't a list, and entries that aren't ports or ranges, allow nothing. Integers are accepted in place of strings.")
+        Summary("Limits tunnels to the listed TCP ports on this Mac.")
+        Discussion("Enter individual ports (8080) or ranges (8000-8099). The list covers both host services and ports that listen for connections on the host. It doesn’t restrict guest ports.")
+        DefaultBehavior("Omit the list to allow all host ports unless another preference blocks them.")
+        Behavior("VirtualBuddy blocks tunnels and requests that use unlisted ports. An empty list blocks all host ports.")
+        Behavior("ServiceTunnelDeniedHostPorts takes precedence.")
+        Note("Use strings or integers for ports. An invalid list or entry blocks all host ports.")
         Example(["5432", "8000-8099"], "Only allow tunnels to use host port 5432 and ports 8000 to 8099.")
     }
 
     static let serviceTunnelDeniedHostPorts = Self("ServiceTunnelDeniedHostPorts", as: [String].self, title: "Denied Host Ports for Service Tunnels") {
         Summary("Prevents service tunnels from using the listed TCP ports on this Mac.")
-        Discussion("Entries have the same form and apply to the same ports as in ServiceTunnelAllowedHostPorts.")
-        DefaultBehavior("No host port is denied when this preference is absent.")
-        Behavior("Tunnels using a listed host port don't start and can't be requested by virtual machines.")
-        Note("A value that isn't a list, and entries that aren't ports or ranges, deny every host port. Integers are accepted in place of strings.")
+        Discussion("Use the same format as ServiceTunnelAllowedHostPorts. The list applies in both directions.")
+        DefaultBehavior("By default, this preference blocks no ports.")
+        Behavior("VirtualBuddy blocks tunnels and requests that use a listed host port.")
+        Note("Use strings or integers for ports. An invalid list or entry blocks all host ports.")
         Example(["22", "5900-5999"], "Keep tunnels away from SSH and screen sharing on this Mac.")
     }
 
     static let serviceTunnelAllowedHostSocketPaths = Self("ServiceTunnelAllowedHostSocketPaths", as: [String].self, title: "Allowed Host Socket Paths for Service Tunnels") {
-        Summary("Limits the Unix socket paths on this Mac that service tunnels can use to the listed ones.")
-        Discussion("Each entry is the full path of a socket, or the path of a folder followed by a slash for everything inside that folder. A leading ~ stands for the home folder of the user running VirtualBuddy. The list applies to socket paths on this Mac in both directions: the path a tunnel listens on, and the socket of a host service a virtual machine reaches. Socket paths inside virtual machines aren't restricted.")
-        DefaultBehavior("Every host socket path can be used when this preference is absent.")
-        Behavior("Tunnels using a host socket path that isn't listed don't start and can't be requested by virtual machines. An empty list allows no host socket path.")
-        Behavior("Paths are compared after following links, so a path can't be reached by another name for the same location. A path that also matches ServiceTunnelDeniedHostSocketPaths is not allowed.")
-        Note("A value that isn't a list, and entries that aren't absolute paths, allow nothing.")
+        Summary("Limits tunnels to the listed Unix socket paths on this Mac.")
+        Discussion("Enter a socket’s full path or end a folder path with a slash to include all its contents. A leading ~ refers to the home folder of the person running VirtualBuddy. The list applies to host services and to sockets where the host listens for connections. It doesn’t restrict paths in guests.")
+        DefaultBehavior("Omit the list to allow all host paths unless another preference blocks them.")
+        Behavior("VirtualBuddy blocks tunnels and requests that use unlisted paths. An empty list blocks all host socket paths.")
+        Behavior("VirtualBuddy resolves symbolic links before comparing paths. ServiceTunnelDeniedHostSocketPaths takes precedence.")
+        Note("An invalid list or a path that isn’t absolute after expanding ~ blocks all host socket paths.")
         Example(["~/Library/Application Support/Tunnels/"], "Only allow tunnels to use sockets in one folder of the user's Library.")
     }
 
     static let serviceTunnelDeniedHostSocketPaths = Self("ServiceTunnelDeniedHostSocketPaths", as: [String].self, title: "Denied Host Socket Paths for Service Tunnels") {
         Summary("Prevents service tunnels from using the listed Unix socket paths on this Mac.")
-        Discussion("Entries have the same form and apply to the same paths as in ServiceTunnelAllowedHostSocketPaths.")
-        DefaultBehavior("No host socket path is denied when this preference is absent.")
-        Behavior("Tunnels using a listed host socket path, or a path inside a listed folder, don't start and can't be requested by virtual machines.")
-        Note("A value that isn't a list, and entries that aren't absolute paths, deny every host socket path.")
+        Discussion("Use the same format as ServiceTunnelAllowedHostSocketPaths. The list applies in both directions.")
+        DefaultBehavior("By default, this preference blocks no paths.")
+        Behavior("VirtualBuddy blocks tunnels and requests that use a listed socket or a socket inside a listed folder.")
+        Note("An invalid list or a path that isn’t absolute after expanding ~ blocks all host socket paths.")
         Example(["/var/run/docker.sock", "~/.ssh/"], "Keep tunnels away from the Docker socket and from anything in the user's .ssh folder.")
     }
 }
 
 public extension ManagedPreference where Namespace == VirtualBuddyManagedPreferences, Value == String {
     static let serviceTunnelMinimumReviewLevel = Self("ServiceTunnelMinimumReviewLevel", as: String.self, title: "Minimum Review for Service Tunnels") {
-        Summary("Sets the least review of service tunnels that users can choose in VirtualBuddy's Security settings.")
-        Discussion("Users choose how much of a virtual machine's service tunnels they review on this Mac before the tunnels run. This preference keeps them from choosing less review than the organization accepts. It never lowers what a user chose.")
-        DefaultBehavior("Users can choose any level when this preference is absent. VirtualBuddy reviews every change until a user chooses otherwise.")
-        Behavior("Levels with less review than the one set here can't be selected, and a lower level that was already saved stops applying. Tunnels that ran without the review now required stop until they're reviewed, including in running virtual machines.")
+        Summary("Sets the minimum level of review for service tunnels.")
+        Discussion("Users can require more review in Security settings. This preference never reduces the level they choose.")
+        DefaultBehavior("Without a restriction, users can choose any level. VirtualBuddy defaults to Every Change.")
+        Behavior("VirtualBuddy prevents users from choosing a lower level and ignores any lower level they saved. Active tunnels that need approval stop until someone reviews them.")
         Behavior("The other service tunnel preferences apply at every level.")
-        Note("A value that isn't one of the options requires every change to be reviewed.")
+        Note("An invalid value requires review of every change.")
         Options {
-            Option("EveryChange", "Every tunnel a virtual machine requests, and every tunnel that wasn't approved on this Mac for that virtual machine, is reviewed.")
-            Option("NewTunnels", "A tunnel is reviewed the first time its host port or socket is used. After that it's allowed for any virtual machine without review.")
-            Option("Never", "Tunnels run without review. This is the same as not setting the preference.")
+            Option("EveryChange", "Review every guest request and any saved tunnel without approval for that virtual machine on this Mac.")
+            Option("NewTunnels", "Approve a host port or socket once per direction for all virtual machines.")
+            Option("Never", "Allow users to skip review. This has the same effect as omitting the preference.")
         }
         Example("EveryChange", "Require every service tunnel to be reviewed on managed Macs.")
     }

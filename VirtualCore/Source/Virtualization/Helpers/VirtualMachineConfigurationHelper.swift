@@ -197,7 +197,7 @@ extension VBNetworkDevice {
 
     private func resolveBridge(with identifier: String) throws -> VZBridgedNetworkInterface {
         guard identifier != VBNetworkDeviceInterface.automatic.id else {
-            return try VZBridgedNetworkInterface.networkInterfaces.first.require("There are no network interfaces available on the host for bridging.")
+            return try VZBridgedNetworkInterface.networkInterfaces.first.require("Your Mac has no network interfaces available for bridging.")
         }
 
         return try VZBridgedNetworkInterface.networkInterfaces.first(where: { $0.identifier == identifier })
@@ -325,7 +325,7 @@ extension VZVirtualMachineConfiguration {
             .flatMap(\.streams).compactMap { $0 as? VZVirtioSoundDeviceInputStreamConfiguration }
         guard !inputs.contains(where: { $0.source != nil }) else {
             VirtualBuddyManagedPreferences.logger.notice("VM start or resume denied by DisableMicrophoneInput; a cold start is required")
-            throw Failure("Microphone input is disabled by your organization. Shut down and start this virtual machine to apply the restriction.")
+            throw Failure("Your organization has turned off microphone access. Shut down the virtual machine, then start it again to apply the change.")
         }
     }
 }

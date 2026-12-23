@@ -133,7 +133,7 @@ public struct MACAddressConflictError: LocalizedError {
             .sorted { $0.macAddress < $1.macAddress }
             .map { "\($0.macAddress) used by \"\($0.vmName)\"" }
             .joined(separator: ", ")
-        return "A network device on this virtual machine shares a MAC address with a virtual machine that's already running: \(list). Start it from VirtualBuddy to choose what to do."
+        return "A running virtual machine uses the same MAC address (\(list)). Start this virtual machine in VirtualBuddy to resolve the conflict."
     }
 }
 
@@ -653,7 +653,7 @@ public final class VMController: ObservableObject {
     private func presentDiskResizeCompletedAlert() {
         let alert = NSAlert()
         alert.messageText = "Disk Image Expanded"
-        alert.informativeText = "The disk image now has more space, but the guest operating system still needs to claim it. In a macOS guest, run 'diskutil apfs resizeContainer disk0s2 0' in Terminal after starting up. In other guests, use the system's partitioning tools."
+        alert.informativeText = "To use the extra space in a macOS guest, run “diskutil apfs resizeContainer disk0s2 0” in Terminal in the guest after startup. For other guests, use the system’s partitioning tools."
         alert.alertStyle = .informational
         alert.addButton(withTitle: "OK")
         alert.runModal()
@@ -662,7 +662,7 @@ public final class VMController: ObservableObject {
     private func presentDiskResizeError(_ error: Error) {
         let alert = NSAlert()
         alert.messageText = "Disk Resize Failed"
-        alert.informativeText = "VirtualBuddy couldn't resize disk images before startup. The virtual machine was not started.\n\n\(error.localizedDescription)"
+        alert.informativeText = "VirtualBuddy couldn’t resize the disk images, so the virtual machine didn’t start.\n\n\(error.localizedDescription)"
         alert.alertStyle = .warning
         alert.addButton(withTitle: "OK")
         alert.runModal()
@@ -749,12 +749,12 @@ public final class VMController: ObservableObject {
         Self.hasPresentedGuestDiskImageErrorAlert = true
 
         let alert = NSAlert()
-        alert.messageText = "Guest App Image Error"
+        alert.messageText = "Couldn’t Prepare the Guest Disk"
         alert.informativeText =
         """
-        VirtualBuddy couldn’t prepare the disk image that has the VirtualBuddyGuest app. Relaunching VirtualBuddy might fix it.
+        The virtual machine will start without the Guest disk. You won’t be able to install VirtualBuddyGuest from the disk.
 
-        The virtual machine will start normally, but without the “Guest” disk, so VirtualBuddyGuest can’t be installed from it.
+        Try quitting and reopening VirtualBuddy.
 
         \(GuestAdditionsDiskImage.failureReason(error))
         """
@@ -929,7 +929,7 @@ public final class VMController: ObservableObject {
         do {
             try virtualMachineModel.saveConfiguration()
         } catch {
-            throw Failure("The display settings were applied, but could not be saved: \(error.localizedDescription)")
+            throw Failure("The new display settings are in effect, but VirtualBuddy couldn’t save them. \(error.localizedDescription)")
         }
     }
 
