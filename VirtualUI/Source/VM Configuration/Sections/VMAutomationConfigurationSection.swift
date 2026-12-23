@@ -51,7 +51,7 @@ struct VMAutomationConfigurationSection: View {
                     .foregroundStyle(.secondary)
 
                 Label {
-                    Text("Changes apply immediately on this Mac. Other vbctl commands aren’t affected.", bundle: #bundle)
+                    Text("Changes apply immediately on this Mac. For vbctl, these permissions apply only to screen capture, screen waits, and input.", bundle: #bundle)
                 } icon: {
                     Image(systemName: session.isUnlocked ? "lock.open" : "lock")
                 }

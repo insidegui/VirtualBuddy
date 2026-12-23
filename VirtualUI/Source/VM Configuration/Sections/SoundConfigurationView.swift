@@ -26,7 +26,7 @@ struct SoundConfigurationView: View {
                 Toggle("Enable Sound Input", isOn: $hardware.soundDevices[0].enableInput)
             }
             if microphoneInputDisabled {
-                ManagedRestrictionBannerView(title: "Microphone input is disabled by your organization.")
+                ManagedRestrictionBannerView(title: "Your organization has turned off microphone access.")
                 Text("Restart the virtual machine to apply changes.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

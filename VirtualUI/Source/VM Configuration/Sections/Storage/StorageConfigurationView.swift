@@ -43,7 +43,7 @@ struct StorageConfigurationView: View {
     @ViewBuilder
     private var externalDiskImagesNotice: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Some disk images are stored outside of this virtual machine. Its session can’t be saved until they’re copied into it. The originals are not changed.")
+            Text("To save sessions, copy the external disk images into this virtual machine.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -63,8 +63,8 @@ struct StorageConfigurationView: View {
     private func copyExternalDiskImages() {
         Task { @MainActor in
             let confirmed = await NSAlert.runConfirmationAlert(
-                title: "Copy Disk Images Into the Virtual Machine?",
-                message: "The disk images stored outside of this virtual machine are copied into it. The originals are not changed, and nothing is modified if copying fails. This can take a while and use a lot of disk space on volumes that don’t support cloning.",
+                title: "Copy disk images into the virtual machine?",
+                message: "VirtualBuddy will keep the originals and leave the virtual machine unchanged if copying fails. If the volume doesn’t support cloning, copying may take a while and use a lot of disk space.",
                 continueButtonTitle: "Copy",
                 cancelButtonTitle: "Cancel"
             )
@@ -154,7 +154,7 @@ struct StorageDeviceListItem: View {
         HStack(spacing: 4) {
             Toggle(device.displayName, isOn: $device.isEnabled)
                 .disabled(device.isBootVolume)
-                .help(device.isBootVolume ? "The boot storage device can't be disabled" : "Enable/disable this storage device")
+                .help(device.isBootVolume ? "The boot disk must stay on" : "Turn this storage device on or off")
 
             label
         }

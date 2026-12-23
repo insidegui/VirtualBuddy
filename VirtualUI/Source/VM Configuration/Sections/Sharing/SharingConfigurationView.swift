@@ -42,10 +42,11 @@ struct _ConfigurationSectionPreview<C: View>: View {
             }
         }
         .frame(maxWidth: 320, maxHeight: .infinity, alignment: .top)
-            .padding()
-            .controlGroup()
-            .padding(30)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+        .controlGroup()
+        .padding(30)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(30)
     }
 
 }

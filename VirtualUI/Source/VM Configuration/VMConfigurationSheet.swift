@@ -58,7 +58,7 @@ public struct VMConfigurationSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .virtualBuddyVariableBlurBar(edge: .bottom) { buttons }
-        .alert("Unable to Save Service Tunnels", isPresented: Binding(get: { tunnelSaveError != nil }, set: { if !$0 { tunnelSaveError = nil } })) {
+        .alert("Couldn’t Save Service Tunnels", isPresented: Binding(get: { tunnelSaveError != nil }, set: { if !$0 { tunnelSaveError = nil } })) {
             Button("OK") { tunnelSaveError = nil }
         } message: { Text(tunnelSaveError ?? "") }
         .resizableSheet(minWidth: Self.minWidth, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)

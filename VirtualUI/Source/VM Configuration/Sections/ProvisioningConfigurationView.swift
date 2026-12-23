@@ -49,7 +49,7 @@ struct ProvisioningConfigurationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Toggle("Automatically create a macOS account on first boot", isOn: $configuration.provisioningEnabled)
+                Toggle("Create a macOS account on first boot", isOn: $configuration.provisioningEnabled)
 
                 Spacer()
 
@@ -66,17 +66,17 @@ struct ProvisioningConfigurationView: View {
             Group {
                 Toggle("Log in automatically", isOn: automaticLoginDisabled ? .constant(false) : logsInAutomatically)
                     .disabled(automaticLoginDisabled)
-                    .help(configuration.provisioningSetup ? "Automatically log in using this account, bypassing the macOS Lock Screen" : "")
+                    .help(configuration.provisioningSetup ? "Log in to this account at startup without entering a password" : "")
 
-                Toggle("Enable remote login (SSH)", isOn: remoteLoginDisabled ? .constant(false) : enablesRemoteLogin)
+                Toggle("Turn on Remote Login (SSH)", isOn: remoteLoginDisabled ? .constant(false) : enablesRemoteLogin)
                     .disabled(remoteLoginDisabled)
-                    .help(configuration.provisioningSetup ? "Allow logging in with this account using SSH" : "")
+                    .help(configuration.provisioningSetup ? "Allow SSH connections to this account" : "")
             }
             .disabled(!configuration.provisioningSetup)
-            .help(!configuration.provisioningSetup ? "Please set up account first" : "")
+            .help(!configuration.provisioningSetup ? "Set up the account first" : "")
 
             if automaticLoginDisabled || remoteLoginDisabled {
-                ManagedRestrictionBannerView(title: "Some provisioning options are disabled by your organization.")
+                ManagedRestrictionBannerView(title: "Your organization has turned off some account options.")
             }
 
             if unsupported, let feature, let message = feature.status.supportMessage {
@@ -106,7 +106,7 @@ struct ProvisioningConfigurationView: View {
         .disabled(contextForbidden || unsupported)
         .overlay {
             if contextForbidden {
-                Text("Available only before the virtual machine is started for the first time.")
+                Text("You can only set up this account before you start the virtual machine for the first time.")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -135,7 +135,7 @@ struct ProvisioningConfigurationView: View {
             Form {
                 validatedField("Full Name", text: $data.fullName, field: .fullName, nextField: .username)
 
-                validatedField("Username", text: $data.username, field: .username, nextField: .password)
+                validatedField("User Name", text: $data.username, field: .username, nextField: .password)
 
                 validatedField("Password", text: $data.password, field: .password, nextField: .passwordConfirmation, secure: true)
 

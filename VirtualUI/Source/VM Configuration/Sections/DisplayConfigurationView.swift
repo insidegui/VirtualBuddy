@@ -54,7 +54,7 @@ struct DisplayConfigurationView: View {
             NumericPropertyControl(
                 value: $device.pixelsPerInch,
                 range: VBDisplayDevice.displayPPIRange,
-                label: "Pixels Per Inch",
+                label: "Pixels per Inch",
                 formatter: NumberFormatter.numericPropertyControlDefault,
                 spacing: VMConfigurationView.labelSpacing
             )

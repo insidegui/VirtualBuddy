@@ -97,7 +97,7 @@ struct ServiceTunnelsConfigurationView: View {
         VStack(alignment: .leading, spacing: 16) {
             switch (settings, draft) {
             case (.needsApproval, nil):
-                Text("These service tunnels have not been approved on this Mac.")
+                Text("Review these tunnels before using them on this Mac.")
                     .foregroundColor(.yellow)
                 
                 reviewList
@@ -111,8 +111,8 @@ struct ServiceTunnelsConfigurationView: View {
 
                 if policy != .unrestricted {
                     ManagedRestrictionBannerView(title: policy.tunnelsDisabled
-                        ? "Service tunnels are disabled by your organization."
-                        : "Service tunnels are restricted by your organization.")
+                        ? "Your organization has turned off service tunnels."
+                        : "Your organization restricts service tunnels.")
                 }
 
                 Text(footnote)
@@ -126,17 +126,17 @@ struct ServiceTunnelsConfigurationView: View {
             guard state == .key else { return }
             reloadSources()
         }
-        .alert("Unable to Update Service Tunnels", isPresented: $isShowingError) {
+        .alert("Couldn’t Update Service Tunnels", isPresented: $isShowingError) {
             Button("OK", role: .cancel) { }
         } message: {
             Text(errorMessage)
         }
-        .confirmationDialog("Reset Service Tunnels", isPresented: $isShowingResetConfirmation, titleVisibility: .visible) {
+        .confirmationDialog("Reset service tunnels?", isPresented: $isShowingResetConfirmation, titleVisibility: .visible) {
             Button("Reset", role: .destructive) {
                 apply([])
             }
         } message: {
-            Text("The saved service tunnels for this virtual machine will be replaced with an empty list.")
+            Text("This removes all saved service tunnels from this virtual machine.")
         }
         .sheet(item: $requestBeingReviewed) { request in
             ServiceTunnelApprovalSheet(request: request) { reviewed in

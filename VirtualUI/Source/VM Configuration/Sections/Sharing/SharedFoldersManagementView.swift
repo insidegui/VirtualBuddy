@@ -111,7 +111,7 @@ struct SharedFoldersManagementView: View {
             .disabled(fileSharingUnsupported || sharedFoldersDisabled)
 
             if sharedFoldersDisabled {
-                ManagedRestrictionBannerView(title: "Shared folders are disabled by your organization.")
+                ManagedRestrictionBannerView(title: "Your organization has turned off folder sharing.")
             }
 
             if configuration.systemType == .mac, fileSharingUnsupported {
@@ -127,7 +127,7 @@ struct SharedFoldersManagementView: View {
             if context != .live, guestAppSupport == .full {
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle("Share Clipboard", isOn: $configuration.clipboardSharingEnabled)
-                    Text("Allow VirtualBuddyGuest to share the Clipboard with your Mac and other guests that have sharing turned on.")
+                    Text("Share the Clipboard with your Mac and other guests that use Clipboard sharing.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -162,7 +162,7 @@ struct SharedFoldersManagementView: View {
                 }
 
                 Toggle("Share Clipboard", isOn: $configuration.clipboardSharingEnabled)
-                    .help("Share the clipboard between your Mac and the virtual machine. Requires a compatible clipboard agent in the guest.")
+                    .help("Share the Clipboard with your Mac. The guest needs a compatible Clipboard agent.")
 
                 if !rosettaUnsupported, let rosettaSharingNotice = VBMacConfiguration.rosettaSharingNotice() {
                     Text(try! AttributedString(markdown: rosettaSharingNotice))
@@ -188,7 +188,7 @@ struct SharedFoldersManagementView: View {
                 }
             }
         }
-        .alert("Unable to Add Shared Folder", isPresented: $isShowingError) {
+        .alert("Couldn’t Add Shared Folder", isPresented: $isShowingError) {
             Button("OK", role: .cancel) { }
         } message: {
             Text(errorMessage)
@@ -253,14 +253,13 @@ struct SharedFoldersManagementView: View {
     @ViewBuilder
     private var mountTip: some View {
         let tooltipCommon = """
-        To make your shared folders available in the virtual machine,
-        run the following command in Terminal (Applications > Utilities > Terminal):
+        To mount shared folders, run this command in a terminal in the virtual machine.
 
         ```
         mkdir -p ~/Desktop/VirtualBuddyShared && mount -t virtiofs VirtualBuddyShared ~/Desktop/VirtualBuddyShared
         ```
 
-        A folder named "VirtualBuddyShared" will show up on the Desktop.
+        Your shared folders appear in the VirtualBuddyShared folder on the desktop.
         """
 
         let rosettaVm = context != .live && VBMacConfiguration.rosettaSupported && configuration.systemType == .linux
@@ -269,14 +268,13 @@ struct SharedFoldersManagementView: View {
             """
 
 
-            To make Rosetta binaries available in the Linux virtual machine,
-            run the following command in the Linux guest's Terminal:
+            To mount Rosetta, run this command in the Linux guest.
 
             ```
             mount -t virtiofs Rosetta /mnt
             ```
 
-            The Rosetta binaries will be ready in `/mnt`. Follow [this instruction](https://developer.apple.com/documentation/virtualization/running_intel_binaries_in_linux_vms_with_rosetta#3978489) to allow x86-64 binaries to be run on the Linux guest.
+            Once Rosetta is available in `/mnt`, follow [Apple’s instructions](https://developer.apple.com/documentation/virtualization/running_intel_binaries_in_linux_vms_with_rosetta#3978489) to run x86-64 binaries in Linux.
             """
         } else {
             ""
@@ -285,8 +283,7 @@ struct SharedFoldersManagementView: View {
                 """
 
 
-                Rosetta cannot be used unless installed on the host.
-                To install Rosetta, run the following command in host's Terminal:
+                Before you mount Rosetta, install it on your Mac. Run this command in Terminal on your Mac.
 
                 ```
                 softwareupdate --install-rosetta
@@ -296,7 +293,7 @@ struct SharedFoldersManagementView: View {
             ""
         }
 
-        let tooltipTexts = [tooltipCommon, tooltipRosetta, tooltipRosettaInstall].joined()
+        let tooltipTexts = [tooltipCommon, tooltipRosettaInstall, tooltipRosetta].joined()
 
         let tooltipAttributedText = try! AttributedString(
             markdown: tooltipTexts,
@@ -312,12 +309,12 @@ struct SharedFoldersManagementView: View {
     @ViewBuilder
     private var guestAppNote: some View {
         if configuration.guestAdditionsEnabled {
-            Text("VirtualBuddyGuest is required for mounting shared folders automatically in the virtual machine.")
+            Text("Keep VirtualBuddyGuest running to mount shared folders automatically.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                Label("VirtualBuddyGuest is required for mounting shared folders automatically, but it’s not enabled for this virtual machine.", systemImage: "exclamationmark.triangle.fill")
+                Label("VirtualBuddyGuest is off. Shared folders won’t mount automatically.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundColor(.yellow)
 
                 if context != .live, !guestAppDisabled {
@@ -339,7 +336,7 @@ struct SharedFoldersManagementView: View {
 
             Divider()
 
-            Button("Reveal In Finder") {
+            Button("Show in Finder") {
                 NSWorkspace.shared.selectFile(folder.wrappedValue.url.path, inFileViewerRootedAtPath: folder.wrappedValue.url.deletingLastPathComponent().path)
             }
         }
@@ -380,15 +377,15 @@ struct SharedFoldersManagementView: View {
             return "Remove \(selection.count) Folders"
         }
 
-        return "Remove \"\(folder.shortNameForDialogs)\""
+        return "Remove “\(folder.shortNameForDialogs)”"
     }
 
     private func removalConfirmationMessage(with selection: Set<VBSharedFolder.ID>) -> String {
         guard selection.count == 1, let singleID = selection.first, let folder = configuration.sharedFolders.first(where: { $0.id == singleID }) else {
-            return "Are you sure you'd like to remove \(selection.count) shared folders?"
+            return "Stop sharing \(selection.count) folders with this virtual machine?"
         }
 
-        return "Are you sure you'd like to remove \"\(folder.shortNameForDialogs)\" from the shared folders?"
+        return "Stop sharing “\(folder.shortNameForDialogs)” with this virtual machine?"
     }
 }
 

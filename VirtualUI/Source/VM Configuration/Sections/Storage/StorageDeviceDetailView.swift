@@ -123,7 +123,7 @@ struct StorageDeviceDetailView: View {
                 Toggle("External Device", isOn: $device.isUSBMassStorageDevice)
                     .disabled(!VBStorageDevice.hostSupportsUSBMassStorage)
                 
-                Text(VBStorageDevice.hostSupportsUSBMassStorage ? "Exposes the disk image as an external USB mass storage device to the virtual machine." : "This feature requires macOS 13 or later.")
+                Text(VBStorageDevice.hostSupportsUSBMassStorage ? "The guest treats this disk image as an external USB storage device." : "This feature requires macOS 13 or later.")
                     .font(.callout)
                     .foregroundColor(.secondary)
                     .lineLimit(nil)
@@ -133,7 +133,7 @@ struct StorageDeviceDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("Read Only", isOn: $device.isReadOnly)
                 
-                Text("Makes the storage device appear read-only to the virtual machine. This doesn't affect the disk image.")
+                Text("The guest can read this disk but can’t write to it. The disk image’s permissions stay the same.")
                     .font(.callout)
                     .foregroundColor(.secondary)
                     .lineLimit(nil)
@@ -141,7 +141,7 @@ struct StorageDeviceDetailView: View {
             }
         }
         .disabled(device.isBootVolume)
-        .help(device.isBootVolume ? "These options are not available for the boot device" : "")
+        .help(device.isBootVolume ? "These options aren’t available for the boot disk." : "")
     }
     
     @State private var imageType: ImageType?
@@ -173,7 +173,7 @@ struct StorageDeviceDetailView: View {
                 }
                 
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("How would you like to create this storage device?")
+                    Text("Choose a disk image for this device.")
                         .padding(.bottom, 6)
                         .font(.headline)
                     
@@ -181,13 +181,13 @@ struct StorageDeviceDetailView: View {
                         imageType = .managed
                         device.backing = .managedImage(.template)
                     } label: {
-                        Label("Create a new disk image with VirtualBuddy", systemImage: "externaldrive.fill.badge.plus")
+                        Label("Create a new disk image", systemImage: "externaldrive.fill.badge.plus")
                     }
 
                     Button {
                         selectCustomImage()
                     } label: {
-                        Label("Select an existing disk image file", systemImage: "folder.fill.badge.plus")
+                        Label("Use an existing disk image", systemImage: "folder.fill.badge.plus")
                     }
                 }
                 .buttonStyle(.link)
@@ -318,7 +318,7 @@ private struct LinkedDiskImageDetail: View {
                 Text(usedSpaceDescription)
             }
 
-            Text("This disk shares its contents with the base image and only stores what this virtual machine changes.")
+            Text("This virtual machine shares the base disk and saves its changes separately.")
                 .font(.callout)
                 .foregroundColor(.secondary)
                 .lineLimit(nil)

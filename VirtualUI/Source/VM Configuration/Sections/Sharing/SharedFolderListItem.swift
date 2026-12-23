@@ -46,7 +46,7 @@ struct SharedFolderListItem: View {
                 } label: {
                     Image(systemName: folder.isReadOnly ? "pencil.slash" : "pencil")
                 }
-                .help(folder.isReadOnly ? "Make writable" : "Make read only")
+                .help(folder.isReadOnly ? "Make writable" : "Make read-only")
                 .buttonStyle(.plain)
                 .disabled(!folder.isEnabled)
             }

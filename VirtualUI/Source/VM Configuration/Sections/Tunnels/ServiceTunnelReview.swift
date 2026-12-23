@@ -21,7 +21,7 @@ struct ServiceTunnelDetail: View {
             }
 
             if tunnel.listener.hasCharactersOutsideASCII || tunnel.destination.hasCharactersOutsideASCII {
-                Text("This socket path may contain look-alike characters. Verify the location before you continue.")
+                Text("Some characters in this path may look like others. Review the path before approving.")
                     .font(.footnote)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
@@ -78,7 +78,7 @@ struct ServiceTunnelApprovalSheet: View {
                 Section {
                     ServiceTunnelDetail(tunnel: request)
                 } header: {
-                    Text("VirtualBuddyGuest in this virtual machine is requesting a service tunnel.")
+                    Text("VirtualBuddyGuest is requesting a service tunnel.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -88,14 +88,14 @@ struct ServiceTunnelApprovalSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     if listenerIsOccupied {
-                        Label("Something on this Mac is already using \(request.listener.address). The tunnel won't start until that address is free.", systemImage: "exclamationmark.triangle.fill")
+                        Label("Another process on this Mac is using \(request.listener.address). The tunnel can’t start until the address is free.", systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.yellow)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("Allow Service Tunnel?")
+            .navigationTitle("Allow this service tunnel?")
             .task {
                 guard request.listensOnHost else { return }
                 listenerIsOccupied = await request.listener.isOccupied()
