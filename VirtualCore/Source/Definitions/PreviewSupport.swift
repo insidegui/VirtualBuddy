@@ -68,6 +68,8 @@ public extension VMLibraryController {
     static let preview: VMLibraryController = {
         VMLibraryController(settingsContainer: .preview)
     }()
+
+    static func preview(_ state: VMLibraryController.State) -> VMLibraryController { VMLibraryController(settingsContainer: .preview, simulatedState: state) }
 }
 
 @MainActor

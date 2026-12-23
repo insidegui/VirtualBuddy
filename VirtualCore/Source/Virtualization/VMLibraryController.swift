@@ -61,7 +61,7 @@ public final class VMLibraryController: ObservableObject {
             if conflictingIdentifiers != conflictingMachineIdentifiers { conflictingMachineIdentifiers = conflictingIdentifiers }
         }
     }
-    
+
     @Published public private(set) var virtualMachines: [VBVirtualMachine] = []
 
     /// Identifiers that more than one virtual machine in the library has, which happens when a bundle is copied outside of VirtualBuddy.
@@ -119,11 +119,26 @@ public final class VMLibraryController: ObservableObject {
         self.init(settingsContainer: .current, security: .shared)
     }
 
-    public convenience init(settingsContainer: VBSettingsContainer, security: SecuritySettingsSession? = nil) {
-        self.init(settingsContainer: settingsContainer, security: security, reservationRoot: .applicationSupportDirectory)
+    public convenience init(settingsContainer: VBSettingsContainer, security: SecuritySettingsSession? = nil, simulatedState: State? = nil) {
+        self.init(settingsContainer: settingsContainer, security: security, reservationRoot: .applicationSupportDirectory, simulatedState: simulatedState)
     }
 
-    init(settingsContainer: VBSettingsContainer, security: SecuritySettingsSession? = nil, reservationRoot: URL) {
+    #if DEBUG
+    private let simulatedState: State?
+    private static var defaultSimulatedState: State? {
+        if UserDefaults.standard.bool(forKey: "VBSimulateLibraryVolumeNotMounted") {
+            .volumeNotMounted
+        } else if UserDefaults.standard.bool(forKey: "VBSimulateLibraryDirectoryMissing") {
+            .directoryMissing
+        } else if UserDefaults.standard.bool(forKey: "VBSimulateLibraryEmpty") {
+            .empty
+        } else {
+            nil
+        }
+    }
+    #endif
+
+    init(settingsContainer: VBSettingsContainer, security: SecuritySettingsSession? = nil, reservationRoot: URL, simulatedState: State? = nil) {
         self.reservationRoot = reservationRoot
         self.security = security
         self.settingsContainer = settingsContainer
@@ -136,6 +151,7 @@ public final class VMLibraryController: ObservableObject {
             label: "Library",
             signal: updateSignal
         )
+        self.simulatedState = simulatedState ?? Self.defaultSimulatedState
 
         loadMachines()
         _ = reservations
@@ -215,7 +231,9 @@ public final class VMLibraryController: ObservableObject {
         defer { transactionLock.unlock() }
 
         #if DEBUG
+        logger.debug("Simulated state \(#line, privacy: .public): \(String(describing: self.simulatedState), privacy: .public)")
         guard !simulateState() else { return }
+        logger.debug("Simulated state \(#line, privacy: .public): \(String(describing: self.simulatedState), privacy: .public)")
         #endif
 
         let path = libraryURL.path
@@ -961,18 +979,9 @@ private extension VMLibraryController {
 
 private extension VMLibraryController {
     func simulateState() -> Bool {
-        if UserDefaults.standard.bool(forKey: "VBSimulateLibraryVolumeNotMounted") {
-            state = .volumeNotMounted
-            return true
-        } else if UserDefaults.standard.bool(forKey: "VBSimulateLibraryDirectoryMissing") {
-            state = .directoryMissing
-            return true
-        } else if UserDefaults.standard.bool(forKey: "VBSimulateLibraryEmpty") {
-            state = .empty
-            return true
-        } else {
-            return false
-        }
+        guard let simulatedState else { return false }
+        state = simulatedState
+        return true
     }
 }
 #endif
