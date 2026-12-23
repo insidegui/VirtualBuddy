@@ -102,7 +102,7 @@ private extension ControlDisplay {
     }
 }
 
-/// The single owner of display and input work for both automation interfaces.
+/// The single owner of display and input work for external requests and built-in actions.
 @MainActor
 final class VMInteractionService {
     let automation: VMAutomationService
@@ -204,15 +204,10 @@ final class VMInteractionService {
         guard let session = automation.sessionManager.session(for: vm) else {
             throw ControlError(.invalidState, "Open the virtual machine window first.")
         }
-        try requireIdleDisplay(vm.uuid)
         // Keep input and capture out of the animation, including single screenshots.
-        activeInput.insert(vm.uuid)
-        capturingDisplay.insert(vm.uuid)
-        waiting.insert(vm.uuid)
+        let release = try reserveDisplay(vm.uuid)
         defer {
-            activeInput.remove(vm.uuid)
-            capturingDisplay.remove(vm.uuid)
-            waiting.remove(vm.uuid)
+            release()
             clearScreenHistory(for: vm.uuid)
         }
         guard try await session.setWindowMinimized(minimized),
@@ -383,89 +378,157 @@ final class VMInteractionService {
         return image
     }
 
-    /// Hold the same reservations used by screenshots, streams and gestures across
-    /// the entire observation, including the gap between matching and clicking.
+    /// Call directly from the VM window's action handler, before dispatching any
+    /// asynchronous work. The returned task controls only this invocation.
+    @available(macOS 14.4, *)
+    func startUserAction(_ request: VMUserActionRequest) throws -> Task<Void, Error> {
+        let session = request.session
+        let vm = session.virtualMachine
+        guard let identity = session.automationIdentity, let run = session.controller.currentRun else {
+            throw ControlError(.invalidState, "The virtual machine must be running.")
+        }
+        let authorization = try VMUserActionAuthorization(action: request.action, vm: vm, identity: identity, run: run,
+                                                        security: security)
+        func authorize() throws {
+            try authorization.check(in: self.automation.library, currentRun: session.controller.currentRun)
+        }
+        return try authorization.start(reservations: reservations) {
+            let release = try reserveDisplay(vm.uuid)
+            do {
+                let observation = try beginDialog(in: session, identity: identity, source: .virtualBuddy, control: true,
+                                                  languages: request.action.languages, interrupt: authorization.interrupt,
+                                                  authorize: authorize)
+                return (observation.dialog, {
+                    observation.end()
+                    release()
+                })
+            } catch {
+                release()
+                throw error
+            }
+        }
+    }
+
+    /// External callers always need a live grant, including for actions that
+    /// VirtualBuddy can also perform directly at the user's request.
     @available(macOS 14.4, *)
     func withDialogSession<T>(in context: VMOperationContext, languages: [String], control: Bool = false,
                               regions: (CGSize) -> [CGRect] = { [CGRect(origin: .zero, size: $0)] },
                               prepare: () async throws -> Void = {},
                               perform: (DialogSession) async throws -> T) async throws -> T {
         let vm = context.vm
-        try context.checkAuthorization()
         let required: VMAccess = control ? .control : .view
-        guard access(vm).allows(required) else {
-            throw ControlError(.accessDisabled, "Check automation permissions for this VM and make sure automation isn’t paused.")
+        func authorize() throws {
+            try context.checkAuthorization()
+            guard self.access(vm).allows(required) else {
+                throw ControlError(.accessDisabled, "Check automation permissions for this VM and make sure automation isn’t paused.")
+            }
         }
-        guard let session = automation.sessionManager.session(for: vm), let identity = session.automationIdentity else {
+        try authorize()
+        guard let session = automation.sessionManager.session(for: vm), let identity = session.automationIdentity,
+              let run = session.controller.currentRun else {
             throw ControlError(.invalidState, "The virtual machine has no active session.")
         }
-        let id = vm.uuid
-        guard !waiting.contains(id), !capturingDisplay.contains(id), !activeInput.contains(id) else {
-            throw ControlError(.invalidState, "Another screen observation or input command is in progress.")
+
+        // Preparing a paused VM may need to resume it before it has a display.
+        let release = try reserveDisplay(vm.uuid)
+        defer { release() }
+        try await prepare()
+        guard session.controller.currentRun === run else {
+            throw ControlError(.invalidState, "The virtual machine restarted.")
         }
+        let observation = try beginDialog(in: session, identity: identity, source: context.source, control: control,
+                                          languages: languages, regions: regions, authorize: authorize)
+        defer { observation.end() }
+        return try await perform(observation.dialog)
+    }
+
+    /// Hold the same locks as screenshots, streams and gestures, including the
+    /// gap between recognizing a target and sending input to it.
+    private func reserveDisplay(_ id: UUID) throws -> () -> Void {
+        try requireIdleDisplay(id)
         waiting.insert(id)
         capturingDisplay.insert(id)
-        if control { activeInput.insert(id) }
-        defer {
-            waiting.remove(id)
-            capturingDisplay.remove(id)
-            if control { activeInput.remove(id) }
+        activeInput.insert(id)
+        return {
+            self.waiting.remove(id)
+            self.capturingDisplay.remove(id)
+            self.activeInput.remove(id)
         }
+    }
 
-        try Task.checkCancellation()
-        try await prepare()
-        guard let geometry = DisplayGeometry(session),
+    /// Keep private captures out of both interfaces' screenshot and recording histories.
+    @available(macOS 14.4, *)
+    private func beginDialog(in session: VirtualMachineSessionUI, identity: AutomationIdentity,
+                             source: AutomationActivity.Source, control: Bool, languages: [String],
+                             regions: (CGSize) -> [CGRect] = { [CGRect(origin: .zero, size: $0)] },
+                             interrupt: @escaping () -> Void = {},
+                             authorize: @escaping () throws -> Void) throws -> (dialog: DialogSession, end: () -> Void) {
+        let vm = session.virtualMachine
+        guard let geometry = DisplayGeometry(session), let run = session.controller.currentRun,
               let window = session.displayView()?.window else {
             throw ControlError(.invalidState, "Open the virtual machine window and wait for the display to appear.")
         }
         var interrupted = false
         func validate() throws {
-            try context.checkAuthorization()
-            guard self.access(vm).allows(required) else { throw ControlError(.accessDisabled, "Access was revoked.") }
+            try Task.checkCancellation()
             guard !interrupted, self.automation.sessionManager.session(for: vm) === session, geometry.matches(session),
-                  case .active = session.controller.currentRun?.phase, window.attachedSheet == nil,
+                  session.controller.currentRun === run, case .active = run.phase, window.attachedSheet == nil,
                   !control || session.displayView(requiring: [.pointingDevice]) != nil else {
                 throw ControlError(.invalidState, "The display, input devices or user activity interrupted dialog recognition.")
             }
+            try authorize()
         }
         try validate()
-        let events: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown,
-                                             .otherMouseDown, .mouseMoved, .leftMouseDragged, .scrollWheel]
+        func stop() {
+            interrupted = true
+            interrupt()
+        }
+        let events: NSEvent.EventTypeMask = [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown,
+                                             .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel]
         let monitor = control ? NSEvent.addLocalMonitorForEvents(matching: events) { event in
-            if event.window === window { interrupted = true }
+            if event.window === window { stop() }
             return event
         } : nil
-        if control { session.onAutomationInterruption { interrupted = true } }
-        record(.observeScreen, from: context.source, for: vm)
+        guard !control || monitor != nil else {
+            throw ControlError(.invalidState, "Couldn’t monitor input in the virtual machine window.")
+        }
+        let restoreHandler = control ? session.onAutomationInterruption(stop) : nil
+        security.recordAutomationRequest(.observeScreen, from: source, for: identity)
         security.setActiveCapture(.observing, for: identity)
-        defer {
+        func end() {
             interrupted = true
             if let monitor { NSEvent.removeMonitor(monitor) }
-            if control { session.onAutomationInterruption(nil) }
-            security.setActiveCapture(nil, for: identity)
+            restoreHandler?()
+            self.security.setActiveCapture(nil, for: identity)
         }
 
-        func click(_ point: CGPoint) async throws {
+        func send(_ input: DialogSession.Input, until deadline: ContinuousClock.Instant) async throws {
             try validate()
-            let pixel = VMInput.Pixel(x: Int(point.x * geometry.size.width), y: Int(point.y * geometry.size.height))
-            let action = VMInput.click(pixel, button: .left, count: 1, modifiers: [])
+            let action = try input.action(on: geometry.size)
             let delivery = try VMInputDelivery(session: session, action: action)
-            self.record(.click, from: context.source, for: vm)
-            try await delivery.send(timeout: nil)
+            self.security.recordAutomationRequest(action.operation, from: source, for: identity)
+            try await delivery.send(timeout: nil) {
+                try validate()
+                guard ContinuousClock.now < deadline else {
+                    throw ControlError(.timedOut, "Timed out sending input to the guest.")
+                }
+            }
         }
         let output = DisplayGeometry.scaledSize(geometry.size, limit: 3840)
         let crops = regions(output)
         func read() async throws -> [ScreenText] {
+            try validate()
             // Without upscaling, a small window can occupy only the top-left
             // corner of the image. A match there would point to the wrong pixel.
-            let image = try await VMDisplayCapture.frame(of: session, geometry: geometry, output: output)
+            let image = try await VMDisplayCapture.frame(of: session, geometry: geometry, output: output, validate: validate)
             try validate()
             return try await ScreenTextRecognition.recognize(image, languages: languages, regions: crops)
         }
-        var deliver: ((CGPoint) async throws -> Void)?
-        if control { deliver = click }
-        let dialog = DialogSession(read: read, validate: validate, click: deliver)
-        return try await perform(dialog)
+        var deliver: ((DialogSession.Input, ContinuousClock.Instant) async throws -> Void)?
+        if control { deliver = send }
+        let dialog = DialogSession(read: read, validate: validate, input: deliver)
+        return (dialog, end)
     }
 
     struct ScreenResult {

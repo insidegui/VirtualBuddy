@@ -10,6 +10,18 @@ For example, `vbctl observe-screen` and MCP’s `observe_screen` both create a [
 
 For a lifecycle change, follow [`pause(_:)` or `start(_:options:discardSavedState:isolateClipboard:waitFor:timeout:includePNG:)`](../../VirtualBuddy/Automation/Control/VMAutomationService+Lifecycle.swift). For a new status field, collect the [host facts](../../VirtualBuddy/Automation/Control/VMAutomationService+Status.swift) once and choose which fields each handler may disclose. For example, both interfaces report `clipboardSharingEnabled`, while only the CLI accepts a per-run isolation option.
 
+## Start an action from a VM window
+
+On a Mac with macOS 14.4 or later, a built-in action can read the guest display and send input. The user authorizes one run by choosing the action in VirtualBuddy. This works with command-line and MCP access turned off and leaves the VM’s saved permissions unchanged.
+
+1. Implement [`VMUserAction`](../../VirtualBuddy/Automation/Control/VMUserAction.swift) in the app target. In `validate(for:)`, check the action’s requirements, including managed preferences. VirtualBuddy repeats this check before capturing the display and sending input.
+2. In `perform(in:until:)`, use the supplied [dialog session](../../VirtualBuddy/Automation/Control/DialogSession.swift) and deadline. Verify the target on a fresh frame before sending input. Keep recognized text within the action and out of logs and error messages.
+3. In the [app delegate](../../VirtualBuddy/Bootstrap/VirtualBuddyAppDelegate.swift), give the control a callback for that specific action. Call `startUserAction(_:in:)` synchronously with the window’s session. Keep the returned task so the user can cancel it.
+
+The action ends if the user interacts with the VM or pauses automation. A new boot or a change to the display invalidates the session. To try again, let the user choose the action again.
+
+Keep this entry point out of URL handlers, `vbctl`, and MCP. If an external interface offers the same operation, use its own `VMOperationContext` and require Control for input.
+
 ## Review each interface separately
 
 | Decision | [Command-line handler](../../VirtualBuddy/Automation/Control/ControlRequestHandler.swift) | [MCP server](../../VirtualBuddy/Automation/Control/MCPControlServer.swift) |

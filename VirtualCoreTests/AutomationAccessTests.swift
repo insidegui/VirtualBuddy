@@ -289,6 +289,31 @@ struct AutomationAccessTests {
         #expect(!session.hasGrants)
     }
 
+    @Test func pauseCheckRequiresReadableSettingsAndStopsTheCurrentAction() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let identity = try AutomationIdentity(makeVM())
+        let session = SecuritySettingsSession(storage: storage) { _ in }
+        let check = session.automationPauseCheck(for: identity)
+        try check()
+        #expect(!session.hasGrants)
+        try await session.unlock()
+        try session.setAccess(.view, for: identity)
+        try check()
+        session.pauseAutomation(for: identity)
+        let paused = session.automationPauseCheck(for: identity)
+        try session.resumeAutomation(for: identity)
+        #expect(throws: Failure.self) { try check() }
+        #expect(throws: Failure.self) { try paused() }
+        let resumed = session.automationPauseCheck(for: identity)
+        try resumed()
+        var grants = try storage.automationGrants()
+        grants.machines[identity.uuid]?.suspended = true
+        try storage.store(grants)
+        #expect(throws: Failure.self) { try resumed() }
+        try storage.saveAutomationGrants(Data("corrupt".utf8))
+        #expect(throws: DecodingError.self) { try session.automationPauseCheck(for: identity)() }
+    }
+
     @Test func previousToolbarSuspensionRequiresExplicitResumeForOriginalBundle() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let vm = try makeVM()

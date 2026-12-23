@@ -50,7 +50,7 @@ final class ControlRequestHandler {
     private func context(for vm: VBVirtualMachine) -> VMOperationContext {
         // ControlServer enforces the global switch and monitors any required VM grant.
         // A wait must stay bound to its original target even if "booted" changes.
-        VMOperationContext(vm: vm, source: .commandLine) {
+        VMOperationContext(vm: vm, interface: .commandLine) {
             self.currentMachine(matching: vm) != nil && (try? self.library.reservations.requireAccess(to: vm)) != nil
         }
     }

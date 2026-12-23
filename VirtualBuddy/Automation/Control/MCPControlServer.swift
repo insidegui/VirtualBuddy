@@ -164,7 +164,9 @@ final class MCPControlServer {
             throw AutomationFailure("The virtual machine is unavailable. Check list_vms, look for paused automation in the toolbar, and review access in Security settings.")
         }
 
-        let context = VMOperationContext(vm: vm, source: source) { self.isAuthorized(request) }
+        let context = VMOperationContext(vm: vm, interface: .mcp, clientName: request.access.clientName) {
+            self.isAuthorized(request)
+        }
         var screen: VMInteractionService.ScreenResult?
         do {
             switch request.action {

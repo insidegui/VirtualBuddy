@@ -36,8 +36,11 @@ enum VMDisplayCapture {
     }
 
     @MainActor
-    static func frame(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize) async throws -> CGImage {
+    static func frame(of session: VirtualMachineSessionUI, geometry: DisplayGeometry, output: CGSize,
+                      validate: () throws -> Void = {}) async throws -> CGImage {
         let (filter, config) = try await configuration(for: session, geometry: geometry, output: output)
+        try Task.checkCancellation()
+        try validate()
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         try Task.checkCancellation()
         guard image.width == config.width, image.height == config.height, geometry.matches(session) else {
