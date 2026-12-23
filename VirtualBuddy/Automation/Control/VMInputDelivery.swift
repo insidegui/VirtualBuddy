@@ -44,24 +44,25 @@ struct VMInputDelivery {
         self.frame = view.convert(view.bounds, to: nil)
     }
 
-    func send(timeout: Double?) async throws {
+    func send(timeout: Double?, validate: () throws -> Void = {}) async throws {
         let start = ContinuousClock.now
 
         var interrupted = false
         var release: (() -> Void)?
-        session.onAutomationInterruption {
+        let restoreHandler = session.onAutomationInterruption {
             interrupted = true
             let cleanup = release
             release = nil
             cleanup?()
         }
         defer {
-            session.onAutomationInterruption(nil)
+            restoreHandler()
             release?()
         }
 
         func checkTarget() throws {
             try Task.checkCancellation()
+            try validate()
             if let timeout, start.duration(to: .now) >= .seconds(timeout) {
                 throw ControlError(.timedOut, "Stopped sending input after the timeout. Some events may have been delivered.")
             }

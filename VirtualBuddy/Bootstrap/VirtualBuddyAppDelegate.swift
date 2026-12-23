@@ -17,6 +17,19 @@ import Combine
 #error("Trying to build for release without using the managed scheme. This build won't include managed entitlements. This error is here for Rambo, you may safely comment it out and keep going.")
 #endif
 
+/// Only the app's UI wiring can create a request. Give each control a callback
+/// for its own built-in action and the VM window that received it.
+@MainActor
+struct VMUserActionRequest {
+    let action: any VMUserAction
+    let session: VirtualMachineSessionUI
+
+    fileprivate init(_ action: some VMUserAction, in session: VirtualMachineSessionUI) {
+        self.action = action
+        self.session = session
+    }
+}
+
 @MainActor
 @objc final class VirtualBuddyAppDelegate: NSObject, NSApplicationDelegate {
 
@@ -41,6 +54,11 @@ import Combine
     private lazy var commandHandler = ControlRequestHandler(interaction: interaction)
     private lazy var mcpServer = MCPControlServer(interaction: interaction, activity: debugBroker.activity)
     private var automationMonitor: AutomationAccessMonitor?
+
+    @available(macOS 14.4, *)
+    private func startUserAction(_ action: some VMUserAction, in session: VirtualMachineSessionUI) throws -> Task<Void, Error> {
+        try interaction.startUserAction(VMUserActionRequest(action, in: session))
+    }
 
     private lazy var controlServer: ControlServer = {
         let handler = commandHandler

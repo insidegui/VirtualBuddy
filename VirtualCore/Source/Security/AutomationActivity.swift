@@ -21,6 +21,7 @@ public struct AutomationActivity: Identifiable, Equatable, Sendable {
     public static let historyLimit = 50
 
     public enum Source: Equatable, Sendable {
+        case virtualBuddy
         case commandLine
         case mcp(clientName: String?)
     }
@@ -33,8 +34,8 @@ public struct AutomationActivity: Identifiable, Equatable, Sendable {
     public init(_ operation: Operation, from source: Source) {
         self.operation = operation
         switch source {
-        case .commandLine:
-            self.source = .commandLine
+        case .virtualBuddy, .commandLine:
+            self.source = source
         case .mcp(let clientName):
             // The host supplies the verified signing identity, never the MCP client's display name.
             // Bound the text and strip control characters before displaying or logging it.

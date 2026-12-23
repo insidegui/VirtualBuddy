@@ -69,10 +69,17 @@ public final class VirtualMachineSessionUI: ObservableObject {
         return (window.contentRect(forFrameRect: window.frame).size, window.backingScaleFactor, window.isMiniaturized)
     }
 
-    /// Release synthetic buttons and modifiers before the view starts filtering events.
+    /// Nest gesture cleanup inside longer observations. Restore the original view's
+    /// handler when the operation ends, even if the window now has another view.
     @MainActor
-    public func onAutomationInterruption(_ handler: (@MainActor () -> Void)?) {
-        machineView?.interruptAutomation = handler
+    public func onAutomationInterruption(_ handler: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
+        guard let view = machineView else { return {} }
+        let previous = view.interruptAutomation
+        view.interruptAutomation = {
+            handler()
+            previous?()
+        }
+        return { [weak view] in view?.interruptAutomation = previous }
     }
 
     @MainActor

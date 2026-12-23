@@ -416,6 +416,7 @@ public final class SecuritySettingsSession {
         // The history is gone when the app quits. The log keeps the same metadata, and nothing else.
         let client: String
         switch activity.source {
+        case .virtualBuddy: client = "VirtualBuddy"
         case .commandLine: client = "vbctl"
         case .mcp(let name): client = name.map { "MCP (\($0))" } ?? "MCP"
         }
@@ -424,6 +425,22 @@ public final class SecuritySettingsSession {
 
     public func isAutomationPaused(for identity: AutomationIdentity) -> Bool {
         paused.contains(identity) || grants?.grant(for: identity)?.suspended == true
+    }
+
+    /// A user action doesn't need an external grant, but must stop even if the user
+    /// pauses and resumes automation between two observations of the guest.
+    public func automationPauseCheck(for identity: AutomationIdentity) -> @MainActor () throws -> Void {
+        var interrupted = isAutomationPaused(for: identity)
+        let observation = observeChanges { [weak self] in
+            if self?.isAutomationPaused(for: identity) == true { interrupted = true }
+        }
+        return { [self, observation] in
+            // Keep observing for the lifetime of this operation only.
+            defer { withExtendedLifetime(observation) {} }
+            guard !interrupted, try storage.automationGrants().grant(for: identity)?.suspended != true else {
+                throw Failure("Automation was paused for this virtual machine.")
+            }
+        }
     }
 
     public func pauseAutomation(for identity: AutomationIdentity) {

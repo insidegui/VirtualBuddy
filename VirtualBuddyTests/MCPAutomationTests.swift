@@ -85,6 +85,14 @@ struct MCPAutomationTests {
             }
             let id = claim.reservationID
             #expect(claim.vmUUID == vm.uuid && !claim.created)
+            let run = VMRun()
+            let authorization = try VMUserActionAuthorization(action: TestUserAction(), vm: vm, identity: AutomationIdentity(vm),
+                                                            run: run, security: service.security, timeout: 5)
+            try await service.reservations.withOperation(on: vm, reservation: id) { () -> Void in
+                #expect(throws: VMReservationError.self) {
+                    try authorization.check(in: service.automation.library, currentRun: run)
+                }
+            }
             for target in [nil, vm.uuid] {
                 let (reply, _) = try await server.handle(.init(vm: target, action: .list))
                 guard case .machines(let list) = reply else { Issue.record("Expected list" as Comment); return }
@@ -266,7 +274,7 @@ struct MCPAutomationTests {
         try await withLibrary { _, service, vm, _ in
             var linux = vm
             linux.configuration.systemType = .linux
-            let context = VMOperationContext(vm: linux, source: .commandLine) { true }
+            let context = VMOperationContext(vm: linux, interface: .commandLine) { true }
             await #expect {
                 try await service.start(context, isolateClipboard: true, waitFor: .running, timeout: nil, includePNG: false)
             } throws: { error in
@@ -428,7 +436,7 @@ struct MCPAutomationTests {
         try await withLibrary { _, service, vm, _ in
             let identity = try AutomationIdentity(vm)
             try service.security.setAccess(.control, for: identity)
-            let context = VMOperationContext(vm: vm, source: .mcp(clientName: "Test")) { false }
+            let context = VMOperationContext(vm: vm, interface: .mcp, clientName: "Test") { false }
             await #expect {
                 try await service.pause(context)
             } throws: { ($0 as? ControlError)?.code == .accessDisabled }
@@ -497,6 +505,140 @@ struct MCPAutomationTests {
             #expect(service.permits(movie))
             try service.security.setAccess(.off, for: identity)
             #expect(!service.permits(history))
+        }
+    }
+
+    private final class TestUserAction: VMUserAction {
+        let languages = ["en-US"]
+        var allowed = true
+
+        func validate(for vm: VBVirtualMachine) throws {
+            guard allowed else { throw Failure("Action disabled") }
+        }
+
+        func perform(in dialog: DialogSession, until deadline: ContinuousClock.Instant) async throws {
+            try await dialog.send(.key("return"), until: deadline)
+            let point = try await dialog.inspect(until: deadline) { text, _ in
+                let target = try #require(text.first).bounds
+                return CGPoint(x: target.midX, y: target.midY)
+            }
+            try await dialog.send(.click(point, count: 2), until: deadline)
+        }
+    }
+
+    @Test func userActionDoesNotGrantAccessToEitherInterface() async throws {
+        try await withLibrary { server, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            let library = service.automation.library
+            let security = service.security
+            try security.setAccess(.off, for: identity)
+            security.lock()
+            #expect(!security.isCommandLineAccessEnabled && !security.isMCPAccessEnabled)
+            let run = VMRun()
+            let authorization = try VMUserActionAuthorization(action: TestUserAction(), vm: vm, identity: identity,
+                                                            run: run, security: security, timeout: 5)
+            var sent = [DialogSession.Input]()
+            var finished = false
+            let dialog = DialogSession(read: {
+                #expect(service.access(vm) == .off)
+                #expect(!service.permits(.init(command: .input(vm: vm.name, action: .key("return")))))
+                #expect(!service.permits(.init(command: .screenshot(vm: vm.name))))
+                let denied = try await self.denied(server, .init(vm: vm.uuid, action: .input(.key("return"), geometry: nil)))
+                #expect(denied)
+                return [ScreenText("Private", confidence: 1, bounds: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5))]
+            }, validate: {
+                try authorization.check(in: library, currentRun: run)
+            }, input: { input, _ in sent.append(input) })
+            let task = try authorization.start(reservations: service.reservations) { (dialog, { finished = true }) }
+            try await task.value
+            #expect(finished)
+            #expect(sent == [.key("return"), .click(CGPoint(x: 0.5, y: 0.5), count: 2)])
+            #expect(security.permission(for: identity) == .off && service.access(vm) == .off)
+            #expect(!security.isUnlocked && !security.isCommandLineAccessEnabled && !security.isMCPAccessEnabled)
+            #expect(throws: ControlError.self) {
+                try authorization.start(reservations: service.reservations) { (dialog, {}) }
+            }
+            await #expect(throws: CancellationError.self) { try await dialog.send(.key("return"), until: .now + .seconds(1)) }
+            #expect(sent.count == 2)
+        }
+    }
+
+    @Test func userActionRechecksPolicyAndBootBeforeSendingMoreInput() async throws {
+        try await withLibrary { _, service, vm, _ in
+            let identity = try AutomationIdentity(vm)
+            let library = service.automation.library
+            let security = service.security
+            enum Change: CaseIterable { case policy, restart, pause, interrupt }
+            for change in Change.allCases {
+                let action = TestUserAction()
+                var run = VMRun()
+                let authorization = try VMUserActionAuthorization(action: action, vm: vm, identity: identity,
+                                                                run: run, security: security, timeout: 5)
+                var sent = [DialogSession.Input]()
+                var finished = false
+                let dialog = DialogSession(read: {
+                    switch change {
+                    case .policy: action.allowed = false
+                    case .restart: run = VMRun()
+                    case .pause:
+                        security.pauseAutomation(for: identity)
+                        try security.resumeAutomation(for: identity)
+                    case .interrupt: authorization.interrupt()
+                    }
+                    return [ScreenText("Target", confidence: 1, bounds: .zero)]
+                }, validate: {
+                    try authorization.check(in: library, currentRun: run)
+                }, input: { input, _ in sent.append(input) })
+                let task = try authorization.start(reservations: service.reservations) { (dialog, { finished = true }) }
+                switch change {
+                case .policy, .pause:
+                    await #expect(throws: Failure.self) { try await task.value }
+                case .restart:
+                    await #expect(throws: ControlError.self) { try await task.value }
+                case .interrupt:
+                    await #expect(throws: CancellationError.self) { try await task.value }
+                }
+                #expect(finished)
+                #expect(sent == [.key("return")])
+                #expect(service.access(vm) == .view)
+            }
+        }
+    }
+
+    @Test func gestureCleanupPreservesTheOuterInterruptionHandler() async throws {
+        try await withLibrary { _, service, vm, _ in
+            let session = VirtualMachineSessionUI(with: vm, library: service.automation.library, options: nil)
+            let view = VirtualBuddyVMView(frame: .zero)
+            session.machineView = view
+            var events = [String]()
+            let end = session.onAutomationInterruption { events.append("observation") }
+            let finishGesture = session.onAutomationInterruption { events.append("gesture") }
+            view.interruptAutomation?()
+            finishGesture()
+            view.interruptAutomation?()
+            #expect(events == ["gesture", "observation", "observation"])
+            let replacement = VirtualBuddyVMView(frame: .zero)
+            session.machineView = replacement
+            replacement.interruptAutomation = { events.append("replacement") }
+            end()
+            #expect(view.interruptAutomation == nil)
+            replacement.interruptAutomation?()
+            #expect(events.last == "replacement")
+        }
+    }
+
+    @Test func userActionRejectsAmbiguousAndReplacedBundles() async throws {
+        try await withLibrary(duplicate: true) { _, service, vm, _ in
+            let library = service.automation.library
+            let run = VMRun()
+            let authorization = try VMUserActionAuthorization(action: TestUserAction(), vm: vm, identity: AutomationIdentity(vm),
+                                                            run: run, security: service.security, timeout: 5)
+            #expect(throws: ControlError.self) { try authorization.check(in: library, currentRun: run) }
+            try FileManager.default.moveItem(at: vm.bundleURL, to: root.appendingPathComponent("Original"))
+            try FileManager.default.moveItem(at: root.appendingPathComponent("Copy.vbvm"), to: vm.bundleURL)
+            library.reload(animated: false)
+            #expect(!library.hasIdentifierConflict(vm))
+            #expect(throws: ControlError.self) { try authorization.check(in: library, currentRun: run) }
         }
     }
 

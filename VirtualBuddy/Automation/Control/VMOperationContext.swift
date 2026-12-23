@@ -9,13 +9,19 @@ enum AutomationInterface {
 @MainActor
 struct VMOperationContext {
     let vm: VBVirtualMachine
+    let interface: AutomationInterface
     let source: AutomationActivity.Source
     let isAuthorized: @MainActor () -> Bool
 
-    var interface: AutomationInterface {
-        switch source {
+    /// Activity metadata describes an external request. It never selects its authority.
+    init(vm: VBVirtualMachine, interface: AutomationInterface, clientName: String? = nil,
+         isAuthorized: @escaping @MainActor () -> Bool) {
+        self.vm = vm
+        self.interface = interface
+        self.isAuthorized = isAuthorized
+        self.source = switch interface {
         case .commandLine: .commandLine
-        case .mcp: .mcp
+        case .mcp: .mcp(clientName: clientName)
         }
     }
 

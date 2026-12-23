@@ -131,12 +131,12 @@ struct DialogRecognitionTests {
             Issue.record("Missing initial match" as Comment)
             return
         }
-        var clicks = [CGPoint]()
+        var inputs = [DialogSession.Input]()
         var authorized = true
         var frame = buttons
         let session = DialogSession(read: { frame }, validate: {
             if !authorized { throw ControlError(.accessDisabled, "Revoked") }
-        }, click: { clicks.append($0) })
+        }, input: { action, _ in inputs.append(action) })
         let end = now + .seconds(10)
         func confirm() async throws { try await session.confirm(.shutDown, in: definition, matching: match, until: end) }
         frame[0] = label("Shut Down", x: 0.52, y: 0.42)
@@ -145,9 +145,34 @@ struct DialogRecognitionTests {
         authorized = false
         await #expect(throws: ControlError.self) { try await confirm() }
         authorized = true
-        #expect(clicks.isEmpty)
+        #expect(inputs.isEmpty)
         try await confirm()
         await #expect(throws: ControlError.self) { try await confirm() }
-        #expect(clicks == [CGPoint(x: 0.5, y: 0.42)])
+        await #expect(throws: ControlError.self) { try await session.send(.key("return"), until: end) }
+        #expect(inputs == [.click(CGPoint(x: 0.5, y: 0.42), count: 1)])
+    }
+
+    @MainActor @Test func readOnlyAndExpiredObservationsCannotSendInput() async throws {
+        let readOnly = DialogSession(read: { [] }, validate: {})
+        await #expect(throws: ControlError.self) { try await readOnly.send(.key("return"), until: .now + .seconds(1)) }
+        let expired = DialogSession(read: { [] }, validate: {}, input: { _, _ in
+            Issue.record("Delivered expired input" as Comment)
+        })
+        await #expect(throws: ControlError.self) { try await expired.send(.key("return"), until: .now) }
+    }
+
+    @Test func clicksUseNormalizedDisplayCoordinates() throws {
+        let size = CGSize(width: 1440, height: 900)
+        let click = DialogSession.Input.click(CGPoint(x: 0.75, y: 0.25), count: 2)
+        guard case .click(let point, .left, 2, []) = try click.action(on: size) else {
+            Issue.record("Expected a double-click" as Comment)
+            return
+        }
+        #expect(point.x == 1080 && point.y == 225)
+        for x in [CGFloat.nan, .infinity, -0.001, 1] {
+            #expect(throws: ControlError.self) {
+                try DialogSession.Input.click(CGPoint(x: x, y: 0.5), count: 1).action(on: size)
+            }
+        }
     }
 }

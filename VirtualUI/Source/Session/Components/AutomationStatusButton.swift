@@ -179,6 +179,7 @@ private struct AutomationRequestRow: View {
                 Text(request.operation.title, bundle: #bundle)
                 Group {
                     switch request.source {
+                    case .virtualBuddy: Text(verbatim: "VirtualBuddy")
                     case .commandLine: Text(verbatim: "vbctl")
                     case .mcp(let name?): Text(verbatim: "MCP · \(name)")
                     case .mcp(nil): Text("MCP · Unverified agent", bundle: #bundle)
