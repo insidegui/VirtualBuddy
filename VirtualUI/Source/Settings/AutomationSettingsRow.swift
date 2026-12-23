@@ -45,7 +45,7 @@ struct AutomationSettingsRow: View {
                             SettingsCaption("VirtualBuddy asks before a new agent accesses your virtual machines.")
                         }
                     } else {
-                        SettingsCaption("Let agents use approved virtual machines, even when command-line access is off.")
+                        SettingsCaption("Agents can use approved virtual machines even when command-line access is off.")
                     }
                 }
             } else {
@@ -66,7 +66,7 @@ struct AutomationSettingsRow: View {
             }
             .sheet(isPresented: $managing) { AutomationPermissions(session: session) }
 
-            SettingsCaption("vbctl uses these permissions for screen capture and input.")
+            SettingsCaption("vbctl also uses these permissions for screen capture and input.")
         }
     }
 
@@ -144,7 +144,7 @@ private struct AutomationPermissions: View {
             .frame(height: 250)
 
             if batch.skippedCount > 0 {
-                SettingsCaption("Set All skips unavailable virtual machines and those with duplicate identifiers.")
+                SettingsCaption("Set All skips virtual machines that are unavailable or have duplicate identifiers.")
             }
 
             HStack {
@@ -193,14 +193,14 @@ private struct AutomationPermissions: View {
                 apply(item.access, target: item.target, review: skip ? .dontShowAgain : .confirmed)
             }
         }
-        .alert("Revoke All Automation Permissions?", isPresented: $forgetting) {
+        .alert("Revoke all automation permissions?", isPresented: $forgetting) {
             Button("Cancel", role: .cancel) { }
             Button("Revoke All", role: .destructive) {
                 do { try session.forgetAutomationGrants() }
                 catch { NSAlert(error: error).runModal() }
             }
         } message: {
-            Text("This clears agent approvals, access to Xcode projects, and all virtual machine permissions. The default for new virtual machines returns to Off.", bundle: #bundle)
+            Text("VirtualBuddy will revoke all agent approvals, Xcode project access, and virtual machine permissions. New virtual machines will have automation turned off.", bundle: #bundle)
         }
     }
 

@@ -26,8 +26,8 @@ struct FileSystemPathFormControl: View {
                 Image(systemName: "arrow.right.circle")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Reveal in Finder")
-            .help("Reveal in Finder")
+            .accessibilityLabel("Show in Finder")
+            .help("Show in Finder")
 
             Button("Choose…", action: showOpenPanel)
                 .fixedSize()

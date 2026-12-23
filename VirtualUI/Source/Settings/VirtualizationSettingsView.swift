@@ -30,7 +30,7 @@ struct VirtualizationSettingsView: View {
         SettingsPane {
             SettingsRow("Signing status:") {
                 Toggle("Check with Apple before downloading macOS", isOn: $settings.enableTSSCheck)
-                SettingsCaption("VirtualBuddy can only install macOS builds that Apple is still signing. This check lets you choose another build before starting a download.")
+                SettingsCaption("If Apple no longer signs a build, you can’t install it. Check first to avoid downloading an unusable build.")
             }
 
             if showBootImageFormatSection {
@@ -47,7 +47,7 @@ struct VirtualizationSettingsView: View {
 
                         BootDiskFormatHelp()
                     }
-                    SettingsCaption("Applies to boot disks created for new virtual machines.")
+                    SettingsCaption("This format applies to new virtual machines.")
                 }
             }
 
@@ -57,7 +57,7 @@ struct VirtualizationSettingsView: View {
                 Button("Managed Preferences…") {
                     showingManagedPreferences = true
                 }
-                SettingsCaption("View the controls available to administrators and export their documentation or profile manifest.")
+                SettingsCaption("Review MDM settings and export the guide or profile manifest.")
             }
         }
         .sheet(isPresented: $showingManagedPreferences) {
@@ -85,7 +85,7 @@ private struct BootDiskFormatHelp: View {
             .popover(isPresented: $isPresented) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("**Most Efficient** uses the ASIF format and requires macOS 26 or later on the host.")
-                    Text("**Most Compatible** uses a raw disk image. Choose this if you also run the virtual machine on a host with macOS 15 or earlier.")
+                    Text("**Most Compatible** uses a raw disk image. Choose this if you also run the virtual machine on a Mac with macOS 15 or earlier.")
                 }
                 .padding()
                 .frame(width: 300)
