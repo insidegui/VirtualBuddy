@@ -35,15 +35,15 @@ struct CreateBaseImageSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 BaseImageSheetPoint(
                     symbol: "square.on.square",
-                    text: "New virtual machines share the base image’s disk and store only their changes."
+                    text: "New virtual machines share a read-only copy of the boot disk."
                 )
                 BaseImageSheetPoint(
                     symbol: "checkmark.circle",
-                    text: "The original virtual machine stays unchanged."
+                    text: "Creating a base image leaves the original virtual machine unchanged."
                 )
                 BaseImageSheetPoint(
                     symbol: "person.crop.circle.badge.exclamationmark",
-                    text: "Each starts with the same accounts, apps, and settings."
+                    text: "Each new virtual machine inherits the accounts, apps, and settings on that disk."
                 )
             }
         }
@@ -131,7 +131,7 @@ struct NewLinkedVirtualMachineSheet: View {
                     if newName != suggestName(selectedBaseImage) { isNameSuggested = false }
                 }
 
-            Text("The virtual machine starts with the same accounts, apps, and settings as the base image. It shares the disk and stores only its changes.")
+            Text("This virtual machine starts with the accounts, apps, and settings in the base image. Changes made in the virtual machine are stored separately.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

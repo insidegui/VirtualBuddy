@@ -257,7 +257,7 @@ private struct ProvisioningForm: View {
                 XcodeRunRow(symbol: "person.text.rectangle", title: "Device Registration") {
                     registrationStatus
                     if !request.automaticSigning {
-                        Text("Import profiles for these apps and extensions or check this Mac for installed profiles.")
+                        Text("Import profiles for these apps and extensions, or check for profiles already on this Mac.")
                     }
                 }
                 if let issue {
@@ -341,9 +341,9 @@ private struct ProvisioningForm: View {
             case .available:
                 Text("Use your team’s App Store Connect key to register the virtual machine.")
             case .registered:
-                Text("Registration is complete. New profiles may take time to include this virtual machine.")
+                Text("VirtualBuddy registered the virtual machine. It may take a while for new profiles to include it.")
             case .disabled:
-                Text("Registration for this virtual machine is disabled. Ask a signing team administrator to review it.")
+                Text("This device is disabled. Ask a signing team administrator to check its registration.")
             case .checking: EmptyView()
             }
             if registration == .registered || registration == .disabled {

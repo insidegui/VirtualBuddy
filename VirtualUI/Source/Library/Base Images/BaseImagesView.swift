@@ -112,7 +112,7 @@ private struct BaseImagesContent: View {
                     moveToTrash(item.baseImage)
                 }
                 .disabled(item.virtualMachineCount > 0)
-                .help(item.virtualMachineCount > 0 ? "A base image can’t be removed while virtual machines created from it are in the library." : "")
+                .help(item.virtualMachineCount > 0 ? "Remove the virtual machines that use this image from the library before removing the image." : "")
             }
         }
         .listStyle(.inset(alternatesRowBackgrounds: false))
@@ -123,7 +123,7 @@ private struct BaseImagesContent: View {
             "No Base Images",
             systemImage: "square.stack.3d.up",
             description: Text("""
-            A base image is a sealed copy of a virtual machine. New virtual machines can share its disk.
+            A base image lets several virtual machines share a read-only copy of a boot disk.
 
             Control-click a macOS virtual machine in the library and choose Create Base Image.
             """)
