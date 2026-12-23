@@ -164,8 +164,7 @@ public struct LibraryView: View {
             "Library Not Mounted",
             systemImage: "externaldrive.badge.questionmark",
             description: Text("""
-            The volume containing your VirtualBuddy library is not currently mounted.
-            Once mounted, your virtual machines will appear here.
+            Mount the volume that contains your library, then click Try Again.
             """)
         ) {
             Button("Try Again") {
@@ -185,11 +184,9 @@ public struct LibraryView: View {
             "Library Missing",
             systemImage: "questionmark.folder",
             description: Text("""
-            VirtualBuddy is unable to locate your library directory.
+            Check the library location in General settings. If the folder exists, make sure VirtualBuddy has permission to access it.
 
-            Review your settings to ensure the directory is set correctly. If it exists, there may be a permission problem.
-
-            If you’ve deleted the library directory, you can start a new empty library.
+            If you deleted the folder, you can start a new empty library.
             """)
         ) {
             Button("Open Settings") {
@@ -209,7 +206,7 @@ public struct LibraryView: View {
             "No Virtual Machines",
             systemImage: "square.grid.2x2",
             description: Text("""
-            You haven’t created any virtual machines yet. You can create a new one, or select a different library directory in settings.
+            Create a virtual machine or choose a different library in General settings.
             """)
         ) {
             Button("Create Virtual Machine") {
@@ -231,9 +228,27 @@ fileprivate extension URL {
 }
 
 #if DEBUG
-#Preview {
+#Preview("Populated") {
     LibraryView()
         .environmentObject(VMLibraryController.preview)
+        .environmentObject(VirtualMachineSessionUIManager.shared)
+}
+
+#Preview("Empty") {
+    LibraryView()
+        .environmentObject(VMLibraryController.preview(.empty))
+        .environmentObject(VirtualMachineSessionUIManager.shared)
+}
+
+#Preview("Missing") {
+    LibraryView()
+        .environmentObject(VMLibraryController.preview(.directoryMissing))
+        .environmentObject(VirtualMachineSessionUIManager.shared)
+}
+
+#Preview("Ejected") {
+    LibraryView()
+        .environmentObject(VMLibraryController.preview(.volumeNotMounted))
         .environmentObject(VirtualMachineSessionUIManager.shared)
 }
 #endif

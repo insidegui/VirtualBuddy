@@ -18,7 +18,7 @@ public enum SavedSessionIssue: Hashable, Sendable {
     public var explanation: String {
         switch self {
         case .interruptedAfterResume:
-            "This virtual machine was resumed from its saved session, but the app quit before that finished cleanly. The virtual machine's disks may have changed since, so restoring the retained session would rewind those changes."
+            "VirtualBuddy quit before it finished resuming this session. Restoring the retained session will undo any changes to the virtual disks since you saved it."
         case .stopFailedAfterSave(let reason):
             "The session was saved, but the virtual machine could not be stopped. \(reason)"
         case .unavailable(let reason):
@@ -268,27 +268,27 @@ public enum SavedSessionError: LocalizedError {
         case .notEligible(let issue):
             issue.explanation
         case .cloneUnsupported:
-            "The volume where this virtual machine is stored doesn't support the file cloning that saved sessions require."
+            "Saved sessions require a volume that supports file cloning."
         case .diskFull:
-            "There isn't enough free space on the volume to save this virtual machine's session."
+            "There isn’t enough free space on the volume to save this session."
         case .missingResource(let name):
             "The saved session is missing a required file (\(name))."
         case .resourceSizeMismatch(let name):
-            "A file in the saved session (\(name)) is incomplete."
+            "The saved session contains an incomplete file (\(name))."
         case .invalidManifest(let reason):
             "The saved session is damaged. \(reason)"
         case .unsupportedFormat:
             "The saved session was created by a newer version of VirtualBuddy."
         case .hostMismatch:
-            "This saved session belongs to a different Mac. Saved sessions can't be resumed on a different host."
+            "You can only resume this session on the Mac where you saved it."
         case .configurationChanged(let reason):
-            "The saved session can't be resumed because the virtual machine's hardware would be different from when it was saved. \(reason)"
+            "The virtual hardware has changed since you saved this session. \(reason)"
         case .noSavedSession:
-            "This virtual machine doesn't have a saved session."
+            "This virtual machine has no saved session."
         case .recoveryRequired(let issue):
             issue.explanation
         case .activeSessionConflict:
-            "A saved session can't be created while another one still exists for this virtual machine."
+            "This virtual machine already has a saved session."
         case .operationInProgress:
             "Another operation is already in progress for this virtual machine."
         case .stopFailedAfterSave(let error):
@@ -300,7 +300,7 @@ public enum SavedSessionError: LocalizedError {
         case .activeCopyConflict(let conflicts):
             conflicts.first?.explanation
         case .discardConfirmationRequired:
-            "Starting this virtual machine in this mode requires discarding its saved session."
+            "To start in this mode, discard the saved session. You’ll lose any unsaved work."
         case .io(let operation, let path, let code):
             "File operation \(operation) failed for \(path): \(String(cString: strerror(code)))."
         }
@@ -352,9 +352,9 @@ public struct SavedSessionActiveCopyConflict: Hashable, Sendable {
     public var explanation: String {
         switch reason {
         case .guestIdentity:
-            "\"\(name)\" is running and has the same guest identity as this virtual machine. Two virtual machines with the same identity can't run at the same time."
+            "“\(name)” has the same guest identity as this virtual machine. Stop it before resuming this session."
         case .macAddress(let address):
-            "\"\(name)\" is running and uses the same network address (\(address)) that this virtual machine had when its session was saved."
+            "“\(name)” is using the network address (\(address)) this virtual machine had when you saved the session."
         }
     }
 }

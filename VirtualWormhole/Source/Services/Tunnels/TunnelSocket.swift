@@ -346,7 +346,7 @@ func requireTrustedSocketPath(_ path: String, trusting isTrusted: (uid_t) -> Boo
 }
 
 private func prepareUnixListenerDirectory(_ directory: URL) throws {
-    let unsafeDirectory = TunnelError("Choose a socket in a directory owned by your account and writable only by you.")
+    let unsafeDirectory = TunnelError("Choose a socket in a folder you own. Only your account should have permission to write to the folder.")
     try requireTrustedSocketPath(directory.path)
     var missing = [URL]()
     var ancestor = directory

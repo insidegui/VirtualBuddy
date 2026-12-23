@@ -124,7 +124,7 @@ private struct XcodeDebugSetupForm: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Set Up Xcode Debugging", bundle: #bundle)
                     .font(.title2.bold())
-                Text("Log in to **\(vmName)** and open VirtualBuddyGuest. Make sure Xcode or the Command Line Tools are installed there.", bundle: #bundle)
+                Text("Log in to **\(vmName)** and open VirtualBuddyGuest. Debugging requires Command Line Tools or Xcode installed in the guest.", bundle: #bundle)
                     .foregroundStyle(.secondary)
             }
             .padding(24)
@@ -184,10 +184,10 @@ private struct XcodeDebugSetupForm: View {
                 SetupStep(title: "Run scheme", complete: createdScheme != nil) {
                     if let createdScheme {
                         let name = createdScheme.deletingPathExtension().lastPathComponent
-                        Text("In Xcode, select **\(name)** and **My Mac**, then press **⌘R**. The first run caches symbols for this version of macOS.", bundle: #bundle)
+                        Text("In Xcode, choose the **\(name)** scheme and **My Mac** as the destination. Press **Command-R**. The first run caches symbols for this version of macOS.", bundle: #bundle)
                             .textSelection(.enabled)
                     } else {
-                        Text("Xcode saves this scheme in your user data.", bundle: #bundle)
+                        Text("Xcode saves this personal scheme in your user data.", bundle: #bundle)
                     }
                 } control: { EmptyView() }
             }
@@ -293,7 +293,7 @@ private final class SetupProject: Identifiable {
         do {
             let found = try await Choice.discover(in: url)
             try Task.checkCancellation()
-            guard !found.isEmpty else { throw Failure("This project or workspace has no runnable macOS app schemes or app targets.") }
+            guard !found.isEmpty else { throw Failure("This project or workspace has no runnable macOS app scheme or target.") }
             choices = found
             selectedID = found.count == 1 ? found[0].id : nil
         } catch is CancellationError {

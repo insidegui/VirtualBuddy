@@ -1,43 +1,39 @@
-# Service Tunnels
+# Service tunnels
 
-A service tunnel lets an app on your Mac (the host) connect to a local service in a macOS virtual machine (the guest), or the other way around. For example, you can run a development web server in the guest and open the site in Safari on your Mac. This works even when the virtual machine’s network adapter is turned off.
-
-Tunnels work while the [VirtualBuddyGuest app](../README.md#virtualbuddyguest-app) is connected. Enabled tunnels start again automatically when the guest reconnects.
+A service tunnel can make a server listening on a port or Unix socket on your Mac available to a macOS guest and vice-versa. Tunnels communicate over the internal connection that VirtualBuddyGuest enables between the host and guest, so they work even if the virtual machine has no access to the network.
 
 ## Open a guest web server on your Mac
 
-Suppose your web server is running at `http://127.0.0.1:3000` inside the guest and port `8080` is free on your Mac.
+In this example, the server runs at `http://127.0.0.1:3000` in the guest, and we want to expose it to the host on port `8000`.
 
-1. On your Mac, open **VM Settings → Service Tunnels** for that virtual machine and click **Add Service Tunnel**.
+1. On your Mac, Control-click the VM in the library and choose **Configure**. In **Service Tunnels**, click **Add Service Tunnel** or the Add button (+). If a menu appears, choose **New Tunnel**.
 2. Set **Service Runs On** to **Guest**. Leave **Socket** set to **TCP · 127.0.0.1** and enter `3000` for the port.
-3. Under **Access from Host**, leave the same socket setting and enter `8080` for the port. Click **Add** and save the VM settings.
-4. On your Mac, open `http://127.0.0.1:8080` in Safari. You’ll see the site served by the guest.
+3. Under **Access from Host**, use the same socket setting and enter `8080` for the port.
+4. Click **Add**, then click **Done**. Start the VM and the web server if needed.
+5. On your Mac, open `http://127.0.0.1:8080` in Safari.
 
-To reach a service running on your Mac from inside the guest, choose **Host** under **Service Runs On**. Enter the port your service uses on the Mac, then choose a free port under **Access from Guest**. For services that use IPv6 or a Unix socket, choose the matching option in the **Socket** menu.
+If the server runs on your Mac, choose **Host** under **Service Runs On** and enter the server’s port. Choose a free port under **Access from Guest**. For IPv6 or a Unix socket, choose the corresponding option from the **Socket** menu.
 
 ## Manage access
 
-You can turn a tunnel off or remove it in **VM Settings → Service Tunnels**. Either action closes its active connections.
+To close all connections through a tunnel, turn it off or remove it in the VM’s **Service Tunnels** settings.
 
-You can also request a tunnel from inside the guest. In **VirtualBuddyGuest → Service Tunnels**, choose **Request Service Tunnel**. On your Mac, open the VM’s **Service Tunnels** settings and click **Allow…** to review which service will be reachable and from where. Click **Allow** to approve the request.
+To request a tunnel from the guest, click the VirtualBuddyGuest icon in the menu bar and choose **Service Tunnels**. Click **Request Service Tunnel** or the Add button (+), enter the connection details, then click **Send Request**. If the tunnel needs approval, open **Service Tunnels** in the VM’s settings on your Mac and click **Allow…** to review and approve or deny it.
 
-If you copy a VM in Finder or bring it over from another Mac, review its saved tunnels and choose **Approve Tunnels** to use them. On a managed Mac, your organization can [restrict service tunnels](ManagedPreferences.md#restrict-service-tunnels).
+If you copy a VM in the Finder or move it from another Mac, you may need to review its saved tunnels before they can be used.
 
 ## Choose how much is reviewed
 
-By default, VirtualBuddy asks you about every tunnel a guest requests, and about saved tunnels that weren't approved for that virtual machine on this Mac. If that's more review than you need, you can change it in **Settings → Security → Tunnel review**. Click **Unlock…** first and confirm with Touch ID or your account password.
+In **VirtualBuddy > Settings > Security**, click **Unlock Settings** and use Touch ID or enter your password. Choose a **Tunnel review** setting.
 
-| Setting | What VirtualBuddy asks about |
+| Setting | When VirtualBuddy asks for approval |
 | --- | --- |
-| **Every Change** | Every tunnel a guest requests, and every saved tunnel that wasn't approved for that virtual machine on this Mac. |
-| **New Tunnels Only** | A tunnel the first time it uses a given port or socket on your Mac. Once you've approved a tunnel, any virtual machine can get a tunnel in the same direction to the same host port or socket without asking, whatever it connects on the guest's side. This includes requests from guests and virtual machines copied in Finder. |
-| **Never** | Nothing. Guests add tunnels to any port or socket on your Mac on their own, and tunnels saved with a virtual machine run as they are. |
+| **Every Change** (default) | For each guest request and each saved tunnel you haven’t approved for that VM on this Mac. |
+| **New Tunnels Only** | The first time a tunnel uses a host port or socket in a given direction. Any VM can then use that address in the same direction, even with a different guest address. This includes guest requests and VMs copied in the Finder. |
+| **Never** | VirtualBuddy runs saved tunnels and accepts guest requests without asking. Software in any guest can open a tunnel to any service on your Mac. Choose this only if you trust everything running in every guest. |
 
-Reviewing less gives software in your virtual machines more reach into your Mac. With **New Tunnels Only**, approving a tunnel for one virtual machine approves the same host port or socket for all of them. With **Never**, anything running in a guest can open a tunnel to any service on your Mac. Only choose it if you trust everything that runs in every one of your virtual machines.
+Changes take effect immediately, even in running VMs. If you switch from **Never** to a stricter setting, review the tunnels added or changed while **Never** was selected.
 
-You can go back at any time, and changes apply to running virtual machines right away:
+Click **Forget Reviewed Tunnels** to clear the approvals shared across VMs by **New Tunnels Only**. Tunnels that depend on those approvals stop until you review them again. Tunnels you approved in a VM’s own settings keep running.
 
-- Tunnels that were added or changed while the setting was **Never** have to be reviewed once you choose more review.
-- **Forget Reviewed Tunnels…** clears the list that **New Tunnels Only** relies on. Tunnels that were running because of it stop until you review them. Tunnels you approved in a virtual machine's own settings keep running.
-
-Organization restrictions apply whatever you choose here, and an organization can also set the least review that can be chosen.
+On a managed Mac, your organization can [restrict service tunnels](ManagedPreferences.md#restrict-service-tunnels) and require a minimum level of review.

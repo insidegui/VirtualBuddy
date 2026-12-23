@@ -1,57 +1,79 @@
 # Run and debug Mac apps with VirtualBuddy
 
-VirtualBuddy can help you set up an Xcode project so that you can run and debug a Mac app in a virtual machine, similar to how you can build and run an app to an iPhone or iOS Simulator.
-
-For details on scheme approval, debugger access, code signing, and App Store Connect key handling, read [The security of Xcode debugging in VirtualBuddy](Documentation/XcodeDebuggingSecurity.md).
+Xcode builds your app on your Mac. VirtualBuddy copies the signed app to a macOS virtual machine and connects the Xcode debugger to it.
 
 ## Requirements
 
-Developer features are on when Xcode is installed, until you choose otherwise under **VirtualBuddy Settings → Developer → Enable Developer Features**. After that, VirtualBuddy keeps your choice.
-
-The guest needs the current VirtualBuddyGuest app running in a logged-in desktop session and Apple’s Command Line Tools or Xcode installed. Build a signed arm64 macOS app with the Debug configuration and the `com.apple.security.get-task-allow` entitlement, which is added by default in debug builds with Xcode.
+- **On your Mac**, install Xcode. VirtualBuddy turns on developer features by default when Xcode is installed. To change this, choose **VirtualBuddy > Settings**, click **Developer**, and change **Enable developer features**.
+- **In the guest**, install Apple’s Command Line Tools (or Xcode). To install Apple’s Command Line Tools, run `sudo xcode-select --install` in the guest Terminal. Make sure the guest is running the latest version of VirtualBuddyGuest.
+- **In your project**, use the Debug configuration to build your Mac app for Apple Silicon. If your Mac app already builds for Apple Silicon or is an universal app, then you’re all set.
 
 ## Set up the Xcode scheme
 
-With a macOS virtual machine’s window focused, choose **Guest → Set Up Xcode Debugging…**. You can also right-click the virtual machine in the VirtualBuddy library and choose **Set Up Xcode Debugging…**. In the setup sheet, choose the app’s project or workspace and its app scheme. If needed, click **Turn On** for **Custom LLDB Commands**, then click **Create Scheme**. Quit and reopen Xcode if you changed the setting. Choose the generated scheme named after your app and virtual machine with **My Mac** as the destination, then press **⌘R**.
+1. With the VM window active, choose **Guest > Set Up Xcode Debugging**. You can also Control-click the VM in the library and choose **Set Up Xcode Debugging**.
+2. Choose your project or workspace and the app scheme.
+3. If **Turn On** appears next to **Custom LLDB Commands**, click it. Xcode has this experimental feature that allows a custom LLDB command to be used when you run your app from Xcode, and it’s what VirtualBuddy uses to debug apps running in virtual machines.
+4. Click **Create Scheme**. If you turned on Custom LLDB Commands, quit and reopen Xcode.
+5. In Xcode, choose the new scheme named after your app and VM. Choose **My Mac** as the destination and press Command-R. You can switch back to your usual scheme to run the app locally.
+
+The new scheme is personal. It won’t be included in version control as long as your `.gitignore` contains `xcuserdata`, which is usually the case.
+
+Sharing schemes created by VirtualBuddy with other developers or other Macs won’t work because the feature enrolls specific Xcode projects and schemes with local virtual machines using data stored in the Keychain. You can always set up Xcode debugging again when using another Mac. See [how VirtualBuddy checks scheme approvals and code signing](Documentation/XcodeDebuggingSecurity.md).
 
 ## Debug with a coding agent
 
-Give your agent access to both Xcode MCP and [VirtualBuddy MCP](Documentation/VMInput.md#connect-an-mcp-client). Xcode builds on the host. VirtualBuddy transfers the built app to the guest and connects the debugger. Your source stays on the host. You can leave Remote Login, shared folders and general command-line access off.
+Give your agent access to both Xcode MCP and [VirtualBuddy MCP](Documentation/VMInput.md#connect-an-mcp-client). General command-line access can stay off, but `vbctl` is still used as the launcher for VirtualBuddy’s MCP server.
 
-1. In **Settings → Security**, turn on **Allow MCP access**. Under **Manage Permissions…**, grant **Control** to each test virtual machine.
-2. In **Settings → Developer**, turn on **Allow agents to set up Xcode debugging**. Click **Add Project Folder…** and choose a folder containing the workspace and its projects. To skip individual approvals, turn on **Allow all project folders**. Turn it off to use your saved list again.
-3. If **Turn On Custom LLDB Commands** appears, click it and quit and reopen Xcode. This experimental setting affects all projects.
-4. Check the [guest and signing requirements](#requirements). The latest VirtualBuddyGuest can check for Apple’s debugger before launch. Older compatible versions check at launch.
+1. In VirtualBuddy’s **Security** settings, click **Unlock Settings** and use Touch ID or enter your password. Turn on **Allow MCP access**.
+2. Click **Manage Permissions** and choose **Control** for each test VM.
+3. In **Developer** settings, turn on **Allow agents to set up Xcode debugging**. Click **Add Project Folder** and choose a folder containing the workspace and its projects. This step is only required if you want agents to be able to set up Xcode debugging unattended. If **Turn On Custom LLDB Commands** appears, click it, then quit and reopen Xcode.
+4. Check the [guest and signing requirements](#requirements). The latest VirtualBuddyGuest can check for Apple’s debugger before launch.
 
-Developer and Security settings share one unlock for changes to these permissions. Authenticate once with Touch ID or your password. Closing Settings, locking Security settings, switching users or putting the display to sleep locks them again.
+Choose folders containing only projects you trust. Xcode can run project scripts on your Mac. Arguments and environment variables in the Run action can reach the guest. **Allow all project folders** gives agents access to any accessible project.
 
-For example, ask your agent to “Reproduce the settings window bug on macOS 27, fix it, and repeat the same steps on macOS 26 and 27.” The agent can discover the guest builds and prepare a scheme for each approved combination. [Device registration and signing](#provisioning-and-device-registration) can still require your attention.
+[Approve the agent](Documentation/VMInput.md#approve-an-agent) when it first requests access. All approved agents share the same project and VM permissions.
 
-Choose folders containing only projects you trust. [Approve the agent](Documentation/VMInput.md#approve-an-agent) when it first requests access. All approved agents share the same project and virtual machine permissions. Xcode can execute project scripts on your Mac, and Run arguments and environment variables can reach the guest. To withdraw access, remove a folder from the list or turn off automatic setup for all projects. VirtualBuddy leaves personal schemes in place. See [how approvals work](Documentation/XcodeDebuggingSecurity.md#automatic-setup-for-coding-agents).
+After the VirtualBuddyMCP is configured, you can ask your agent to reproduce and fix bugs on specific versions of macOS using your VirtualBuddy VMs.
+
+Example: “Reproduce the settings window bug on macOS 27, fix it, and repeat the same steps on macOS 26 and 27.” The agent can check the guest builds and prepare a scheme for each approved project and VM. You may need to [register a device or update signing profiles](#provisioning-and-device-registration) if your app uses entitlements such as App Groups or CloudKit.
+
+To withdraw access, remove a folder or turn off automatic setup. See [how automatic approvals work](Documentation/XcodeDebuggingSecurity.md#automatic-setup-for-coding-agents).
 
 ### Workflow guides
 
-VirtualBuddy publishes [three Agent Skills](Plugins/VirtualBuddy/skills) over MCP. Clients can also request the same guides with `get_workflow`. For Codex, the optional [VirtualBuddy plugin](Plugins/VirtualBuddy) packages those skills with a local `vbctl mcp` connection. Make sure `vbctl` is on the client’s PATH before using the plugin. Use one VirtualBuddy connection per client to avoid duplicate tools. Configure Xcode MCP separately.
+VirtualBuddy provides [Agent Skills](Plugins/VirtualBuddy/skills) for Xcode debugging, guest interaction, and compatibility testing. MCP clients can request the same guides with `get_workflow`.
 
-To install the plugin from VirtualBuddy in Applications, run these commands and start a new Codex session.
+The optional [VirtualBuddy plug-in for Codex](Plugins/VirtualBuddy) bundles the skills with a local `vbctl mcp` connection. Make sure `vbctl` is in the client’s `PATH`. Use one VirtualBuddy connection per client to avoid duplicate tools. Configure Xcode MCP separately.
+
+If VirtualBuddy is in Applications, run these commands and start a new Codex session.
 
 ```sh
 codex plugin marketplace add /Applications/VirtualBuddy.app/Contents/Resources/Plugins
 codex plugin add virtualbuddy@virtualbuddy-local
 ```
 
-When developing VirtualBuddy, you can use the checkout’s `Plugins` directory as the marketplace instead.
+For a source checkout, use the checkout’s `Plugins` folder as the marketplace.
 
 ## Provisioning and device registration
 
-Apps with restricted entitlements, such as a provisioned app group, need a development profile that includes the VM. VirtualBuddy checks the app and its extensions at Run time. With automatic signing, it refreshes profiles when needed using the Xcode selected with `xcode-select` and the account signed in to Xcode. This can be a different installation from the one that ran the scheme.
+Apps that use restricted entitlements such as App Groups or CloudKit require a development provisioning profile that includes the UDID of the virtual machine. When you run your app in Xcode targeting a VM, VirtualBuddy checks the profile of the app and any embedded executables such as extensions.
 
-Register each VM once per signing team. If registration is needed, the provisioning window shows the guest’s **Provisioning UDID**, a copy button, and a link to Apple Developer. After registering the virtual machine, click **Refresh Profiles** to continue the same Run. For manual signing, choose **Import Profiles…** and select the Apple-issued development profiles for the app and its extensions.
+VirtualBuddy can use the App Store Connect API to register virtual machines with your development team automatically, or you can copy the **Provisioning UDID** from the provisioning window and click **Register in Apple Developer** to do it yourself. This is a one-time process for each virtual machine, and it’s only required for apps that use restricted entitlements.
 
-For one-click registration, choose **Add Team API Key…** in the provisioning window or in **VirtualBuddy Settings → Developer**. Select the downloaded `.p8` file and enter the App Store Connect issuer ID. VirtualBuddy fills in the key ID from the filename and, when opened from a Run, the signing team ID from the app. Use a **team** key with device registration permission. The key is stored in the host Mac’s Keychain and VirtualBuddy asks for Touch ID or your password before using it, so the provisioning window shows **Check Registration** first. VirtualBuddy asks before registering a virtual machine because registration uses one of the team’s Mac device slots for the membership year. [Apple’s API key permissions](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api) · [Apple’s device limits](https://developer.apple.com/help/account/devices/devices-overview/)
+With automatic signing enabled in your Xcode target, VirtualBuddy attempts to refresh profiles using the Xcode installation selected by `xcode-select` and the account you use in Xcode. That installation can differ from the one running your scheme. For manual signing, click **Import Profiles** and select the Apple-issued development profiles for the app and its extensions.
+
+### Register from VirtualBuddy
+
+You can register VMs with an App Store Connect **team** API key that has [permission to register devices](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api).
+
+1. Click **Add Team API Key** in the provisioning window or in VirtualBuddy settings > Developer.
+2. Choose the `.p8` file downloaded from App Store Connect and enter the issuer ID. VirtualBuddy reads the key ID from the filename. If you opened the window during a run, it also fills in the app’s signing team ID.
+3. Check the IDs and click **Save Key**. VirtualBuddy stores the key in your Mac’s keychain with user presence protection. macOS requires you to authenticate with Touch ID or your password before it releases the key to VirtualBuddy.
+4. In the provisioning window, click **Check Registration**. Use Touch ID or your password to authorize use of the key.
+5. If the VM needs registration, confirm the VM name and team before registering. Registration uses one of the [team’s Mac device slots](https://developer.apple.com/help/account/devices/devices-overview/) for the membership year.
 
 ## Debugging symbols and performance gauges
 
-The first run can take a while because it copies and extracts symbols for the guest’s macOS build. Manage disk usage in **VirtualBuddy Settings → Developer → Xcode Debugging Symbols**. Deployment and debugging use the VirtualBuddyGuest connection. The custom Xcode launch style is experimental and has been tested with Xcode 27.3 and macOS 27 guests.
+The first run can take a few minutes while VirtualBuddy copies and extracts symbols for the guest’s macOS build. To check disk usage or remove cached symbols for versions of macOS you’re no longer using, check **Debugging symbols** in VirtualBuddy settings > Developer. The experimental launch method has been tested with Xcode 27.3 and macOS 27 guests.
 
-Xcode’s Debug navigator uses the selected **My Mac** destination for its performance gauges. Those gauges can show zero or host-side readings during a VM run. Use Activity Monitor inside the VM to inspect the guest process.
+Xcode’s Debug navigator gets performance readings from the **My Mac** destination, so the gauges for CPU, memory, and other metrics don’t work. Use Activity Monitor in the guest to inspect your app’s performance.

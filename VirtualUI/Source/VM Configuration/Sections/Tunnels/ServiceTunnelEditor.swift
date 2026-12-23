@@ -117,7 +117,7 @@ struct ServiceTunnelEditor: View {
                     Text("Access from \(listenerSideName)")
                 } footer: {
                     if listener.kind == .unix {
-                        Text("Choose an unused socket path. VirtualBuddy creates missing folders. If the parent folder exists, you must own it and have exclusive write access.")
+                        Text("Choose an unused socket path. VirtualBuddy creates any missing folders. If the parent folder exists, you must own it and be the only one who can write to it.")
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

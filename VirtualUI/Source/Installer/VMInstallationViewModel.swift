@@ -456,7 +456,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
 
             next()
         } catch {
-            state = .error("Failed to update the virtual machine settings after downloading the installer. \(error)")
+            state = .error("Couldn’t update the virtual machine settings after the download. \(error)")
         }
     }
 
@@ -517,7 +517,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
     @available(macOS 13, *)
     private func startLinuxInstallation() async {
         guard let installURL = data.localRestoreImageURL else {
-            state = .error("Missing install image URL")
+            state = .error("The installer URL is missing.")
             return
         }
 
@@ -550,11 +550,10 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
         case .invalidDiskImage, .invalidRestoreImage, .restoreImageLoadFailed:
             let imageType = switch data.systemType {
             case .mac: "restore image"
-            case .linux: "iso image"
+            case .linux: "ISO image"
             }
             let detail = """
-            The \(imageType) on your computer may be corrupted from a faulty download.
-            Please delete the existing download and try again, or use a different \(imageType).
+            The \(imageType) may be damaged. Delete the download and try again, or choose a different \(imageType).
             """
 
             state = .error(baseMessage + "\n" + detail)
@@ -605,7 +604,7 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
         installationLogFiles = []
 
         guard let restoreURL = data.localRestoreImageURL else {
-            state = .error("Missing local restore image URL")
+            state = .error("VirtualBuddy can’t find the local restore image.")
             return
         }
 
@@ -734,8 +733,8 @@ final class VMInstallationViewModel: ObservableObject, @unchecked Sendable {
             guard self.needsConfirmationBeforeClosing else { return true }
 
             let confirmed = await NSAlert.runConfirmationAlert(
-                title: "Cancel Installation?",
-                message: "If you close the window now, the virtual machine will not be ready for use. You can continue the installation later.",
+                title: "Cancel installation?",
+                message: "Closing this window interrupts installation. You can finish installing the operating system later.",
                 continueButtonTitle: "Cancel Installation",
                 cancelButtonTitle: "Continue"
             )

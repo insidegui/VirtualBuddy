@@ -129,14 +129,14 @@ extension VMInstallData {
     mutating func commitSelectedRestoreImage() throws {
         UILog("\(#function) \(String(optional: restoreImage?.url.absoluteString.quoted))")
 
-        installMethodSelection = try .remoteOptions(restoreImage.require("Please select one of the OS versions available."))
+        installMethodSelection = try .remoteOptions(restoreImage.require("Select an operating system version."))
     }
 
     @MainActor
     mutating func commitCustomRestoreImageURL() throws {
         UILog("\(#function) \(customInstallImageRemoteURL.quoted)")
 
-        let customURL = try URL(string: customInstallImageRemoteURL).require("Invalid URL: \(customInstallImageRemoteURL.quoted).")
+        let customURL = try URL(string: customInstallImageRemoteURL).require("Enter a valid URL. VirtualBuddy can’t use \(customInstallImageRemoteURL.quoted).")
         installMethodSelection = .remoteManual(customURL)
 
         /// Attempt to resolve a catalog image for custom URL.

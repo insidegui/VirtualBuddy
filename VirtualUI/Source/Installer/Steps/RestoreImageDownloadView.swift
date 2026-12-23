@@ -27,7 +27,7 @@ struct RestoreImageDownloadView: View {
         case .idle: Text("Preparing Download")
         case .preCheck(let message): Text(message)
         case .downloading(_, let eta): eta.flatMap { Text(formattedETA(from: $0)) } ?? Text("Downloading")
-        case .done: Text("Done!")
+        case .done: Text("Done")
         case .failed(let message): Text(message)
         }
     }

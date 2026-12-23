@@ -21,9 +21,9 @@ struct DeveloperSettingsView: View {
                     .disabled(developerFeaturesDisabled)
 
                 if developerFeaturesDisabled {
-                    ManagedRestrictionBannerView(title: "Developer features are disabled by your organization.")
+                    ManagedRestrictionBannerView(title: "Your organization has turned off developer features.")
                 } else {
-                    SettingsCaption("Run and debug macOS apps from Xcode in your virtual machines.")
+                    SettingsCaption("Use Xcode to run and debug Mac apps in a virtual machine.")
                 }
             }
 
@@ -58,7 +58,7 @@ private struct AgentDebuggingSettings: View {
             } set: { enabled in
                 change { try await session.setDebugSetupEnabled(enabled) }
             })
-            SettingsCaption("Agents with MCP access can create personal Xcode schemes and run apps on virtual machines they can control.")
+            SettingsCaption("Agents with MCP access can create personal Xcode schemes and run apps in virtual machines they control.")
             if session.allowsDebugSetup {
                 Toggle("Allow all project folders", isOn: Binding {
                     session.allowsAllProjectFolders
@@ -67,7 +67,7 @@ private struct AgentDebuggingSettings: View {
                 })
 
                 if session.allowsAllProjectFolders {
-                    SettingsCaption("Agents can use any Xcode project on this Mac. Xcode can run scripts included in a project.")
+                    SettingsCaption("Agents can use any Xcode project on this Mac.")
                 } else {
                     SettingsItemList(maximumHeight: 120) {
                         if session.projectFolders.isEmpty {

@@ -74,11 +74,11 @@ public enum BaseImagePrompts {
         guard let reference = vm.baseImageReference else { return }
 
         let baseImageName = library.baseImage(for: vm)?.name ?? reference.name
-        let savedState = vm.savedSession == nil ? "" : ", including the saved session"
+        let savedState = vm.savedSession == nil ? "" : " and the saved session"
 
         let confirmed = await NSAlert.runConfirmationAlert(
             title: "Reset “\(vm.name)”?",
-            message: "Resetting to the base image “\(baseImageName)” deletes all changes\(savedState). You can’t undo this action.",
+            message: "Resetting to “\(baseImageName)” deletes all changes to the boot disk\(savedState). You can’t undo this action.",
             continueButtonTitle: "Reset",
             continueButtonIsDestructive: true
         )

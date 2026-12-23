@@ -15,6 +15,10 @@ final class GuestSharedFoldersManager {
     private(set) var error: Error?
 
     func mount() async throws {
+        #if DEBUG
+        guard !ProcessInfo.isSwiftUIPreview else { return }
+        #endif
+
         logger.notice("Mount shared folders")
 
         let alreadyMounted = await checkAlreadyMounted()

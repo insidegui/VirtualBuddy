@@ -65,8 +65,8 @@ struct CatalogAppVersionRequirementTests {
 
         resolved.update(with: environment(hostVersion: "15"))
         #expect(resolved.status.isUnsupported)
-        #expect(resolved.status.title == "Requires macOS \(requirements.minVersionHost.shortDescription) or later on this Mac")
-        #expect(resolved.status.message?.contains(support.instructions) == true)
+        #expect(resolved.status.title == "macOS Update Required")
+        #expect(resolved.status.message == "Update this Mac to macOS \(requirements.minVersionHost.shortDescription) or later to install this version.\n\n\(support.instructions)")
 
         resolved.update(with: environment(hostVersion: "26"))
         #expect(resolved.status == .unsupported(title: support.title, message: support.instructions))

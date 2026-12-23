@@ -89,7 +89,7 @@ struct ManagedDevicePreferencesTests {
         #expect {
             try settings.requireDeveloperFeatures(preferences: reader(["DisableDeveloperFeatures": true]))
         } throws: { error in
-            error.localizedDescription == "Developer features are disabled by your organization."
+            error.localizedDescription == "Your organization has turned off developer features."
         }
         #expect(settings.developerFeaturesEnabled == userEnabled)
 

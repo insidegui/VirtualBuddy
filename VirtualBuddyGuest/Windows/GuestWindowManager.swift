@@ -16,7 +16,7 @@ enum GuestWindow: String, CaseIterable {
         case .serviceTunnels: "Service Tunnels"
         case .betaUpdates: "macOS Beta Updates"
         #if ENABLE_USERDEFAULTS_SYNC
-        case .defaultsImport: "Defaults Import"
+        case .defaultsImport: "Import Settings"
         #endif
         }
     }

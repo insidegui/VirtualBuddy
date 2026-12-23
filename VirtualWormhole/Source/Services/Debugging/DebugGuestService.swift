@@ -198,7 +198,7 @@ extension HostGuestSession {
     public var supportsDebugging: Bool { engine.debugging.available }
     public func provisioningUDID(for run: UUID) async throws -> String {
         guard engine.debugging.supportsProvisioning else {
-            throw MacDebugError("Update VirtualBuddyGuest from the guest additions disk to run apps that use provisioning profiles.")
+            throw MacDebugError("To run apps that use provisioning profiles, update VirtualBuddyGuest from the Guest disk.")
         }
         guard case .provisioningUDID(let value) = try await engine.debugging.request(.provisioningUDID, run: run) else {
             throw GuestSessionError.invalidReply

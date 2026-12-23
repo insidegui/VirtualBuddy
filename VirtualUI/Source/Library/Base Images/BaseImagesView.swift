@@ -115,7 +115,7 @@ private struct BaseImagesContent: View {
                     moveToTrash(item.baseImage)
                 }
                 .disabled(item.virtualMachineCount > 0)
-                .help(item.virtualMachineCount > 0 ? "A base image can’t be removed while virtual machines created from it are in the library." : "")
+                .help(item.virtualMachineCount > 0 ? "Remove the virtual machines that use this image from the library before removing the image." : "")
             }
         }
         .listStyle(.inset(alternatesRowBackgrounds: false))

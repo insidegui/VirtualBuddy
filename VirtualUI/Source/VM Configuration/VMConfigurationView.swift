@@ -198,7 +198,7 @@ struct VMConfigurationView: View {
             Label("Hardware settings are locked.", systemImage: "lock.fill")
                 .font(.headline)
 
-            Text("To change the hardware, resume the virtual machine and shut it down, or discard the saved session.")
+            Text("To change hardware settings, resume the virtual machine and shut it down, or discard the saved session.")
                 .foregroundStyle(.secondary)
 
             Button("Discard Saved Session…", role: .destructive) {
@@ -272,7 +272,7 @@ struct VMConfigurationView: View {
                     viewModel.updateBootStorageDevice(with: image)
                 }
             } else {
-                Text("The startup disk needs a managed disk image.")
+                Text("VirtualBuddy needs to manage the boot disk image.")
                     .foregroundColor(.red)
             }
         } header: {

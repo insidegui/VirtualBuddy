@@ -54,8 +54,8 @@ struct GuestAppConfigurationView: View {
             Toggle("Enable VirtualBuddyGuest App", isOn: guestAppDisabled ? .constant(false) : $configuration.guestAdditionsEnabled)
                 .disabled(guestAppUnsupported || guestAppDisabled)
                 .help(guestAppDisabled
-                      ? "Guest app mounting is disabled by your organization. An already installed guest app is unaffected."
-                      : "Disabling this setting also disables communication with an already installed VirtualBuddyGuest app.")
+                      ? "Your organization prevents VirtualBuddy from mounting the Guest disk. You can still use an installed copy of VirtualBuddyGuest."
+                      : "Turning this off also disconnects VirtualBuddyGuest if it’s already installed.")
                 .onChange(of: guestAppUnsupported, initial: true) { _, isUnsupported in
                     if isUnsupported {
                         configuration.guestAdditionsEnabled = false
@@ -63,8 +63,8 @@ struct GuestAppConfigurationView: View {
                 }
 
             if guestAppDisabled {
-                ManagedRestrictionBannerView(title: "Guest app mounting is disabled by your organization.")
-                Text("Restart the virtual machine to apply changes. This won’t affect an installed copy of VirtualBuddyGuest.")
+                ManagedRestrictionBannerView(title: "Your organization prevents VirtualBuddy from mounting the Guest disk.")
+                Text("Shut down the virtual machine, then start it again to apply changes. You can still use an installed copy of VirtualBuddyGuest.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -89,20 +89,20 @@ struct GuestAppConfigurationView: View {
                     }
                 }
                 .disabled(disableVersionPicker)
-                .help("Choose a compatible guest app version for an older version of macOS. Legacy guest apps support automatic mounting of shared folders only.")
+                .help("Choose a version for an older macOS guest. Legacy versions can only mount shared folders automatically.")
             }
 
             VStack(alignment: .leading, spacing: 12) {
                 if support == .unsupported {
-                    Text("VirtualBuddyGuest is not supported on macOS 12 or earlier. Clipboard sharing and automatic mounting of shared folders are unavailable.")
+                    Text("VirtualBuddyGuest requires macOS 13 or later. You can’t share the Clipboard or mount shared folders automatically in this guest.")
                 } else if guestAppUnsupported {
                     Text(guestAppStatus?.supportMessage ?? "VirtualBuddyGuest is not supported for this virtual machine.")
                 } else {
                     switch support {
                     case .sharedFoldersOnly:
-                        Text("This version only mounts shared folders. To share the Clipboard, use the latest VirtualBuddyGuest and macOS \(Bundle.embeddedGuestApp.minimumSystemVersion.shortDescription) or later in the virtual machine.")
+                        Text("This version only mounts shared folders. To share the Clipboard, use the latest VirtualBuddyGuest in a guest running macOS \(Bundle.embeddedGuestApp.minimumSystemVersion.shortDescription) or later.")
                     case .full:
-                        Text("VirtualBuddyGuest mounts shared folders automatically. You can turn Clipboard sharing on or off in Sharing.")
+                        Text("VirtualBuddyGuest mounts shared folders automatically. You can change Clipboard sharing in Sharing settings.")
                     case .unsupported:
                         EmptyView()
                     }

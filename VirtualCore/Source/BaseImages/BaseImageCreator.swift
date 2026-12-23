@@ -23,11 +23,11 @@ struct BaseImageCreator: Sendable {
     /// This only looks at the virtual machine itself. Whether it's running is for the caller to check.
     static func ineligibilityReason(for vm: VBVirtualMachine) -> String? {
         guard vm.configuration.systemType == .mac else {
-            return "Base images can only be created from macOS virtual machines."
+            return "Choose a macOS virtual machine to create a base image."
         }
 
         guard !vm.needsInstall, vm.metadata.installFinished else {
-            return "Finish installing the operating system on “\(vm.name)” before creating a base image from it."
+            return "Finish installing macOS on “\(vm.name)” before creating a base image."
         }
 
         guard let bootDevice = try? vm.bootDevice else {
@@ -36,7 +36,7 @@ struct BaseImageCreator: Sendable {
 
         switch bootDevice.backing {
         case .linkedImage:
-            return "“\(vm.name)” was created from a base image, so it can’t be used to create another one."
+            return "“\(vm.name)” already uses a base image. You can’t create another base image from it."
         case .customImage:
             return "The boot disk of “\(vm.name)” isn’t managed by VirtualBuddy."
         case .managedImage(let image):
@@ -44,7 +44,7 @@ struct BaseImageCreator: Sendable {
                 return "The boot disk of “\(vm.name)” is in a format that base images don’t support."
             }
             guard !image.resizePending else {
-                return "The boot disk of “\(vm.name)” is waiting to be resized. Start the virtual machine once before creating a base image from it."
+                return "Start “\(vm.name)” to finish resizing its boot disk, then shut it down before creating a base image."
             }
             guard bootDevice.diskImageExists(for: vm) else {
                 return "The boot disk of “\(vm.name)” can’t be found."
@@ -52,7 +52,7 @@ struct BaseImageCreator: Sendable {
         }
 
         guard vm.savedSession == nil else {
-            return "“\(vm.name)” has a saved session. Resume it and shut it down before creating a base image from it."
+            return "Resume the saved session for “\(vm.name)”, then shut down the virtual machine before creating a base image."
         }
 
         return nil

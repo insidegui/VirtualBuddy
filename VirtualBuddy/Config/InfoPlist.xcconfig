@@ -1,2 +1,2 @@
 INFOPLIST_KEY_NSHumanReadableCopyright = © 2026 Buddy Software LTD
-INFOPLIST_KEY_NSMicrophoneUsageDescription = Enable audio input for your virtual machines. Without this permission, virtual machines won't be able to record any audio.
+INFOPLIST_KEY_NSMicrophoneUsageDescription = VirtualBuddy uses your Mac’s microphone to provide audio input to virtual machines.

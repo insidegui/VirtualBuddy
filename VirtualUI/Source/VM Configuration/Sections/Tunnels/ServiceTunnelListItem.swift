@@ -13,7 +13,7 @@ struct ServiceTunnelListItem<Accessory: View>: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Toggle("Enable tunnel", isOn: isEnabled ?? .constant(false))
                 .labelsHidden()
-                .help("Enable/disable this tunnel")
+                .help("Turn this tunnel on or off")
                 .controlSize(.small)
                 .opacity(isEnabled == nil ? 0 : 1)
                 .accessibilityHidden(isEnabled == nil)

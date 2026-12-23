@@ -97,11 +97,12 @@ final class GuestAppDelegate: NSObject, NSApplicationDelegate {
         Task {
             try? await sharedFolders.mount()
         }
-        
-        statusItemController.configure()
 
-        perform(#selector(showPanelForFirstLaunchIfNeeded), with: nil, afterDelay: 0.5)
+        if !ProcessInfo.isSwiftUIPreview {
+            statusItemController.configure()
 
+            perform(#selector(showPanelForFirstLaunchIfNeeded), with: nil, afterDelay: 0.5)
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

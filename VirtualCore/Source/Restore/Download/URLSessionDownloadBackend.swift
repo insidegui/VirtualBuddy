@@ -108,7 +108,7 @@ extension URLSessionDownloadBackend: URLSessionDownloadDelegate, URLSessionDeleg
 
         if request.url?.absoluteString.lowercased().contains("unauthorized") == true {
             DispatchQueue.main.async {
-                self.state = .failed("The download failed due to missing authentication credentials.")
+                self.state = .failed("Sign in to download this file.")
             }
             return nil
         } else {
@@ -132,7 +132,7 @@ extension URLSessionDownloadBackend: URLSessionDownloadDelegate, URLSessionDeleg
             guard 200..<300 ~= response.statusCode else {
                 logger.error("Download failed with HTTP \(response.statusCode)")
 
-                state = .failed("HTTP error \(response.statusCode). Please check the download link.")
+                state = .failed("HTTP error \(response.statusCode). Check the download link.")
                 return
             }
         } else {
@@ -154,7 +154,7 @@ extension URLSessionDownloadBackend: URLSessionDownloadDelegate, URLSessionDeleg
 
             DispatchQueue.main.async { self.state = .done(destinationURL) }
         } catch {
-            DispatchQueue.main.async { self.state = .failed("Failed to move downloaded file: \(error.localizedDescription)") }
+            DispatchQueue.main.async { self.state = .failed("Couldn’t move the downloaded file. \(error.localizedDescription)") }
         }
     }
 

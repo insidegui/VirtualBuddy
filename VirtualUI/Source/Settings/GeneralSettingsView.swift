@@ -23,12 +23,12 @@ struct GeneralSettingsView: View {
                     defaultDirectoryKey: "library",
                     setURL: setLibraryURL
                 )
-                SettingsCaption("VirtualBuddy saves your virtual machines and downloaded installer images here.")
+                SettingsCaption("Virtual machines and downloads are saved here.")
             }
 
             SettingsRow("Other locations:") {
                 Toggle("Show virtual machines from other locations", isOn: $settings.showExternalVirtualMachinesInLibrary)
-                SettingsCaption("VirtualBuddy adds them to the library without moving their files.")
+                SettingsCaption("VirtualBuddy adds them to the library without moving files.")
             }
 
             SettingsDivider()
@@ -42,7 +42,7 @@ struct GeneralSettingsView: View {
                 }
                 .labelsHidden()
                 .fixedSize()
-                SettingsCaption("Save state lets you resume where you left off (macOS guests only).")
+                SettingsCaption("“Save state” lets you resume macOS virtual machines later.")
             }
 
             SettingsDivider()
@@ -52,7 +52,7 @@ struct GeneralSettingsView: View {
             }
             SettingsRow("Beta updates:") {
                 if settings.updateChannel == .beta {
-                    Button("Disable Beta Updates", action: confirmDisableBeta)
+                    Button("Turn Off Beta Updates", action: confirmDisableBeta)
                 } else {
                     Button("Join Beta…", action: confirmJoinBeta)
                 }
@@ -83,9 +83,9 @@ struct GeneralSettingsView: View {
     /// in order to effectivelly get out of the beta train.
     private func confirmDisableBetaNeedsReinstall() {
         let alert = NSAlert()
-        alert.messageText = "Disable VirtualBuddy Beta"
-        alert.informativeText = "In order to go back to the release version of VirtualBuddy, please download the latest release from GitHub and replace the current version you have installed."
-        alert.addButton(withTitle: "Open Website")
+        alert.messageText = "Return to the latest release of VirtualBuddy?"
+        alert.informativeText = "To leave the beta, download the latest release from GitHub and replace your installed copy of VirtualBuddy."
+        alert.addButton(withTitle: "Open GitHub")
         alert.addButton(withTitle: "Cancel")
 
         guard alert.runModal() == .alertFirstButtonReturn else {
@@ -101,12 +101,8 @@ struct GeneralSettingsView: View {
 
     private func confirmJoinBeta() {
         let alert = NSAlert()
-        alert.messageText = "Join VirtualBuddy Beta"
-        alert.informativeText = """
-        Would like to join the beta and receive pre-release updates for testing?
-        
-        If you decide to stop receiving beta updates in the future, you will have to manually download and install the release version of VirtualBuddy.
-        """
+        alert.messageText = "Join the VirtualBuddy beta?"
+        alert.informativeText = "You’ll receive updates before their public release. To switch back after installing a beta, download and install the latest release from GitHub."
         alert.addButton(withTitle: "Join Beta")
         alert.addButton(withTitle: "Cancel")
 
@@ -121,7 +117,7 @@ struct GeneralSettingsView: View {
 extension URL {
     func performWriteTest() -> String? {
         if !FileManager.default.fileExists(atPath: path) {
-            return "The directory \(lastPathComponent) doesn't exist."
+            return "The folder “\(lastPathComponent)” doesn’t exist."
         }
 
         do {
@@ -132,7 +128,7 @@ extension URL {
             try FileManager.default.removeItem(at: testFileURL)
             return nil
         } catch {
-            return "VirtualBuddy is unable to write files to the directory \(lastPathComponent). Please check the permissions for that directory or choose a different one."
+            return "VirtualBuddy can’t save files in “\(lastPathComponent)”. Check the folder’s permissions or choose another folder."
         }
     }
 }

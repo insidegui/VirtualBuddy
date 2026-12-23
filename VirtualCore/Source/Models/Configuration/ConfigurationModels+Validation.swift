@@ -75,7 +75,7 @@ public extension VBMacConfiguration {
         VZLinuxRosettaDirectoryShare.availability == VZLinuxRosettaAvailability.installed
     }
 
-    static let fileSharingNotice = "File sharing requires the virtual machine to be running macOS 13 or later. For older versions, you can use the standard macOS file sharing feature in System Preferences > Sharing."
+    static let fileSharingNotice = "Shared folders require macOS 13 or later in the guest. On earlier versions, turn on File Sharing in System Preferences > Sharing."
 
     static let provisioningUnsupportedHostNotice = "Skip Setup Assistant requires macOS 27 or later."
 
@@ -94,10 +94,10 @@ public extension VBMacConfiguration {
             if rosettaInstalled() {
                 return nil
             } else {
-                return "Rosetta is not installed. Run `softwareupdate --install-rosetta` to install Rosetta."
+                return "To install Rosetta, run `softwareupdate --install-rosetta` in Terminal on your Mac."
             }
         } else {
-            return "Rosetta for Linux requires the host Mac to be running macOS 13 or later."
+            return "Rosetta for Linux requires macOS 13 or later on your Mac."
         }
     }
 }
@@ -141,7 +141,7 @@ public extension VBNetworkDevice {
         NSApplication.shared.hasEntitlement("com.apple.vm.networking")
     }
     
-    static let bridgeUnsupportedMessage = "Bridged network devices are not available in this build of the app."
+    static let bridgeUnsupportedMessage = "This version of VirtualBuddy doesn’t support bridged networking."
 }
 
 public extension VBDisplayDevice {

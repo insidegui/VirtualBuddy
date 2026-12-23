@@ -69,7 +69,7 @@ enum ControlClient {
         } catch is DecodingError {
             throw ControlError(.incompatibleVersion, "vbctl and the running copy of VirtualBuddy are different versions. Quit and reopen VirtualBuddy, then try again.")
         } catch {
-            throw ControlError(.unreachable, "Lost the connection to VirtualBuddy. Command-line access may have been turned off, or the app quit.")
+            throw ControlError(.unreachable, "Lost the connection to VirtualBuddy. The app may have quit or command-line access may be off.")
         }
     }
 
@@ -80,10 +80,10 @@ enum ControlClient {
 
         // The socket only exists while command-line access is on, so there's nothing to wait for when it's off.
         if CommandLineAccess.isDisabledByOrganization {
-            throw ControlError(.accessDisabled, "Command-line access is disabled by your organization.")
+            throw ControlError(.accessDisabled, "Your organization has turned off command-line access.")
         }
         guard CommandLineAccess.isEnabled else {
-            throw ControlError(.accessDisabled, "Command-line access is turned off. Enable it in VirtualBuddy Settings → Security.")
+            throw ControlError(.accessDisabled, "In VirtualBuddy, open Settings > Security and turn on “Allow vbctl to control VirtualBuddy.”")
         }
 
         var app = runningApplication
@@ -103,7 +103,7 @@ enum ControlClient {
             if let connection = try ControlConnection.open(url) { return connection }
             guard app?.isTerminated != true else { throw ControlError(.unreachable, "VirtualBuddy quit before it answered.") }
             guard ContinuousClock.now < deadline else {
-                throw ControlError(.unreachable, "VirtualBuddy isn't accepting command-line connections. Make sure command-line access is enabled in VirtualBuddy Settings → Security.")
+                throw ControlError(.unreachable, "VirtualBuddy isn’t accepting connections. Check “Allow vbctl to control VirtualBuddy” in Security settings.")
             }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -158,7 +158,7 @@ final class ControlConnection: Sendable {
             try socket.requirePeer(.currentApplication())
         } catch {
             socket.stop()
-            throw ControlError(.unreachable, "Couldn't verify that VirtualBuddy is what answered. Quit and reopen VirtualBuddy, then try again.")
+            throw ControlError(.unreachable, "Couldn’t verify the connection to VirtualBuddy. Quit and reopen VirtualBuddy, then try again.")
         }
         return ControlConnection(socket)
     }

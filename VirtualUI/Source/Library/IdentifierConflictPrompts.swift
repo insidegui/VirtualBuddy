@@ -92,7 +92,7 @@ struct IdentifierConflictText {
 
     /// For features that were asked to find one virtual machine and found several.
     var ambiguityError: String {
-        "\(subject) and \(others) share an identifier. Click a warning in the library to resolve the conflict."
+        "\(subject) and \(others) share an identifier. Click the warning in the library to resolve the conflict."
     }
 }
 

@@ -5,34 +5,34 @@
       "icon" : "checkmark.seal",
       "id" : "regular",
       "name" : "Release",
-      "note" : "Public, stable releases."
+      "note" : "Stable releases."
     },
     {
       "icon" : "wrench.and.screwdriver",
       "id" : "devbeta",
       "name" : "Developer Beta",
-      "note" : "Betas meant for developer testing."
+      "note" : "Beta releases for developers."
     }
   ],
   "deviceSupportVersions" : [
     {
       "id" : "device_support_macOS26_beta",
-      "instructions" : "Your Mac needs an update to install virtual machines that use this version of macOS.\n\nHere’s how you can install the update:\n\n1. Head over to the [Apple Developer downloads page](https:\/\/developer.apple.com\/download\/).\n2. Under “Operating Systems”, find “Device Support for macOS 26”.\n3. Click the link below that item.\n4. Double-click the downloaded DMG and open the installer. Follow the instructions.\n5. Quit and relaunch VirtualBuddy. Then, try again.\n\nInstalling the latest Xcode beta will also install the required update.",
+      "instructions" : "Install Device Support for macOS 26 on your Mac.\n\n1. In [Apple Developer Downloads](https:\/\/developer.apple.com\/download\/), find “Device Support for macOS 26” under Operating Systems.\n2. Download the disk image, double-click it, then open the installer and follow the instructions.\n3. Quit and reopen VirtualBuddy, then try again.\n\nA compatible Xcode beta also includes these files.",
       "mobileDeviceMinVersion" : "1810.0.0",
       "osVersion" : "26.0.0",
       "title" : "Device Support Update Required"
     },
     {
       "id" : "device_support_macOS27",
-      "instructions" : "Installing this version requires a Mac running macOS 26 or later with compatible Device Support.\n\nThis requirement only applies to installing a new macOS 27 virtual machine from scratch. If you have an existing macOS virtual machine, you can upgrade it to macOS 27 in System Settings → General → Software Update inside the virtual machine.\n\nYou can find instructions for how to enable macOS beta updates inside a virtual machine [in the VirtualBuddy repository](https:\/\/github.com\/insidegui\/VirtualBuddy\/discussions\/194).",
+      "instructions" : "To install macOS 27 from a restore image, your Mac needs macOS 26 or later and compatible device support.\n\nTo upgrade an existing virtual machine, open System Settings in the guest, click General, then click Software Update. See [macOS beta updates in a virtual machine](https:\/\/github.com\/insidegui\/VirtualBuddy\/discussions\/194).",
       "mobileDeviceMinVersion" : "1853.0.0",
       "osVersion" : "27.0.0",
-      "title" : "A Mac running macOS 26 or later with compatible device support is required"
+      "title" : "Requirements for Installing macOS 27"
     }
   ],
   "features" : [
     {
-      "detail" : "For previous versions, you can enable file sharing in System Preferences > Sharing.",
+      "detail" : "In a macOS 12 guest, turn on File Sharing in System Preferences > Sharing.",
       "id" : "file_sharing",
       "minVersionGuest" : "13.0.0",
       "minVersionHost" : "13.0.0",

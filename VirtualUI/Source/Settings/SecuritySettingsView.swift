@@ -87,13 +87,13 @@ struct SecuritySettingsView: View {
                 .disabled(!session.isUnlocked)
 
                 if let minimumLevel, minimumLevel > .reviewNone {
-                    ManagedRestrictionBannerView(title: "Your organization requires service tunnels to be reviewed.")
+                    ManagedRestrictionBannerView(title: "Your organization requires you to review service tunnels.")
                 }
 
                 SettingsCaption(effectiveLevel.explanation)
 
                 if session.rememberedTunnelCount == nil {
-                    SettingsCaption("VirtualBuddy can’t read the keychain. Review is required for every change.")
+                    SettingsCaption("VirtualBuddy can’t read the keychain. You’ll need to review each change.")
                 } else if let count = session.rememberedTunnelCount, count > 0 || effectiveLevel == .reviewNew {
                     Button("Forget Reviewed Tunnels…") { isConfirmingForget = true }
                         .disabled(!session.isUnlocked || count == 0)
@@ -111,7 +111,7 @@ struct SecuritySettingsView: View {
                 if commandLineAccessDisabled {
                     ManagedRestrictionBannerView(title: "Your organization has turned off command-line access.")
                 } else {
-                    SettingsCaption("Any process running under your account can use vbctl. Tunnel review rules still apply.")
+                    SettingsCaption("Any process running under your account can use vbctl.")
                 }
 
                 if session.isCommandLineAccessEnabled && !commandLineAccessDisabled {
@@ -130,7 +130,7 @@ struct SecuritySettingsView: View {
         }
         .onAppear { session.reload() }
         .alert(
-            "Review Fewer Service Tunnels?",
+            "Review fewer service tunnels?",
             isPresented: Binding { levelAwaitingConfirmation != nil } set: { if !$0 { levelAwaitingConfirmation = nil } },
             presenting: levelAwaitingConfirmation
         ) { level in
@@ -139,13 +139,13 @@ struct SecuritySettingsView: View {
         } message: { level in
             Text(level.explanation)
         }
-        .alert("Forget Reviewed Tunnels?", isPresented: $isConfirmingForget) {
+        .alert("Forget reviewed tunnels?", isPresented: $isConfirmingForget) {
             Button("Cancel", role: .cancel) { }
             Button("Forget", role: .destructive) {
                 perform { try session.forgetRememberedTunnels() }
             }
         } message: {
-            Text("Tunnels that rely on a previous review stop until you review them again, even in running virtual machines.")
+            Text("Any tunnel that depends on this list will stop, even in a running virtual machine. Review it again to resume connections.")
         }
     }
 
@@ -231,7 +231,7 @@ private struct CommandLineToolSettings: View {
                 Button("Install Command-Line Tool…") { install() }
                     .disabled(isInstalling)
                     .settingsButtonBelowCaption()
-                SettingsCaption("Links vbctl into a folder in your PATH.")
+                SettingsCaption("Creates a link to vbctl in a folder in your PATH.")
             }
         }
         .onAppear { status = installer.status() }
@@ -246,7 +246,7 @@ private struct CommandLineToolSettings: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: { command in
-            Text("Installing vbctl requires an administrator password. Run this command in Terminal.\n\n\(command)")
+            Text("Run this command in Terminal and enter an administrator password when prompted.\n\n\(command)")
         }
     }
 
@@ -278,11 +278,11 @@ private extension ServiceTunnelSecurityLevel {
     var explanation: LocalizedStringKey {
         switch self {
         case .reviewAll:
-            "VirtualBuddy asks before each virtual machine uses a new or unapproved tunnel on this Mac."
+            "VirtualBuddy asks you to approve new or unapproved tunnels separately for each virtual machine on this Mac."
         case .reviewNew:
-            "Approve each port or socket once for all virtual machines on this Mac."
+            "Once you approve a port or socket on this Mac, any virtual machine can use it in the same direction without asking."
         case .reviewNone:
-            "Virtual machines can create tunnels to any port or socket on this Mac without asking. Choose this only for trusted guests."
+            "Any virtual machine can open a tunnel to any port or socket on this Mac without asking. Choose this only if you trust all your guests."
         }
     }
 }
@@ -385,9 +385,11 @@ extension DeepLinkSentinel {
 
 #Preview("Security Settings") {
     SettingsScreen.preview(.security)
+        .frame(minHeight: 600)
 }
 
 #Preview("Security Settings (Automation On)") {
     SettingsScreen.preview(.security, securitySession: .preview(commandLineAccess: true, mcpAccess: true))
+        .frame(minHeight: 600)
 }
 #endif

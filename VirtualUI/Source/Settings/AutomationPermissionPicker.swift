@@ -5,8 +5,8 @@ import VirtualCore
 struct AutomationPermissionDescription: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("**View** allows screenshots, recordings, and screen waits. **Control** adds keyboard and pointer input.", bundle: #bundle)
-            Text("MCP can list approved virtual machines and check their status and display settings. With **Control**, it can also change display settings, resize windows, and start, pause, resume, or shut down virtual machines.", bundle: #bundle)
+            Text("**View** lets agents and scripts take screenshots, record video, and wait for screen changes. **Control** also lets them use the keyboard and pointer.", bundle: #bundle)
+            Text("With MCP, agents can list approved virtual machines and check their status and display settings. **Control** also lets agents change display settings, resize windows, and start, pause, resume, or shut down virtual machines.", bundle: #bundle)
         }
         .fixedSize(horizontal: false, vertical: true)
     }

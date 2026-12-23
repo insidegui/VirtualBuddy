@@ -36,14 +36,14 @@ struct NetworkConfigurationView: View {
             NetworkDevicePicker(hardware: $hardware, bridgedNetworkingDisabled: bridgedNetworkingDisabled)
 
             if bridgedNetworkingDisabled {
-                ManagedRestrictionBannerView(title: "Bridged networking is disabled by your organization.")
-                Text("Bridged adapters remain disconnected; select NAT to use networking.")
+                ManagedRestrictionBannerView(title: "Your organization has turned off bridged networking.")
+                Text("Bridged adapters stay disconnected. Select NAT to connect to a network.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             if hardware.networkDevices.isEmpty {
-                Text("This virtual machine will have no internet or local network access.")
+                Text("This virtual machine won’t have access to the internet or your local network.")
                     .foregroundColor(.secondary)
             } else {
                 macAddressField

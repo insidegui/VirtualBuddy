@@ -66,7 +66,7 @@ struct AutomationApprovalSheet: View {
             switch scope {
             case .machine(_, let sharing):
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Shared with this virtual machine:", bundle: #bundle)
+                    Text("Shared with this virtual machine", bundle: #bundle)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                     AutomationSharingList(sharing: sharing)
@@ -85,7 +85,7 @@ struct AutomationApprovalSheet: View {
                     sharingNote
                 }
             case .newMachines:
-                SettingsCaption("This applies when you create or duplicate a virtual machine. Existing permissions stay the same.")
+                SettingsCaption("This applies only to virtual machines you create or duplicate from now on.")
             }
 
             footer
@@ -96,7 +96,7 @@ struct AutomationApprovalSheet: View {
     }
 
     private var sharingNote: some View {
-        Text("Sharing settings can change. Tunnel review rules still apply.", bundle: #bundle)
+        Text("Sharing settings may change later. Tunnel review rules still apply.", bundle: #bundle)
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -126,15 +126,15 @@ struct AutomationApprovalSheet: View {
                 Group {
                     switch (scope, access) {
                     case (.machine, .control):
-                        Text("Agents and scripts with access can control this virtual machine, record its screen, and access its files, accounts, and services.", bundle: #bundle)
+                        Text("Agents and scripts can control this virtual machine and record its screen. They can use its files, accounts, and services.", bundle: #bundle)
                     case (.machine, _):
-                        Text("Agents and scripts with access can view and record this virtual machine’s screen.", bundle: #bundle)
+                        Text("Agents and scripts can view and record this virtual machine’s screen.", bundle: #bundle)
                     case (_, .control):
-                        Text("Agents and scripts can control these virtual machines, record their screens, and access their files, accounts, and services.", bundle: #bundle)
+                        Text("Agents and scripts can control these virtual machines and record their screens. They can access files, accounts, and services.", bundle: #bundle)
                     case (.library, _):
                         Text("Agents and scripts can view and record screens. Virtual machines with Control will switch to View.", bundle: #bundle)
                     default:
-                        Text("Agents and scripts can view and record the screens of new virtual machines.", bundle: #bundle)
+                        Text("Agents and scripts can view and record the screens of new virtual machines and access files, accounts, and services.", bundle: #bundle)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)

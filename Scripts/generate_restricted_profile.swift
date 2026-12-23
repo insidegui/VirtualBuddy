@@ -50,7 +50,7 @@ func makeProfile(domain: String) throws -> Data {
         "PayloadIdentifier": identifier,
         "PayloadUUID": UUID().uuidString,
         "PayloadDisplayName": "VirtualBuddy — Restrict All Managed Features (Testing)",
-        "PayloadDescription": "Disables developer features, service tunnels, shared folders, guest app mounting, USB passthrough, bridged networking, microphone input, and remote and automatic login during provisioning. Shut down and start VMs after installing or removing this test profile. Existing guest settings and installed guest apps are unaffected.",
+        "PayloadDescription": "This test profile blocks developer features, command-line and MCP access, service tunnels, folder sharing, the Guest disk, USB passthrough, bridged networking, and microphone input. It also blocks Remote Login and automatic login during account setup. Shut down and start virtual machines after installing or removing the profile. Existing guest settings and installed guest apps stay in place.",
         "PayloadScope": "System",
         "PayloadRemovalDisallowed": false,
         "PayloadContent": [payload]

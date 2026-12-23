@@ -78,7 +78,7 @@ private struct VMInfoContent: View {
                 Section {
                     Text("No Guest Information", bundle: #bundle).font(.headline)
                     if systemType == .mac {
-                        Text("Turn on guest integration and open the latest version of VirtualBuddyGuest in the virtual machine.", bundle: #bundle)
+                        Text("In Guest App settings, turn on “Enable VirtualBuddyGuest App” then open the latest VirtualBuddyGuest in the virtual machine.", bundle: #bundle)
                     } else {
                         Text("Guest information requires macOS and VirtualBuddyGuest.", bundle: #bundle)
                     }

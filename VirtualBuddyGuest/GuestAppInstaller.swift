@@ -54,7 +54,7 @@ final class GuestAppInstaller {
             logger.error("Install failed: \(error, privacy: .public)")
 
             throw CocoaError(.coderInvalidValue, userInfo: [
-                NSLocalizedDescriptionKey: "Failed to install the VirtualBuddyGuest app. This can occur if the Mac user account on the virtual machine can't write to /Applications.",
+                NSLocalizedDescriptionKey: "Couldn’t install VirtualBuddyGuest. Make sure your account in the virtual machine can save files in /Applications.",
                 NSUnderlyingErrorKey: error
             ])
         }

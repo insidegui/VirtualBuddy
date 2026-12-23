@@ -4,13 +4,13 @@
       {
         "id": "stable",
         "name": "Stable",
-        "note": "Public, stable releases.",
+        "note": "Stable releases.",
         "icon": "checkmark.seal"
       },
       {
         "id": "daily",
         "name": "Daily",
-        "note": "Daily builds meant for testing.",
+        "note": "Daily builds for testing.",
         "icon": "wrench.and.screwdriver"
       }
     ],

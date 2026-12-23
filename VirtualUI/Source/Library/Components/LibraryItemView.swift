@@ -283,7 +283,7 @@ struct LibraryItemView: View {
                 Text("Remove from Library")
             }
             .disabled(library.isExecuting(vm) || isDuplicating)
-            .help("Stop showing this virtual machine in the library, leaving its files where they are.")
+            .help("Remove this virtual machine from the library and keep its files in place.")
         }
 
         Button {
@@ -322,7 +322,7 @@ struct LibraryItemView: View {
                     Text("Create Base Image…")
                 }
                 .disabled(isDuplicating || issue != nil)
-                .help(issue ?? "Create a base image that new virtual machines can share the disk of.")
+                .help(issue ?? "Make a read-only copy of this boot disk for new virtual machines to share.")
             }
         }
     }
@@ -533,7 +533,7 @@ private struct SavedSessionLibraryBadge: View {
     }
 
     private var helpText: Text {
-        let explanation = descriptor.issue?.explanation ?? "This virtual machine is saved. Opening it and pressing Resume continues where you left off."
+        let explanation = descriptor.issue?.explanation ?? "Open the virtual machine and click Resume to pick up where you left off."
         if let date = descriptor.date {
             return Text("Saved \(date, format: .dateTime.year().month().day().hour().minute())\n\(explanation)", bundle: #bundle)
         } else {

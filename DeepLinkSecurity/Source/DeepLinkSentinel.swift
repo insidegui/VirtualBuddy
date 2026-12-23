@@ -101,7 +101,7 @@ public final class DeepLinkSentinel: ObservableObject {
         /// The descriptor says where its client was last seen, which isn't proof that the same client is still there.
         guard let client = try? DeepLinkClient(url: descriptor.url), client.id == descriptor.id else {
             guard result != .authorized else {
-                throw DeepLinkError("\(descriptor.displayName) can't be allowed because the app is no longer where it was, or was replaced by a different one. It will ask for permission the next time it opens a deep link.")
+                throw DeepLinkError("\(descriptor.displayName) has moved or been replaced. The next time it opens a deep link, VirtualBuddy will ask for permission again.")
             }
             /// There's no client left to record a decision for, so it's forgotten and has to ask again.
             try await managementStore.delete(descriptor)

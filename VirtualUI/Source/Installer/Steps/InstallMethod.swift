@@ -38,14 +38,14 @@ extension InstallMethod {
             case .localFile:
             switch type {
             case .mac:
-                return "Open custom IPSW file from local storage"
+                return "Open an IPSW file on your Mac"
             case .linux:
-                return "Open custom ISO file from local storage"
+                return "Open an ISO file on your Mac"
             }
             case .remoteOptions:
-                return "Download \(type.name) installer from a list of options"
+                return "Choose a \(type.name) installer from the catalog"
             case .remoteManual:
-                return "Download \(type.name) installer from a custom URL"
+                return "Download a \(type.name) installer from a URL"
         }
     }
 
@@ -72,10 +72,10 @@ extension VBGuestType {
     }
 
     var restoreImagePickerPrompt: String {
-        "Pick a \(name) Version to Install"
+        "Choose a Version of \(name)"
     }
 
     var installFinishedMessage: String {
-        "Your \(name) Virtual Machine is Ready!"
+        "Your \(name) Virtual Machine Is Ready"
     }
 }

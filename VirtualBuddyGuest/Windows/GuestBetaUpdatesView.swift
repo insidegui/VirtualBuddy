@@ -10,9 +10,17 @@ private struct BetaGuest {
 
     init() {
         let os = ProcessInfo.processInfo.operatingSystemVersion
-        version = SoftwareVersion(major: os.majorVersion, minor: os.minorVersion, patch: os.patchVersion)
-        build = Self.value("kern.osversion")
-        isVirtual = Self.value("hw.model")?.hasPrefix("VirtualMac") == true
+        self.init(
+            version: SoftwareVersion(major: os.majorVersion, minor: os.minorVersion, patch: os.patchVersion),
+            build: Self.value("kern.osversion"),
+            isVirtual: Self.value("hw.model")?.hasPrefix("VirtualMac") == true
+        )
+    }
+
+    init(version: SoftwareVersion, build: String?, isVirtual: Bool) {
+        self.version = version
+        self.build = build
+        self.isVirtual = isVirtual
     }
 
     private static func value(_ name: String) -> String? {
@@ -32,9 +40,9 @@ private struct BetaGuest {
     }
 }
 
-struct GuestBetaUpdatesView: View {
-    let session: GuestHostSession
-    private let guest = BetaGuest()
+public struct GuestBetaUpdatesView: View {
+    private let session: GuestHostSession?
+    private let guest: BetaGuest
     private let logger = Logger(subsystem: "codes.rambo.VirtualBuddyGuest", category: "BetaUpdates")
     private let softwareUpdate = "x-apple.systempreferences:com.apple.Software-Update-Settings.extension"
 
@@ -48,6 +56,16 @@ struct GuestBetaUpdatesView: View {
     @State private var working = false
     @State private var operation: Task<Void, Never>?
 
+    public init(session: GuestHostSession) {
+        self.init(session: session, guest: BetaGuest())
+    }
+
+    private init(session: GuestHostSession?, guest: BetaGuest, catalog: BetaProfileCatalog? = nil) {
+        self.session = session
+        self.guest = guest
+        _catalog = State(initialValue: catalog)
+    }
+
     private var previous: BetaProfile? {
         guard let lastReviewed else { return nil }
         return try? JSONDecoder().decode(BetaProfile.self, from: lastReviewed)
@@ -57,7 +75,7 @@ struct GuestBetaUpdatesView: View {
         catalog?.matches(version: guest.version, build: guest.build) ?? []
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 Image(systemName: "gear.badge")
@@ -67,8 +85,12 @@ struct GuestBetaUpdatesView: View {
                     Text("macOS \(guest.version.shortDescription)").font(.title2.bold())
                     if let build = guest.build { Text("Build \(build)").foregroundStyle(.secondary) }
                 }
+
                 Spacer()
-                Button("Beta Updates in System Settings…") { openSettings(beta: true) }
+
+                Button("Open Software Update") {
+                    openSettings()
+                }
             }
             .padding(20)
             Divider()
@@ -76,7 +98,7 @@ struct GuestBetaUpdatesView: View {
                 Section {
                     if !guest.isVirtual {
                         Text("Beta profiles are only available in a virtual machine.")
-                    } else if session.betaProfileSession == nil {
+                    } else if let session, session.betaProfileSession == nil {
                         Text(session.isConnected ? "Update VirtualBuddy on the host to get beta profiles." : "Connect to VirtualBuddy to get beta profiles.")
                     } else if choices.isEmpty, !working, error == nil {
                         Text("No beta profiles are available for this build.")
@@ -89,7 +111,7 @@ struct GuestBetaUpdatesView: View {
                             Text(rule.targetMajor > guest.version.major ? "Upgrade to \(rule.name)" : rule.name)
                             if let previous, message == nil {
                                 if previous.sha384 == rule.sha384 {
-                                    Text("Previously reviewed. Check Software Update if already installed.")
+                                    Text("You’ve reviewed this profile. If you installed it, open Software Update.")
                                 } else if previous.targetMajor == rule.targetMajor {
                                     Text("A different profile is available for this beta.")
                                 }
@@ -111,45 +133,41 @@ struct GuestBetaUpdatesView: View {
                         Button("Refresh Profiles", systemImage: "arrow.clockwise") { load(refresh: true) }
                             .labelStyle(.iconOnly)
                             .help("Refresh Profiles")
-                            .disabled(working || !guest.isVirtual || session.betaProfileSession == nil)
+                            .disabled(working || !guest.isVirtual || session?.betaProfileSession == nil)
                     }
                 } footer: {
-                    Text("Availability depends on Apple and the macOS build.")
+                    Text("Apple determines which updates are available for this build of macOS.")
                 }
 
-                Section {
-                    if let previous {
+                if let previous {
+                    Section {
                         LabeledContent("Last reviewed", value: previous.name)
                         if let catalog, !catalog.profiles.contains(where: { $0.sha384 == previous.sha384 }) {
                             Text("This profile is no longer offered. Remove it if it’s installed.")
                         }
                         Button("Forget Choice") { lastReviewed = nil }
-                            .help("Clears the saved choice without removing any installed profile.")
+                            .help("Forget this choice and leave any installed profile in place.")
                     }
-                    DisclosureGroup("How to Remove the Profile", isExpanded: $showRemoval) {
-                        Text("In System Settings → General → Device Management, select “\(BetaProfileSettings.name)” and remove it. This keeps the installed version of macOS.")
-                            .fixedSize(horizontal: false, vertical: true)
-                        deviceManagementButton
-                    }
+                }
+
+                Section {
+                    Text("In System Settings > General > Device Management, select “\(BetaProfileSettings.name)” and remove it.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    deviceManagementButton
+                } header: {
+                    Text("How to Remove the Profile")
                 }
             }
             .formStyle(.grouped)
-            Divider()
-            HStack {
-                Link("Troubleshooting", destination: URL(string: "https://github.com/insidegui/VirtualBuddy/discussions/194")!)
-                Spacer()
-                Button("Open Software Update") { openSettings(beta: false) }
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(16)
         }
         .frame(minWidth: 530, idealWidth: 560, minHeight: 430, idealHeight: 500)
-        .onChange(of: session.betaProfileSession, initial: true) { _, _ in load(refresh: false) }
+        .onChange(of: session?.betaProfileSession, initial: true) { _, _ in load(refresh: false) }
         .onDisappear { operation?.cancel() }
         .alert("Review \(pending?.name ?? "Beta") Profile?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }
         ), presenting: pending) { rule in
             Button("Continue") { review(rule) }
+                .disabled(session == nil)
             Button("Cancel", role: .cancel) {}
         } message: { rule in
             Text(reviewMessage(rule))
@@ -157,26 +175,28 @@ struct GuestBetaUpdatesView: View {
     }
 
     private func reviewMessage(_ rule: BetaProfile) -> String {
-        var text = "The host will request the selected profile. Your Apple Account and VM details aren’t sent to the catalog. Check the signer in System Settings before installing.\n\n\(BetaProfileSignature.publisher)\n\nThis changes update checks for all users. You can remove the profile in Device Management."
+        var text = "The host Mac will request this profile without sending your Apple Account or virtual machine details to the catalog. Before installing it, check that System Settings shows this signer.\n\n\(BetaProfileSignature.publisher)\n\nThe profile changes update checks for everyone who uses this virtual machine. You can remove it in Device Management."
         if guest.hasUpdateSettings || previous.map({ $0.sha384 != rule.sha384 }) == true {
-            text += "\n\nCheck for existing update settings first. Installing may replace a previous VirtualBuddy profile. Avoid conflicting profiles or manual overrides."
+            text += "\n\nCheck for conflicting profiles or manual update settings first. Installing this profile may replace an earlier VirtualBuddy profile."
         }
         return text
     }
 
-    private func openSettings(beta: Bool) {
-        let url = URL(string: softwareUpdate + (beta ? "?action=showBetaUpdates" : ""))!
+    private func openSettings() {
+        let url = URL(string: softwareUpdate)!
         if !NSWorkspace.shared.open(url) { error = "Open Software Update in System Settings." }
     }
 
     private var deviceManagementButton: some View {
         Button("Open Device Management") {
             let url = URL(string: "x-apple.systempreferences:com.apple.Profiles-Settings.extension")!
-            if !NSWorkspace.shared.open(url) { error = "Open General → Device Management in System Settings." }
+            if !NSWorkspace.shared.open(url) { error = "In System Settings, click General, then click Device Management." }
         }
+        .buttonStyle(.link)
     }
 
     private func load(refresh: Bool) {
+        guard let session else { return }
         operation?.cancel()
         pending = nil
         catalog = nil
@@ -194,7 +214,7 @@ struct GuestBetaUpdatesView: View {
     }
 
     private func review(_ rule: BetaProfile) {
-        guard let token = session.betaProfileSession, let catalog, choices.contains(rule), !working else { return }
+        guard let session, let token = session.betaProfileSession, let catalog, choices.contains(rule), !working else { return }
         perform(token) {
             let bytes = try await session.fetchBetaProfile(.profile(id: rule.id, revision: catalog.revision, sha384: rule.sha384), session: token)
             let current = BetaGuest()
@@ -208,7 +228,7 @@ struct GuestBetaUpdatesView: View {
             guard session.betaProfileSession == token else { throw BetaProfileError.stale }
             try Self.openProfile(bytes)
             lastReviewed = try JSONEncoder().encode(rule)
-            message = "Profile ready for review. In Device Management, double-click “\(BetaProfileSettings.name)” and install it. Then open Software Update."
+            message = "In Device Management, double-click “\(BetaProfileSettings.name)” to review and install it. Then open Software Update."
             logger.info("Opened verified beta profile \(rule.sha384, privacy: .public) for review.")
         }
     }
@@ -222,7 +242,7 @@ struct GuestBetaUpdatesView: View {
             do {
                 try await action()
             } catch {
-                guard !Task.isCancelled, session.betaProfileSession == token else { return }
+                guard !Task.isCancelled, session?.betaProfileSession == token else { return }
                 self.error = error.localizedDescription
                 logger.error("Beta profiles: \(error.localizedDescription, privacy: .public)")
             }
@@ -247,3 +267,43 @@ struct GuestBetaUpdatesView: View {
         }
     }
 }
+
+#if DEBUG
+extension GuestBetaUpdatesView {
+    fileprivate static func preview(
+        isVirtual: Bool = true,
+        session: GuestHostSession? = nil,
+        catalog: BetaProfileCatalog? = nil
+    ) -> some View {
+        GuestBetaUpdatesView(
+            session: session,
+            guest: BetaGuest(version: SoftwareVersion(major: 26, minor: 5), build: "25F71", isVirtual: isVirtual),
+            catalog: catalog
+        )
+        .defaultAppStorage(UserDefaults(suiteName: "codes.rambo.VirtualBuddyGuest.BetaUpdatesPreview")!)
+        .frame(width: 560, height: 500)
+    }
+}
+
+#Preview("Available Profiles") {
+    let source = BetaProfile.Source(min: SoftwareVersion(major: 26), maxExclusive: SoftwareVersion(major: 27))
+    let profiles = [26, 27].map { major in
+        BetaProfile(
+            id: "macos-\(major)-developer-beta",
+            targetMajor: major,
+            channel: "devbeta",
+            source: source,
+            signedProfile: Data([UInt8(major)])
+        )
+    }
+    GuestBetaUpdatesView.preview(catalog: BetaProfileCatalog(revision: 1, profiles: profiles, expiresAt: nil))
+}
+
+#Preview("Host Disconnected") {
+    GuestBetaUpdatesView.preview(session: GuestHostSession())
+}
+
+#Preview("Outside a Virtual Machine") {
+    GuestBetaUpdatesView.preview(isVirtual: false)
+}
+#endif

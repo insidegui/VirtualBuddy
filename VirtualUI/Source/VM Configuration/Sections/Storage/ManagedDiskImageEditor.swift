@@ -68,12 +68,12 @@ struct ManagedDiskImageEditor: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 if !isExistingDiskImage, !isBootVolume {
-                    Text("You'll have to use Disk Utility in the guest operating system to initialize the disk image. If you see an error after it boots up, choose the \"Initialize\" option.")
+                    Text("Initialize the disk in the guest before you use it. In a macOS guest, click Initialize if prompted.")
                         .foregroundColor(.yellow)
                 }
 
                 if isExistingDiskImage && canResize {
-                    Text("This \(image.format.displayName) can be expanded. After resizing, the added space must be claimed inside the guest operating system.")
+                    Text("After expanding the disk image, resize the volume in the guest to use the extra space.")
                         .foregroundColor(.blue)
                 }
 
@@ -110,7 +110,7 @@ struct ManagedDiskImageEditor: View {
                 onSave(newValue)
             }
         }
-        .alert("Resize Disk Image", isPresented: $showResizeConfirmation) {
+        .alert("Resize the disk image?", isPresented: $showResizeConfirmation) {
             Button("Cancel", role: .cancel) {
                 image.size = minimumSize
             }
@@ -120,32 +120,29 @@ struct ManagedDiskImageEditor: View {
                 onSave(image)
             }
         } message: {
-            Text("This will resize the disk image from \(formatter.string(fromByteCount: Int64(minimumSize))) to \(formatter.string(fromByteCount: Int64(newSize))). The resize will run automatically the next time the virtual machine starts and may take some time. This operation cannot be undone.")
+            Text("The next time the virtual machine starts, VirtualBuddy will expand the disk image from \(formatter.string(fromByteCount: Int64(minimumSize))) to \(formatter.string(fromByteCount: Int64(newSize))). This may take a while. You can’t undo this change.")
         }
     }
 
     private var sizeMessagePrefix: String? {
-        VBSettingsContainer.current.isLibraryInAPFSVolume ? "The storage space you make available for the disk won't be used immediately, only the space that's used by the virtual machine will be consumed. " : nil
+        VBSettingsContainer.current.isLibraryInAPFSVolume ? "On APFS, the disk image uses space as you write data to it." : nil
     }
 
     private var sizeChangeInfo: String {
-        switch (isBootVolume, canResize) {
-        case (true, true):
-            "Boot disk can be expanded, but not shrunk. Choose your size carefully."
-        case (true, false):
-            "Be sure to reserve enough space, since it won't be possible to change the size of the disk later."
-        case (false, true):
-            "This disk can be expanded to a larger size, but cannot be shrunk."
-        case (false, false):
-            "It's not possible to change the size of an existing storage device."
+        if image.canBeResized {
+            "You can increase the size of this disk, but you can’t make it smaller."
+        } else if isExistingDiskImage {
+            "VirtualBuddy can’t resize this disk."
+        } else {
+            "Choose enough space for your files. You can’t resize this disk after you create it."
         }
     }
     
     private var sizeMessage: String {
-        if isExistingDiskImage {
-            sizeChangeInfo
+        if !isExistingDiskImage, let sizeMessagePrefix {
+            "\(sizeMessagePrefix) \(sizeChangeInfo)"
         } else {
-            "\(sizeMessagePrefix ?? "")After adding the storage device, it won't be possible to change the size of its disk image with VirtualBuddy."
+            sizeChangeInfo
         }
     }
 
@@ -158,7 +155,7 @@ struct ManagedDiskImageEditor: View {
             volumeDescription = "where your library is stored"
         }
 
-        return "The volume \(volumeDescription) doesn't have enough free space to fit the full size of the disk image."
+        return "The disk image could grow larger than the space available on the volume \(volumeDescription)."
     }
 }
 

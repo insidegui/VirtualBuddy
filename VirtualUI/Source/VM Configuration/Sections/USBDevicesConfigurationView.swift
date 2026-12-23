@@ -114,13 +114,13 @@ struct USBDevicesConfigurationView: View {
             }
 
             if usbPassthroughDisabled {
-                ManagedRestrictionBannerView(title: "USB passthrough is disabled by your organization.")
+                ManagedRestrictionBannerView(title: "Your organization has turned off USB passthrough.")
             }
 
             Text("""
-            When the virtual machine is running, use the Accessory Access menu in the menu bar to grant VirtualBuddy access to a device.
+            Start the virtual machine, then use the Accessory Access menu on your Mac to give VirtualBuddy access to a device.
             
-            Devices that have isochronous endpoints (such as iPhones) are not supported. 
+            VirtualBuddy doesn’t support devices with isochronous endpoints, such as iPhone.
             """)
                 .foregroundStyle(.secondary)
 
@@ -137,7 +137,7 @@ struct USBDevicesConfigurationView: View {
     @ViewBuilder
     private var emptyOverlay: some View {
         if hardware.usbDevices.isEmpty {
-            Text("No host USB devices are configured\nfor this virtual machine.")
+            Text("No USB devices added.")
                 .multilineTextAlignment(.center)
 
             Menu {
@@ -460,14 +460,14 @@ private struct USBDeviceManualEntrySheet: View {
                         }
                 }
 
-                Text("Enter decimal values such as 1452, or hexadecimal values such as 0x05AC. IDs must be between 0 and 65535.")
+                Text("Enter IDs from 0 to 65535 in decimal (1452) or hexadecimal (0x05AC).")
                     .foregroundStyle(.secondary)
 
                 if vendorIDValidation.isInvalid || productIDValidation.isInvalid {
                     Text("Enter a valid USB vendor ID and product ID.")
                         .foregroundStyle(.red)
                 } else if isDuplicate {
-                    Text("This USB device is already in the configuration.")
+                    Text("You’ve already added this USB device.")
                         .foregroundStyle(.yellow)
                 }
             }

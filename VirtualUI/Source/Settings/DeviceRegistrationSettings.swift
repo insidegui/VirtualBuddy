@@ -39,7 +39,7 @@ struct DeviceRegistrationSettings: View {
                 }
             }
             Button("Add Team API Key…") { editing = true }
-            SettingsCaption("Use an App Store Connect team key to register virtual machines. VirtualBuddy stores the key in your keychain and asks for Touch ID or your password before using it.")
+            SettingsCaption("Use an App Store Connect team API key to register virtual machines with your developer account.")
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
         }
         .task { await reload() }
@@ -53,7 +53,7 @@ struct DeviceRegistrationSettings: View {
                     catch { self.error = error.localizedDescription }
                 }
             }
-        } message: { _ in Text("Your registered devices and the key in App Store Connect are unaffected.") }
+        } message: { _ in Text("This removes the API key from VirtualBuddy. The key is not deleted in App Store Connect.") }
     }
 
     private func reload() async {

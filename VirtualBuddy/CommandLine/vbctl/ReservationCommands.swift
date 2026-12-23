@@ -43,7 +43,7 @@ extension VBCtl {
 
     struct Release: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Release the reservation. Keep borrowed VMs and trash disposable VMs by default."
+            abstract: "Release the reservation. By default, keep borrowed VMs and move disposable VMs to the Trash."
         )
 
         @Flag(help: "Keep the virtual machine even if it was created with --create.")

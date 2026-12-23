@@ -17,21 +17,21 @@ public enum BaseImageError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .requiresNewerSystem:
-            "Virtual machines created from a base image require macOS 27 or later."
+            "To use a base image, your Mac needs macOS 27 or later."
         case .baseImageNotFound(let name):
-            "The base image “\(name)” that this virtual machine was created from can’t be found. Put it back in the library to use this virtual machine."
+            "Return the missing base image “\(name)” to the library to use this virtual machine."
         case .diskImageMissing(let name):
             "The base image “\(name)” is missing its disk image."
         case .baseImageChanged(let name):
-            "The disk of this virtual machine no longer matches the base image “\(name)”. Reset the virtual machine to its base image to use it again."
+            "The boot disk no longer matches “\(name)”. Resetting to that base image lets you use this virtual machine again, but deletes its boot disk changes."
         case .createdByNewerVersion(let name):
             "The base image “\(name)” was created by a newer version of VirtualBuddy."
         case .overlayMissing:
-            "The disk image of this virtual machine does not exist."
+            "This virtual machine’s disk image is missing."
         case .notEligible(let reason):
             reason
         case .nameInUse(let name):
-            "There’s already a base image named “\(name)”. Please choose a different name."
+            "A base image named “\(name)” already exists. Choose another name."
         case .inUse(let name, let virtualMachines):
             "The base image “\(name)” can’t be removed because it’s used by \(ListFormatter.localizedString(byJoining: virtualMachines.map { "“\($0)”" }))."
         case .notLinked(let name):

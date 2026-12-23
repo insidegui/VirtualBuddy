@@ -20,7 +20,7 @@ public struct MCPAgentApproval: View {
                     Text("Allow “\(agent.name)” to use VirtualBuddy?", bundle: #bundle)
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
-                    Text("This agent can view or control virtual machines according to your automation permissions.", bundle: #bundle)
+                    Text("Your automation permissions determine which virtual machines this agent can view or control.", bundle: #bundle)
                 }
             }
             MCPAgentDetails(agent: agent)
@@ -166,7 +166,7 @@ struct MCPAgentSettings: View {
             } else if session.allowsAnyMCPAgent {
                 SettingsCaption("All agents can connect. Turn off “Allow any agent” to use this list.")
             } else {
-                SettingsCaption("VirtualBuddy asks before a new agent accesses your virtual machines. Removing an agent ends its access.")
+                SettingsCaption("VirtualBuddy asks for approval the first time an agent connects.")
             }
             if let error { Text(verbatim: error).foregroundStyle(.red) }
             HStack {

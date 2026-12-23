@@ -162,7 +162,7 @@ public final class VMUSBDeviceController {
     private func attach(deviceID: Device.ID) async throws {
         guard !VirtualBuddyManagedPreferences.usbPassthroughDisabled else {
             logger.notice("USB attachment denied by DisableUSBPassthrough")
-            throw Failure("USB passthrough is disabled by your organization.")
+            throw Failure("Your organization has turned off USB passthrough.")
         }
         guard let accessory = accessories[deviceID] else {
             throw Failure("The USB device is no longer available.")

@@ -122,7 +122,7 @@ private struct GuestAppStatusDetail: View {
                 Divider()
 
                 if guestAppMountingDisabled {
-                    ManagedRestrictionBannerView(title: "Guest app mounting is disabled by your organization.")
+                    ManagedRestrictionBannerView(title: "Your organization prevents VirtualBuddy from mounting the Guest disk.")
                 } else {
                     installTutorial
                 }
@@ -136,7 +136,7 @@ private struct GuestAppStatusDetail: View {
     private static let installSteps = [
         "Open a Finder window in the virtual machine.",
         "Select the “Guest” disk in the Finder sidebar.",
-        "Double-click the VirtualBuddyGuest app icon."
+        "Double-click VirtualBuddyGuest."
     ]
 
     @ViewBuilder
@@ -157,7 +157,7 @@ private struct GuestAppStatusDetail: View {
         }
 
         if status == .disconnected {
-            Text("If VirtualBuddyGuest is already installed, make sure it’s running in the virtual machine.")
+            Text("If you’ve already installed VirtualBuddyGuest, open it in the virtual machine.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -216,7 +216,7 @@ private struct GuestAppearanceControls: View {
                 .disabled(isDarkModeEnabled == nil)
 
             if isDarkModeEnabled == nil {
-                Text("Appearance controls require an up-to-date VirtualBuddyGuest app running in the virtual machine.")
+                Text("To change the guest’s appearance, open the latest VirtualBuddyGuest in the virtual machine.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if automaticallySync {
@@ -272,11 +272,11 @@ private extension GuestAppIssue {
     var explanation: String {
         switch self {
         case .needsRestartToUpdate:
-            "Restarting macOS won’t install the update. After this update, the new version can update itself automatically without restarting."
+            "Choosing Restart in macOS won’t install this update. After this update, VirtualBuddyGuest can update itself."
         case .needsManualUpdate:
-            "VirtualBuddyGuest couldn’t update itself. The new version can update automatically."
+            "VirtualBuddyGuest couldn’t install this update automatically."
         case .diskImageUnavailable(let reason):
-            "This virtual machine is running without the “Guest” disk. \(reason)"
+            "The Guest disk couldn’t be mounted. \(reason)"
         }
     }
 }
@@ -284,7 +284,7 @@ private extension GuestAppIssue {
 private extension GuestAppConnectionStatus {
     var title: String {
         switch self {
-        case .disabled: "VirtualBuddyGuest Is Disabled"
+        case .disabled: "VirtualBuddyGuest Is Off"
         case .unknown: "VirtualBuddyGuest"
         case .disconnected: "VirtualBuddyGuest Is Not Connected"
         case .connected: "VirtualBuddyGuest Is Connected"
@@ -294,11 +294,11 @@ private extension GuestAppConnectionStatus {
     var explanation: String {
         switch self {
         case .disabled:
-            "VirtualBuddyGuest is turned off for this virtual machine. To use it, shut down the virtual machine, then turn on “Enable VirtualBuddyGuest App” in the Guest App settings."
+            "Shut down the virtual machine, then turn on “Enable VirtualBuddyGuest App” in Guest App settings."
         case .unknown:
-            "This virtual machine uses a legacy version of VirtualBuddyGuest. It mounts shared folders automatically, but can’t report its status to VirtualBuddy."
+            "This legacy version mounts shared folders automatically. It can’t report its status to VirtualBuddy."
         case .disconnected:
-            "VirtualBuddyGuest mounts shared folders automatically when it’s running in the virtual machine."
+            "Open VirtualBuddyGuest in the virtual machine to mount shared folders automatically."
         case .connected:
             "Shared folders are mounted automatically."
         }

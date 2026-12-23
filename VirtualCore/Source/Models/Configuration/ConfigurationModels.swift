@@ -712,15 +712,15 @@ public extension VBMacConfiguration {
     mutating func addSharedFolder(with url: URL) throws -> VBSharedFolder {
         guard !VirtualBuddyManagedPreferences.sharedFoldersDisabled else {
             VirtualBuddyManagedPreferences.logger.notice("Adding a shared folder denied by DisableSharedFolders")
-            throw Failure("Shared folders are disabled by your organization.")
+            throw Failure("Your organization has turned off folder sharing.")
         }
 
         guard url.isReadableDirectory else {
-            throw Failure("VirtualBuddy couldn't access the selected location, or it is not a directory.")
+            throw Failure("Choose a folder that VirtualBuddy can access.")
         }
 
         guard !hasSharedFolder(with: url) else {
-            throw Failure("That directory is already in the shared folders.")
+            throw Failure("You’re already sharing this folder.")
         }
 
         /// Figure out how many "Folder", "Folder 1", "Folder 2", and so on we have in the shared folders collection.
@@ -765,9 +765,9 @@ public extension VBSharedFolder {
     var errorMessage: String? {
         guard !url.isReadableDirectory else { return nil }
         if let externalVolumeURL, !externalVolumeURL.isReadableDirectory {
-            return "This directory is in a removable volume that's not currently available."
+            return "Reconnect the volume that contains this folder."
         } else {
-            return "This directory doesn't exist, or VirtualBuddy can't read it right now."
+            return "This folder is missing or VirtualBuddy can’t access it."
         }
     }
 

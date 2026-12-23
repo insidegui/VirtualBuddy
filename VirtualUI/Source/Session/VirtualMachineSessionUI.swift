@@ -203,7 +203,7 @@ public final class VirtualMachineSessionUI: ObservableObject {
             guard controller.canStart else {
                 let alert = NSAlert()
                 alert.messageText = "Virtual Machine Already in Use"
-                alert.informativeText = "\"\(virtualMachine.name)\" is already in use. Please shut down the virtual machine before starting it with the new options."
+                alert.informativeText = "Shut down “\(virtualMachine.name)” before starting it with different options."
                 alert.addButton(withTitle: "OK")
                 alert.runModal()
                 return
@@ -551,7 +551,7 @@ private struct VirtualMachineNetworkCommands: View {
             Divider()
 
             if bridgedNetworkingDisabled {
-                Text("Bridged networking is disabled by your organization.")
+                Text("Your organization has turned off bridged networking.")
             }
 
             let availableInterfaces = controller?.availableBridgeInterfaces ?? []
@@ -619,7 +619,7 @@ private struct VirtualMachineUSBCommands: View {
     var body: some View {
         Menu {
             if usbPassthroughDisabled {
-                Text("USB passthrough is disabled by your organization.")
+                Text("Your organization has turned off USB passthrough.")
             }
             if let registrationErrorMessage = deviceController?.registrationErrorMessage {
                 Button {

@@ -90,7 +90,7 @@ struct ResolveIdentifierConflictSheet: View {
             consequence = "VirtualBuddy needs a unique identifier for each virtual machine."
         }
 
-        return "Finder copies keep the original identifier. \(consequence) Changing it leaves the contents intact."
+        return "Copies made in Finder keep the original identifier. \(consequence) Virtual machine contents are not affected, but existing scripts that reference it by name will have to be updated."
     }
 
     var body: some View {
@@ -153,7 +153,7 @@ struct AddCopyIdentifierConflictSheet: View {
     var body: some View {
         PromptSheetLayout(
             symbol: "plus.square.on.square",
-            title: "Add as a Separate Virtual Machine?",
+            title: "Add as a separate virtual machine?",
             subtitle: "A virtual machine in your library has the same identifier.",
             confirmTitle: "Add and Open",
             onCancel: { onFinish(false) },

@@ -48,16 +48,16 @@ struct VMSessionConfigurationView: View {
             /// The boot mode of a saved session can't change. Discarding the session is the way to boot differently.
             Group {
                 if showInstallDeviceOption {
-                    Toggle("Boot on install drive", isOn: $controller.options.bootOnInstallDevice)
+                    Toggle("Start up from the installation disk", isOn: $controller.options.bootOnInstallDevice)
                 }
 
                 if showRecoveryModeOption {
-                    Toggle("Boot in recovery mode", isOn: $controller.options.bootInRecoveryMode)
+                    Toggle("Start up in macOS Recovery", isOn: $controller.options.bootInRecoveryMode)
                         .disabled(controller.options.bootInDFUMode)
                 }
 
                 if showDFUOption {
-                    Toggle("Boot in DFU mode", isOn: $controller.options.bootInDFUMode)
+                    Toggle("Start up in DFU mode", isOn: $controller.options.bootInDFUMode)
                         .disabled(controller.options.bootInRecoveryMode)
                 }
             }

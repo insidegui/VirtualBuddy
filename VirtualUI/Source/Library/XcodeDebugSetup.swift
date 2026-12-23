@@ -54,7 +54,7 @@ private struct DebugCacheProgressSheet: View {
 
     var body: some View {
         XcodeRunSheet(title: "Preparing Debugging Symbols",
-                      subtitle: "Xcode uses these symbols to show system functions when debugging macOS \(system).") {
+                      subtitle: "Xcode uses these symbols when debugging macOS \(system).") {
             XcodeRunRow(symbol: "shippingbox", title: detail) {
                 HStack {
                     ProgressView(value: fraction)
@@ -132,7 +132,7 @@ private struct DebugCacheList: View {
                     }
                 }
             }
-            SettingsCaption("These symbols are used by Xcode when debugging an app running in a virtual machine.")
+            SettingsCaption("Xcode uses these symbols to identify system functions in the guest.")
         }
     }
 }

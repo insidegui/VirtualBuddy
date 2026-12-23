@@ -81,7 +81,7 @@ struct DeepLinkAuthDialog: View {
                     .offset(x: 8, y: 8)
             }
 
-            Text("\"\(appName)\" would like to access and control your virtual machines in VirtualBuddy.")
+            Text("Allow “\(appName)” to access and control your virtual machines in VirtualBuddy?")
                 .lineLimit(nil)
                 .font(.headline)
                 .multilineTextAlignment(.center)
@@ -93,7 +93,7 @@ struct DeepLinkAuthDialog: View {
                 Button(role: .cancel) {
                     response(false)
                 } label: {
-                    Text("Don't Allow")
+                    Text("Don’t Allow")
                         .frame(maxWidth: .infinity)
                 }
                 .keyboardShortcut(.cancelAction)

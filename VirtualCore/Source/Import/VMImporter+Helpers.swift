@@ -10,7 +10,7 @@ extension VMImporter {
             .appendingPathExtension(VBVirtualMachine.bundleExtension)
 
         guard !vmURL.isReadableDirectory else {
-            throw "You already have a virtual machine named \(name.quoted). If you’d like to import this virtual machine from \(appName), please rename it first."
+            throw "You already have a virtual machine named \(name.quoted). Rename the virtual machine in \(appName) before importing it."
         }
 
         let model = try VBVirtualMachine(bundleURL: vmURL, createIfNeeded: true)

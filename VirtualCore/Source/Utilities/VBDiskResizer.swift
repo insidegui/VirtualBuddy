@@ -21,9 +21,9 @@ public enum VBDiskResizeError: LocalizedError {
         case .diskImageNotFound(let url):
             return "Disk image not found at path: \(url.path)"
         case .unsupportedImageFormat(let format):
-            return "Resizing is not supported for \(format.displayName) format"
+            return "VirtualBuddy can’t resize disk images in \(format.displayName) format."
         case .cannotShrinkDisk:
-            return "Cannot shrink disk image. Only expansion is supported for safety reasons."
+            return "You can expand a disk image, but you can’t make it smaller."
         case .systemCommandFailed(let command, let exitCode):
             return "System command '\(command)' failed with exit code \(exitCode)"
         }

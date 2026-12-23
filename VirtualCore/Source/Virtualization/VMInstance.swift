@@ -587,7 +587,7 @@ public final class VMInstance: NSObject, ObservableObject {
         }
         let vm = try ensureVM()
         guard vm.state == .running || vm.state == .paused else {
-            throw Failure("Display settings can't be changed in the virtual machine's current state.")
+            throw Failure("You can’t change display settings in the virtual machine’s current state.")
         }
         let devices = runtimeModel.configuration.hardware.displayDevices
         guard let index = devices.firstIndex(where: { $0.id == requested.id }) else {
@@ -618,11 +618,11 @@ public final class VMInstance: NSObject, ObservableObject {
     /// persistence, and updating the runtime model used by the next saved-session capture.
     func updateSharedFolders(_ folders: [VBSharedFolder], persist: () throws -> Void) throws {
         guard !VirtualBuddyManagedPreferences.sharedFoldersDisabled else {
-            throw Failure("Shared folders are disabled by your organization.")
+            throw Failure("Your organization has turned off folder sharing.")
         }
         let vm = try ensureVM()
         guard vm.state == .running || vm.state == .paused, let device = sharedFoldersDevice else {
-            throw Failure("Shared folders can't be changed in the virtual machine's current state.")
+            throw Failure("You can’t change shared folders in the virtual machine’s current state.")
         }
 
         var configuration = runtimeModel.configuration
@@ -842,7 +842,7 @@ public final class VMInstance: NSObject, ObservableObject {
     /// transaction and the configuration is the one that was captured when the session was saved.
     func restoreSession(_ preparation: SavedSessionRestorePreparation, onConstructed: (VZVirtualMachine) -> Void) async throws {
         if preparation.guestAdditionsMediaURL != nil, VirtualBuddyManagedPreferences.guestAppDisabled {
-            throw SavedSessionError.policyBlocksResume("The guest app disk image was attached when this session was saved, but it's now disabled by your organization. Discard the saved session to start this virtual machine.")
+            throw SavedSessionError.policyBlocksResume("This session needs the Guest disk. Your organization now blocks that disk. To start without it, discard the saved session. You’ll lose any unsaved work.")
         }
 
         let restoration = SavedSessionRestoration(
@@ -866,7 +866,7 @@ public final class VMInstance: NSObject, ObservableObject {
             do {
                 try configuration.validateMicrophonePolicy(preferences: VirtualBuddyManagedPreferences.schema.reader())
             } catch {
-                throw SavedSessionError.policyBlocksResume("Microphone input is disabled by your organization, but it was enabled when this session was saved and can't be turned off without restarting. Discard the saved session to start this virtual machine without microphone input.")
+                throw SavedSessionError.policyBlocksResume("This session uses your Mac’s microphone. Your organization now blocks microphone access. To start without it, discard the saved session. You’ll lose any unsaved work.")
             }
 
             onConstructed(vm)
