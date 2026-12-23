@@ -338,6 +338,18 @@
       "version" : "27.4.0"
     },
     {
+      "build" : "26C91",
+      "channel" : "regular",
+      "downloadSize" : 25731481818,
+      "group" : "goldengate",
+      "id" : "26C91",
+      "mobileDeviceMinVersion" : "1853.0.0",
+      "name" : "macOS 27.3.1",
+      "requirements" : "min_host_26_virtual_installation",
+      "url" : "https:\/\/updates.cdn-apple.com\/2026FallFCS\/b4fd2908-58c9-4027-b19b-0a631089ba22\/UniversalMac_27.3.1_26C91_Restore.ipsw",
+      "version" : "27.3.1"
+    },
+    {
       "build" : "26C62",
       "channel" : "regular",
       "downloadSize" : 25967679363,
@@ -431,6 +443,30 @@
       "name" : "macOS 27.2 RC",
       "requirements" : "min_host_26_virtual_installation",
       "url" : "https:\/\/updates.cdn-apple.com\/2026FallFCS\/12a80ce1-2aac-4d92-8880-c307f01e39b5\/UniversalMac_27.2_26B118_Restore.ipsw",
+      "version" : "27.2.0"
+    },
+    {
+      "build" : "26B5112a",
+      "channel" : "devbeta",
+      "downloadSize" : 26712010877,
+      "group" : "goldengate",
+      "id" : "26B5112a",
+      "mobileDeviceMinVersion" : "1853.0.0",
+      "name" : "macOS 27.2 Developer Beta 4",
+      "requirements" : "min_host_26_virtual_installation",
+      "url" : "https:\/\/updates.cdn-apple.com\/2026FallSeed\/8f75f440-23bc-4da0-9047-940c00cf9546\/UniversalMac_27.2_26B5112a_Restore.ipsw",
+      "version" : "27.2.0"
+    },
+    {
+      "build" : "26B5101f",
+      "channel" : "devbeta",
+      "downloadSize" : 26547193902,
+      "group" : "goldengate",
+      "id" : "26B5101f",
+      "mobileDeviceMinVersion" : "1853.0.0",
+      "name" : "macOS 27.2 Developer Beta 3",
+      "requirements" : "min_host_26_virtual_installation",
+      "url" : "https:\/\/updates.cdn-apple.com\/2026FallSeed\/be28b1ac-a2ec-40db-a9ad-29bef37820f8\/UniversalMac_27.2_26B5101f_Restore.ipsw",
       "version" : "27.2.0"
     },
     {
@@ -671,6 +707,18 @@
       "name" : "macOS 26.6 Developer Beta 4",
       "requirements" : "min_host_13",
       "url" : "https:\/\/updates.cdn-apple.com\/2026SpringSeed\/fullrestores\/140-31192\/A19E7612-3A2E-4716-82DD-39E624B1D4D8\/UniversalMac_26.6_25G5057c_Restore.ipsw",
+      "version" : "26.6.0"
+    },
+    {
+      "build" : "25G5052e",
+      "channel" : "devbeta",
+      "downloadSize" : 19772347814,
+      "group" : "tahoe",
+      "id" : "25G5052e",
+      "mobileDeviceMinVersion" : "1827.100.14",
+      "name" : "macOS 26.6 Developer Beta 3",
+      "requirements" : "min_host_13",
+      "url" : "https:\/\/updates.cdn-apple.com\/2026SpringSeed\/fullrestores\/140-26689\/F2C8BB59-7B3F-4755-9B9A-421B13CA6B9D\/UniversalMac_26.6_25G5052e_Restore.ipsw",
       "version" : "26.6.0"
     },
     {
@@ -3120,6 +3168,18 @@
       "requirements" : "min_host_12",
       "url" : "https:\/\/updates.cdn-apple.com\/2022SpringFCS\/fullrestores\/002-79219\/851BEDF0-19DB-4040-B765-0F4089D1530D\/UniversalMac_12.3.1_21E258_Restore.ipsw",
       "version" : "12.3.1"
+    },
+    {
+      "build" : "21E230",
+      "channel" : "regular",
+      "downloadSize" : 13872566478,
+      "group" : "monterey",
+      "id" : "21E230",
+      "mobileDeviceMinVersion" : "1351.0.0",
+      "name" : "macOS 12.3",
+      "requirements" : "min_host_12",
+      "url" : "https:\/\/updates.cdn-apple.com\/2022SpringFCS\/fullrestores\/071-08757\/74A4F2A1-C747-43F9-A22A-C0AD5FB4ECB6\/UniversalMac_12.3_21E230_Restore.ipsw",
+      "version" : "12.3.0"
     }
   ]
 }
