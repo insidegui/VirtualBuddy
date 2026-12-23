@@ -1,4 +1,5 @@
 import SwiftUI
+import BuddyPlatform
 import VirtualCore
 
 /// Lists the base images in the library, which is where virtual machines are created from them.
@@ -74,6 +75,8 @@ struct BaseImageItem: Identifiable {
 }
 
 private struct BaseImagesContent: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var items: [BaseImageItem]
     var createVirtualMachine: (VBBaseImage) -> Void
     var moveToTrash: (VBBaseImage) -> Void
@@ -81,7 +84,7 @@ private struct BaseImagesContent: View {
     var body: some View {
         Group {
             if items.isEmpty {
-                emptyMessage
+                BaseImagesEmptyView(reduceMotion: reduceMotion)
             } else {
                 list
             }
@@ -117,19 +120,65 @@ private struct BaseImagesContent: View {
         }
         .listStyle(.inset(alternatesRowBackgrounds: false))
     }
+}
 
-    private var emptyMessage: some View {
-        BackportedContentUnavailableView(
-            "No Base Images",
-            systemImage: "square.stack.3d.up",
-            description: Text("""
-            A base image lets several virtual machines share a read-only copy of a boot disk.
+private struct BaseImagesEmptyView: View {
+    var reduceMotion: Bool
 
-            Control-click a macOS virtual machine in the library and choose Create Base Image.
-            """)
-        )
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    var body: some View {
+        VStack(spacing: 16) {
+            BaseImagesIllustration(reduceMotion: reduceMotion)
+                .frame(maxWidth: 400, maxHeight: 210)
+                .accessibilityHidden(true)
+
+            VStack(spacing: 12) {
+                Text("Base Images", bundle: #bundle)
+                    .font(.system(.title, design: .rounded, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+
+                Text("Create multiple virtual machines from the same macOS installation. Each virtual machine stores only its own changes, saving space on your Mac.", bundle: #bundle)
+
+                Text("To get started, Control-click a macOS virtual machine in the library and choose **Create Base Image**.", bundle: #bundle)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            .textSelection(.enabled)
+            .frame(maxWidth: 440)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(20)
+    }
+}
+
+private struct BaseImagesIllustration: NSViewRepresentable {
+    var reduceMotion: Bool
+
+    func makeNSView(context: Context) -> IllustrationView {
+        let view = IllustrationView()
+        if let artwork = view.artwork {
+            artwork.beginTime = CACurrentMediaTime()
+            view.platformLayer.addSublayer(artwork)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: IllustrationView, context: Context) {
+        let speed: Float = reduceMotion ? 0 : 1
+        guard let artwork = view.artwork, artwork.speed != speed else { return }
+
+        // At four seconds all three desktops show their individual changes.
+        artwork.speed = speed
+        artwork.timeOffset = reduceMotion ? 4 : 0
+        artwork.beginTime = CACurrentMediaTime()
+    }
+
+    final class IllustrationView: NSView {
+        let artwork = CALayer.load(assetNamed: "BaseImages", bundle: .virtualUI)
+
+        override func layout() {
+            super.layout()
+            CALayer.resize(artwork, within: bounds, resetPosition: true, disableAnimations: true)
+        }
     }
 }
 
@@ -214,5 +263,10 @@ private struct BaseImageThumbnail: View {
 #Preview("No Base Images") {
     BaseImagesContent(items: [], createVirtualMachine: { _ in }, moveToTrash: { _ in })
         .frame(width: 680, height: 440)
+}
+
+#Preview("No Base Images — Reduce Motion") {
+    BaseImagesEmptyView(reduceMotion: true)
+        .frame(width: 620, height: 320)
 }
 #endif
