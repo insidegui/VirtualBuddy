@@ -291,7 +291,7 @@ struct RestoreImageFeatureStatusButton: View {
 
     var helpText: String {
         switch status {
-        case .supported: "This version is supported on your Mac. Click for details about supported features."
+        case .supported: "Your Mac supports this version. Click for feature details."
         case .warning(let title, let message): title ?? message
         case .unsupported(let title, let message): title ?? message
         }
@@ -433,9 +433,9 @@ struct RestoreImageFeatureDetailItem: View {
 extension ResolvedFeatureStatus {
     var topLevelTitle: String {
         switch self {
-        case .supported: "This Version Should Work"
-        case .warning: "This Version May Not Work"
-        case .unsupported: "This version can’t be installed on this Mac."
+        case .supported: "Supported on This Mac"
+        case .warning: "This Version May Not Work on This Mac"
+        case .unsupported: "Unavailable on This Mac"
         }
     }
 
