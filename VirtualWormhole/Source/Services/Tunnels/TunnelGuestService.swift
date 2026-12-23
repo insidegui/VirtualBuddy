@@ -131,7 +131,7 @@ final class TunnelGuestService: GuestService {
         }
         // Requests the organization turned off are removed whenever the tunnels are reloaded, so one can't be left waiting.
         guard !policy.requestsDisabled else {
-            throw TunnelError("This tunnel has to be reviewed, and your organization doesn't allow tunnel requests. Add it in the virtual machine's settings.")
+            throw TunnelError("This tunnel needs approval, and your organization blocks requests from guests. Add the tunnel on your Mac in the virtual machine’s settings.")
         }
         state.requests.append(rule)
         publish()
@@ -177,7 +177,7 @@ final class TunnelGuestService: GuestService {
         case .propose(let rule) where isHost && state.available:
             let policy = policy()
             guard !policy.requestsDisabled, policy.permits(rule) else {
-                throw TunnelError("This tunnel isn't allowed by the organization that manages the host.")
+                throw TunnelError("The organization that manages the host doesn’t allow this tunnel.")
             }
             guard rule.isEnabled, rule.canAdd(to: state.rules), rule.canAdd(to: state.requests) else {
                 throw TunnelError("That listener is already mapped or the mapping is invalid.")

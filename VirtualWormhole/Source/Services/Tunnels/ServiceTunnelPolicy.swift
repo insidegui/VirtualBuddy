@@ -19,13 +19,13 @@ public struct ServiceTunnelPolicy: Equatable, Sendable {
 
         public var explanation: String {
             switch self {
-            case .tunnels: "Service tunnels are disabled by your organization."
-            case .hostServices: "Your organization doesn't allow virtual machines to reach services on this Mac."
-            case .guestServices: "Your organization doesn't allow this Mac to reach services in virtual machines."
-            case .unixSockets: "Your organization doesn't allow service tunnels to use Unix sockets."
-            case .tcpPorts: "Your organization doesn't allow service tunnels to use TCP ports."
-            case .hostPort(let port): "Your organization doesn't allow service tunnels to use port \(port) on this Mac."
-            case .hostSocketPath(let path): "Your organization doesn't allow service tunnels to use \(path) on this Mac."
+            case .tunnels: "Your organization has turned off service tunnels."
+            case .hostServices: "Your organization doesn’t allow virtual machines to reach services on this Mac."
+            case .guestServices: "Your organization doesn’t allow this Mac to reach services in virtual machines."
+            case .unixSockets: "Your organization doesn’t allow service tunnels to use Unix sockets."
+            case .tcpPorts: "Your organization doesn’t allow service tunnels to use TCP ports."
+            case .hostPort(let port): "Your organization doesn’t allow service tunnels to use port \(port) on this Mac."
+            case .hostSocketPath(let path): "Your organization doesn’t allow service tunnels to use \(path) on this Mac."
             }
         }
     }

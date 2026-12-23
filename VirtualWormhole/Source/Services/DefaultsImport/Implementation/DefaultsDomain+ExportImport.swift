@@ -37,7 +37,7 @@ public extension DefaultsDomainDescriptor {
             let shouldRestart = await MainActor.run {
                 let alert = NSAlert()
                 alert.messageText = "Restart \(target.name)?"
-                alert.informativeText = "To apply the new settings, \(target.name) must be restarted. Would you like to restart it now?"
+                alert.informativeText = "Restart \(target.name) to apply the new settings."
                 alert.addButton(withTitle: "Restart Now")
                 alert.addButton(withTitle: "Later")
 
