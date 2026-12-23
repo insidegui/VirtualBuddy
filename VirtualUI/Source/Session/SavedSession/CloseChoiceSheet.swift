@@ -28,7 +28,7 @@ struct CloseChoiceSheet: View {
     }
 
     private var confirmTitle: String {
-        selection == .saveState ? "Save State" : "Shutdown"
+        selection == .saveState ? "Save State" : "Shut Down"
     }
 
     var body: some View {
@@ -40,7 +40,7 @@ struct CloseChoiceSheet: View {
                     symbol: "tray.and.arrow.down.fill",
                     title: "Save State",
                     badge: "Recommended",
-                    detail: "Pick up exactly where you left off. Unsaved work is preserved, and starting again takes a few seconds.",
+                    detail: "Resume your session later, including any unsaved work.",
                     isSelected: selection == .saveState
                 ) {
                     selection = .saveState
@@ -48,9 +48,9 @@ struct CloseChoiceSheet: View {
 
                 ChoiceCard(
                     symbol: "power",
-                    title: "Shutdown",
+                    title: "Shut Down",
                     badge: nil,
-                    detail: "Ask the guest to shut down normally. Next time, the virtual machine starts up from scratch.",
+                    detail: "Shut down the guest without saving the session.",
                     isSelected: selection == .shutDown
                 ) {
                     selection = .shutDown
@@ -60,13 +60,13 @@ struct CloseChoiceSheet: View {
             Toggle(isOn: $makeDefault) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Set as default")
-                    Text("You can change it later in Settings.")
+                    Text("You can change this in General settings.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Text("A saved state stays with the virtual machine on this Mac. Shared folders and network connections aren’t preserved, and a saved state may stop working after macOS or VirtualBuddy updates. To keep a particular state around, duplicate the saved virtual machine before resuming it.")
+            Text("VirtualBuddy saves the session on this Mac. It doesn’t save network connections or the contents of shared folders. A macOS or VirtualBuddy update may prevent you from resuming. To keep a copy of the session, duplicate the virtual machine before you resume.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -107,7 +107,7 @@ struct CloseChoiceSheet: View {
                     .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 14))
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Close now. Continue later.")
+                    Text("Save or shut down?")
                         .font(.title2.weight(.semibold))
 
                     subtitle

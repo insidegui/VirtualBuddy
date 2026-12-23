@@ -88,10 +88,10 @@ public final class VirtualMachineSessionUIManager: ObservableObject {
         alert.messageText = "Duplicate MAC Address"
         let formattedConflicts = conflicts
             .sorted { $0.macAddress < $1.macAddress }
-            .map { "\($0.macAddress) used by \"\($0.vmName)\"" }
+            .map { "\($0.macAddress) used by “\($0.vmName)”" }
             .joined(separator: "\n")
-        alert.informativeText = "A network device on this virtual machine shares a MAC address with another virtual machine that's already running:\n\n\(formattedConflicts)\n\nRunning multiple virtual machines with the same MAC address may cause network connectivity issues."
-        alert.addButton(withTitle: "Randomize MAC address & Continue")
+        alert.informativeText = "Another running virtual machine uses the same MAC address. This can interrupt network connections.\n\n\(formattedConflicts)"
+        alert.addButton(withTitle: "Randomize MAC Address & Continue")
         alert.addButton(withTitle: "Continue Anyway")
         alert.addButton(withTitle: "Cancel")
 
@@ -140,8 +140,8 @@ public final class VirtualMachineSessionUIManager: ObservableObject {
 
     public func recoverInstallation(for vm: VBVirtualMachine, library: VMLibraryController) {
         let alert = NSAlert()
-        alert.messageText = "Finish Installation"
-        alert.informativeText = "In order to start this virtual machine, its operating system needs to be installed. Would you like to install it now?"
+        alert.messageText = "Finish installation?"
+        alert.informativeText = "Install the operating system to start this virtual machine."
         alert.addButton(withTitle: "Install")
         let deleteButton = alert.addButton(withTitle: "Delete")
         deleteButton.hasDestructiveAction = true
@@ -213,8 +213,8 @@ public final class VirtualMachineSessionUIManager: ObservableObject {
         
         return await NSAlert
             .runConfirmationAlert(
-                title: "Import From \(importer.appName)?",
-                message: "VirtualBuddy will attempt to import your virtual machine from \(importer.appName). All data from this virtual machine in \(importer.appName) will be copied into your VirtualBuddy library. Would you like to proceed?",
+                title: "Import from \(importer.appName)?",
+                message: "VirtualBuddy will copy all the data from this \(importer.appName) virtual machine into your library.",
                 continueButtonTitle: "Import",
                 cancelButtonTitle: "Cancel",
                 continueButtonIsDefault: true

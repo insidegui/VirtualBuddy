@@ -35,7 +35,7 @@ struct ShuttingDownOverlay: View {
                 .progressViewStyle(.linear)
                 .frame(width: 240)
 
-            Text("The window closes once the guest has shut down.")
+            Text("The window closes when the guest shuts down.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -77,7 +77,7 @@ struct SavedSessionDetailsSection: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("To keep this saved session, duplicate the virtual machine before resuming.")
 
-                Text("Shared folders and remote services stay live. Resuming won’t undo changes to them. Keep a separate backup in case a macOS or VirtualBuddy update prevents you from resuming.")
+                Text("Resuming won’t undo changes to shared folders or remote services. Keep a separate backup in case a macOS or VirtualBuddy update prevents you from resuming.")
                     .foregroundStyle(.secondary)
             }
             .font(.caption)

@@ -309,12 +309,11 @@ public struct VirtualMachineSessionView: View {
     private func startupErrorMessage(for error: Error) -> String {
         if error.isMaximumActiveVirtualMachinesError {
             return """
-            VirtualBuddy can't start this virtual machine because macOS has reached the system limit for active virtual machines. \
-            This is a system limitation. Shut down another virtual machine before starting this one.
+            Shut down another virtual machine, then try again. macOS has reached its limit for running virtual machines.
             """
         }
 
-        return "The machine has stopped due to an error: \(error.localizedDescription)"
+        return "The virtual machine stopped because of an error. \(error.localizedDescription)"
     }
     
     @ViewBuilder

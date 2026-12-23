@@ -51,7 +51,7 @@ struct VMLiveConfigurationView: View {
                     .id(display.id)
                     .disabled(!controller.canEditLiveDisplay)
                     if !VBDisplayDevice.automaticallyReconfiguresDisplaySupportedByHost {
-                        Text("Changing display settings while running requires macOS 14 or later.")
+                        Text("You need macOS 14 or later to change display settings while the virtual machine is running.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -76,7 +76,7 @@ struct VMLiveConfigurationView: View {
         .environment(\.resolvedRestoreImage, resolvedRestoreImage)
         .windowTitle("\(controller.virtualMachineModel.name) — Settings")
         .windowStyleMask([.titled, .closable, .resizable])
-        .alert("Unable to Update Settings", isPresented: $editor.isShowingError) {
+        .alert("Couldn’t Update Settings", isPresented: $editor.isShowingError) {
             Button("OK", role: .cancel) { editor.errorMessage = nil }
         } message: {
             Text(editor.errorMessage ?? "")

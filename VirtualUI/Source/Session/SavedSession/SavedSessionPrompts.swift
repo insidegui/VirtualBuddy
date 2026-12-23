@@ -38,14 +38,14 @@ enum SavedSessionPrompts {
             alert.informativeText = """
             \(reason)
 
-            The virtual machine has to be shut down before it can be \(quitting ? "left" : "closed"). VirtualBuddy waits for the guest to shut down.
+            VirtualBuddy will wait for the guest to shut down before \(quitting ? "quitting" : "closing the window").
             """
         } else {
-            alert.messageText = "Shut Down “\(name)”?"
-            alert.informativeText = "The virtual machine has to be shut down before it can be \(quitting ? "left" : "closed"). VirtualBuddy waits for the guest to shut down."
+            alert.messageText = "Shut down “\(name)”?"
+            alert.informativeText = "VirtualBuddy will wait for the guest to shut down before \(quitting ? "quitting" : "closing the window")."
         }
 
-        alert.addButton(withTitle: "Shutdown")
+        alert.addButton(withTitle: "Shut Down")
         alert.addButton(withTitle: "Cancel")
 
         return await alert.present(from: window) == .alertFirstButtonReturn
@@ -60,13 +60,13 @@ enum SavedSessionPrompts {
             alert.informativeText = names
                 .map { item in item.reason.map { "“\(item.name)”: \($0)" } ?? "“\(item.name)” has to be shut down." }
                 .joined(separator: "\n\n")
-                + "\n\nThey have to be shut down before VirtualBuddy can quit. VirtualBuddy waits for the guests to shut down."
+                + "\n\nVirtualBuddy will wait for shutdown to finish before quitting."
         } else {
-            alert.messageText = names.count == 1 ? "Shut Down “\(names[0].name)”?" : "Shut Down \(names.count) Virtual Machines?"
-            alert.informativeText = "They have to be shut down before VirtualBuddy can quit. VirtualBuddy waits for the guests to shut down."
+            alert.messageText = names.count == 1 ? "Shut down “\(names[0].name)”?" : "Shut down \(names.count) virtual machines?"
+            alert.informativeText = "VirtualBuddy will wait for shutdown to finish before quitting."
         }
 
-        alert.addButton(withTitle: "Shutdown")
+        alert.addButton(withTitle: "Shut Down")
         alert.addButton(withTitle: "Cancel")
 
         return await alert.present(from: window) == .alertFirstButtonReturn
@@ -100,8 +100,8 @@ enum SavedSessionPrompts {
 
     static func confirmShutDown(name: String, from window: NSWindow?) async -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Shut Down “\(name)”?"
-        alert.informativeText = "The guest will be asked to shut down. The virtual machine’s session won’t be saved, so it starts up from scratch next time. VirtualBuddy waits for the guest to finish shutting down."
+        alert.messageText = "Shut down “\(name)”?"
+        alert.informativeText = "VirtualBuddy will wait for the guest to shut down. The next time you start the virtual machine, it won’t resume this session."
         alert.addButton(withTitle: "Shut Down")
         alert.addButton(withTitle: "Cancel")
 
@@ -111,8 +111,8 @@ enum SavedSessionPrompts {
     static func confirmForceStop(name: String, from window: NSWindow?) async -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Force Stop “\(name)”?"
-        alert.informativeText = "The virtual machine is stopped immediately, without letting the guest shut down. Unsaved work is lost, and the guest may need to recover as after an unexpected shutdown."
+        alert.messageText = "Force stop “\(name)”?"
+        alert.informativeText = "This stops the virtual machine immediately. You’ll lose unsaved work. The guest may need to recover from the unexpected shutdown."
         alert.addButton(withTitle: "Force Stop").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
 
@@ -122,8 +122,8 @@ enum SavedSessionPrompts {
     static func confirmForceStopAndClose(name: String, from window: NSWindow?) async -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Force Stop & Close “\(name)”?"
-        alert.informativeText = "Stops the virtual machine immediately without saving its running state or allowing the guest to shut down. Unsaved work will be lost, and the guest’s disk may be left inconsistent. Changes already written to disk are not undone."
+        alert.messageText = "Force stop and close “\(name)”?"
+        alert.informativeText = "The virtual machine will stop immediately. You’ll lose unsaved work, and the guest may need to repair its disk. Changes already written to disk will remain."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Force Stop & Close").hasDestructiveAction = true
 
@@ -155,12 +155,12 @@ enum SavedSessionPrompts {
     }
 
     /// The loss that discarding a saved session causes, which must be confirmed every time.
-    static let discardExplanation = "This keeps the virtual disks but loses the running session, including unsaved work. The guest may need to recover as after an unexpected shutdown."
+    static let discardExplanation = "You’ll lose this session and any unsaved work. VirtualBuddy keeps the virtual disks. The guest may need to recover from an unexpected shutdown."
 
     static func confirmDiscard(name: String, startsAfterwards: Bool, from window: NSWindow?) async -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Discard the Saved Session of “\(name)”?"
+        alert.messageText = "Discard the saved session for “\(name)”?"
         alert.informativeText = discardExplanation
         alert.addButton(withTitle: startsAfterwards ? "Discard & Start" : "Discard").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
@@ -235,8 +235,8 @@ enum SavedSessionPrompts {
     static func confirmReinstate(name: String, from window: NSWindow?) async -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Restore the Retained Session of “\(name)”?"
-        alert.informativeText = "The virtual machine has been running since this session was saved. Restoring the retained session rewinds its disks to that earlier moment, and everything that happened since is lost."
+        alert.messageText = "Restore the retained session for “\(name)”?"
+        alert.informativeText = "Restoring this session returns the virtual disks to the state they were in when you saved it. You’ll lose all changes made since then."
         alert.addButton(withTitle: "Restore & Rewind").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
 
@@ -248,7 +248,7 @@ enum SavedSessionPrompts {
     static func presentLegacySavedState(at url: URL) {
         let alert = NSAlert()
         alert.messageText = "Can’t Resume This Saved State"
-        alert.informativeText = "This saved state was created by an earlier version of VirtualBuddy, which didn’t keep a copy of the virtual machine’s disks with it. Resuming it could corrupt the virtual machine, so VirtualBuddy won’t. The file hasn’t been changed."
+        alert.informativeText = "An earlier version of VirtualBuddy saved this state without a copy of the virtual disks. Resuming could damage the virtual machine. The saved state file is unchanged."
         alert.addButton(withTitle: "Show in Finder")
         alert.addButton(withTitle: "OK")
 

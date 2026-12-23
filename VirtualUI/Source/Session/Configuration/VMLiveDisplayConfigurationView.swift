@@ -25,12 +25,12 @@ struct VMLiveDisplayConfigurationView: View {
         ConfigurationSection(collapsingDisabled: true) {
             DisplayConfigurationView(device: $draft, selectedPreset: $selectedPreset, canChangePPI: canChangePPI)
 
-            Text("Apply changes to update the running display. The guest operating system may not support every resolution or pixel density.")
+            Text("Click Apply Display Settings to try the new settings. Some guests support only certain resolutions and pixel densities.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             if resizeStatus?.isUnsupported == true {
-                Text(resizeStatus?.supportMessage ?? "This guest does not support changing its display while running.")
+                Text(resizeStatus?.supportMessage ?? "Shut down this guest before changing its display settings.")
                     .font(.caption)
                     .foregroundStyle(.yellow)
             }
