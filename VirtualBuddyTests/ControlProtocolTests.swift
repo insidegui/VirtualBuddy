@@ -50,7 +50,7 @@ struct ControlProtocolTests {
         #expect(try ServiceTunnel.resolve(String(web.id.uuidString.lowercased().prefix(13)), in: tunnels) == web)
         #expect(try ServiceTunnel.resolve(database.id.uuidString, in: tunnels) == database)
 
-        #expect(throws: ControlError(.notFound, "There's no service tunnel matching \"host:9\".")) { try ServiceTunnel.resolve("host:9", in: tunnels) }
+        #expect(throws: ControlError(.notFound, "No service tunnel matches “host:9”.")) { try ServiceTunnel.resolve("host:9", in: tunnels) }
         #expect(code(of: { try ServiceTunnel.resolve("ab", in: tunnels) }) == .notFound)
         #expect(code(of: { try ServiceTunnel.resolve("00000000", in: tunnels) }) == .notFound)
 

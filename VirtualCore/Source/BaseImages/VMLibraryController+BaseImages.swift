@@ -48,7 +48,7 @@ public extension VMLibraryController {
         let destinationURL = try urlForNewBaseImage(named: name)
 
         guard !isBeingDuplicated(vm) else {
-            throw Failure("“\(vm.name)” is being copied. Wait for that to finish, then try again.")
+            throw Failure("Wait for VirtualBuddy to finish copying “\(vm.name)”, then try again.")
         }
 
         duplicatingMachineIdentifiers.insert(vm.id)
@@ -106,7 +106,7 @@ public extension VMLibraryController {
     func resetToBaseImage(_ vm: VBVirtualMachine) async throws {
         func checkForDuplication() throws {
             guard !isBeingDuplicated(vm) else {
-                throw Failure("“\(vm.name)” is being duplicated. Wait for that to finish before resetting it.")
+                throw Failure("Wait for VirtualBuddy to finish duplicating “\(vm.name)” before resetting it.")
             }
         }
 
@@ -166,7 +166,7 @@ public extension VMLibraryController {
             throw Failure("Name must be at least 3 characters long.")
         }
         guard !name.contains("/"), !name.hasPrefix(".") else {
-            throw Failure("Name can’t contain a slash or start with a period.")
+            throw Failure("Names can’t contain a slash or start with a period.")
         }
 
         let url = baseImageStore.bundleURL(forBaseImageNamed: name)
@@ -187,7 +187,7 @@ public extension VMLibraryController {
             throw Failure("Name must be at least 3 characters long.")
         }
         guard !name.contains("/"), !name.hasPrefix(".") else {
-            throw Failure("Name can’t contain a slash or start with a period.")
+            throw Failure("Names can’t contain a slash or start with a period.")
         }
 
         let url = libraryURL
