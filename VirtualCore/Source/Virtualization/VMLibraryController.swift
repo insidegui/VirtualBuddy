@@ -561,7 +561,7 @@ public extension VMLibraryController {
         func copy() async throws -> VBVirtualMachine {
             /// Checked again inside the exclusion, since it could have been started while this was waiting for its turn.
             guard !isExecuting(vm) else {
-                throw Failure("\"\(vm.name)\" is in use. Use Save & Close or shut it down before duplicating it.")
+                throw Failure("Use Save & Close or shut down “\(vm.name)” before duplicating it.")
             }
 
             return try await performOffMainActor {
@@ -600,7 +600,7 @@ public extension VMLibraryController {
 
     internal func recycle(_ vm: VBVirtualMachine) async throws {
         guard !isBeingDuplicated(vm) else {
-            throw Failure("\"\(vm.name)\" is being duplicated. Wait for that to finish before moving it to the trash.")
+            throw Failure("Wait for VirtualBuddy to finish duplicating “\(vm.name)” before moving it to the Trash.")
         }
 
         try await NSWorkspace.shared.recycle([vm.bundleURL])
@@ -613,7 +613,7 @@ public extension VMLibraryController {
     func rename(_ vm: VBVirtualMachine, to newName: String) throws {
         try reservations.requireAccess(to: vm)
         guard !isBeingDuplicated(vm) else {
-            throw Failure("\"\(vm.name)\" is being duplicated. Wait for that to finish before renaming it.")
+            throw Failure("Wait for VirtualBuddy to finish duplicating “\(vm.name)” before renaming it.")
         }
 
         let newURL = try urlForRenaming(vm, to: newName)
@@ -641,7 +641,7 @@ public extension VMLibraryController {
             .appendingPathExtension(VBVirtualMachine.bundleExtension)
 
         guard !fileManager.fileExists(atPath: newURL.path) else {
-            throw Failure("Another virtual machine is already using this name, please choose another one.")
+            throw Failure("Another virtual machine uses this name. Choose a different name.")
         }
 
         return newURL
@@ -685,10 +685,10 @@ extension VMLibraryController {
         try reservations.requireAccess(to: vm)
         /// A virtual machine that's open would save its previous identifier again along with its other metadata.
         guard !isExecuting(vm), activeController(for: vm.id) == nil else {
-            throw Failure("\"\(vm.name)\" is open. Close its window, then try again.")
+            throw Failure("Close the window for “\(vm.name)”, then try again.")
         }
         guard !isBeingDuplicated(vm) else {
-            throw Failure("\"\(vm.name)\" is being duplicated. Wait for that to finish, then try again.")
+            throw Failure("Wait for VirtualBuddy to finish duplicating “\(vm.name)”, then try again.")
         }
 
         let current = try VBVirtualMachine(bundleURL: vm.bundleURL, isNewInstall: false, createIfNeeded: false)
@@ -762,13 +762,13 @@ public extension VMLibraryController {
     func removeExternalVirtualMachine(_ vm: VBVirtualMachine) throws {
         try reservations.requireAccess(to: vm)
         guard isExternal(vm) else {
-            throw Failure("\"\(vm.name)\" is stored in the library directory. Move it to the trash to remove it from the library.")
+            throw Failure("“\(vm.name)” is in the library folder. To remove it from the library, move it to the Trash.")
         }
         guard !isExecuting(vm) else {
-            throw Failure("\"\(vm.name)\" is in use. Use Save & Close or shut it down before removing it from the library.")
+            throw Failure("Use Save & Close or shut down “\(vm.name)” before removing it from the library.")
         }
         guard !isBeingDuplicated(vm) else {
-            throw Failure("\"\(vm.name)\" is being duplicated. Wait for that to finish before removing it from the library.")
+            throw Failure("Wait for VirtualBuddy to finish duplicating “\(vm.name)” before removing it from the library.")
         }
 
         logger.notice("Removing external virtual machine at \(vm.bundleURL.path.quoted)")

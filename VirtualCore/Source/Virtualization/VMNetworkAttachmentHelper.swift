@@ -49,7 +49,7 @@ final class VMNetworkAttachmentHelper {
                 return VZNATNetworkDeviceAttachment()
             case .bridge(let interfaceIdentifier):
                 guard !VirtualBuddyManagedPreferences.bridgedNetworkingDisabled else {
-                    throw Failure("Bridged networking is disabled by your organization.")
+                    throw Failure("Your organization has turned off bridged networking.")
                 }
                 guard let interface = VZBridgedNetworkInterface.networkInterfaces.first(where: {
                     $0.identifier == interfaceIdentifier
@@ -242,7 +242,7 @@ final class VMNetworkAttachmentHelper {
     func changeBridgeInterface(to interfaceIdentifier: String) throws {
         guard !VirtualBuddyManagedPreferences.bridgedNetworkingDisabled else {
             logger.notice("Bridge interface change denied by DisableBridgedNetworking")
-            throw Failure("Bridged networking is disabled by your organization.")
+            throw Failure("Your organization has turned off bridged networking.")
         }
         guard VZBridgedNetworkInterface.networkInterfaces.contains(where: {
             $0.identifier == interfaceIdentifier
